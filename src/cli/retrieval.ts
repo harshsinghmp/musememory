@@ -120,7 +120,15 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
 
   // Hybrid vector+BM25 path (requires a built index)
   if (flags["hybrid"] === "true") {
-    const hybrid = hybridSearch(ctx.store, ctx.memoryDir, positional[0], { limit, project: flags["project"] });
+    // Issue #498: `--hybrid` applies the same recall-time freshness gate as
+    // `get_context`. The workspace root is the one the CLI resolved, not the
+    // store's parent, so cited paths resolve exactly as they did at write time.
+    const hybrid = hybridSearch(ctx.store, ctx.memoryDir, positional[0], {
+      limit,
+      project: flags["project"],
+      workspaceRoot: ctx.root,
+      includeDrifted: flags["include-drifted"] === "true",
+    });
     if (!hybrid) {
       console.error("no vector index found — run 'memory reindex' first; falling back to live scoring");
     } else {
