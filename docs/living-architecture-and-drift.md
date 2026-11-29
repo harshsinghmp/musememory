@@ -108,18 +108,41 @@ memory adr create \
   --consequences "Clients receive real-time memory mutations; long-lived connections must be tracked." \
   --files "src/daemon.ts,src/cli/ecosystem.ts" \
   --symbols "startHub,handleDaemonCommand"
+
+# `record` is the same subcommand as `create` — the two docs disagreed on the
+# verb, so both spellings are accepted:
+memory adr record \
+  --title "Use SQLite WAL for the Memory Store" \
+  --context "Multiple processes read and write the store concurrently." \
+  --decision "All writes go through SQLite WAL; no resident background daemon." \
+  --consequences "+Concurrent multi-process reads
+- The write path needs explicit lock management" \
+  --status proposed
 ```
+
+`--consequences` takes one consequence per line: prefix a line with `+` for a
+positive outcome, `-` for a negative trade-off, and leave it unprefixed for a
+neutral/operational note. `--files`/`--symbols` (comma-separated) attach the
+structural code anchors the drift auditor later verifies; `--project` defaults
+to `architecture`, `--number` pins the ADR number, and `--json` prints the new
+memory id as machine-readable JSON.
 
 ### Step 2: List and Inspect Active ADRs
 Inspect all active, proposed, or superseded decisions in your terminal:
 
 ```bash
-# List all ADRs
+# List all ADRs (id, ADR number, status and title)
 memory adr list
 
 # Filter only accepted and binding standards
 memory adr list --status accepted
+
+# Machine-readable output for agents and dashboards
+memory adr list --json
 ```
+
+`--status` accepts `proposed`, `accepted`, `superseded` and `rejected`; any other
+value exits non-zero and names the valid ones.
 
 ### Step 3: Run the Drift Audit
 Audit your repository for code drift before opening a pull request:
@@ -138,13 +161,21 @@ memory check --drift
 When evolving architecture, replace older decisions without losing history:
 
 ```bash
-# Supersede ADR-002 with ADR-007
-memory adr create \
+# Supersede ADR-2 with ADR-7 (`--number` pins the number; omit it to auto-increment)
+memory adr record \
   --title "Migrate from REST Polling to SSE Streaming" \
-  --supersedes "ADR-002" \
-  --status accepted \
+  --context "Live agent updates no longer fit a request/response poll." \
   --decision "Deprecate REST /poll in favor of SSE /events" \
+  --consequences "+One transport for live updates
+- Legacy polling clients must migrate" \
+  --supersedes "ADR-2" \
+  --number 7 \
+  --status accepted \
   --files "src/daemon.ts"
 ```
 
-Both ADRs are now linked forever in your repository: ADR-007 points to ADR-002, and ADR-002 is marked `superseded` pointing forward to ADR-007. Your AI coding agents will never accidentally resurrect deprecated patterns.
+`--supersedes` accepts an ADR entry id, an `ADR-<n>` reference, or a bare
+number; an unresolvable reference exits non-zero instead of silently writing an
+unlinked ADR. Both ADRs are now linked forever in your repository: ADR-7 points
+to ADR-2, and ADR-2 is marked `superseded` pointing forward to ADR-7. Your AI
+coding agents will never accidentally resurrect deprecated patterns.
