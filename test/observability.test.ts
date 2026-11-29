@@ -181,6 +181,22 @@ describe("#505 per-tool metrics", () => {
     expect(JSON.parse(lines[1]!).ok).toBe(false);
   });
 
+  it("metrics --json emits only JSON when the file is missing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "mm-metrics-json-"));
+    try {
+      const res = Bun.spawnSync(
+        ["bun", "run", join(process.cwd(), "bin/musememory.ts"), "metrics", "--json", "--dir", dir],
+        { stdout: "pipe", stderr: "pipe" },
+      );
+      expect(res.exitCode).toBe(0);
+      const out = res.stdout.toString();
+      expect(() => JSON.parse(out)).not.toThrow();
+      expect(out).not.toContain("No tool metrics");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("summarises with nearest-rank p50/p95 (not interpolation)", () => {
     const lines = Array.from({ length: 20 }, (_, i) =>
       JSON.stringify({ ts: `2026-01-01T00:00:${String(i).padStart(2, "0")}Z`, tool: i < 15 ? "a" : "b", durationMs: i + 1, ok: true }),
@@ -211,14 +227,19 @@ describe("#505 per-tool metrics", () => {
     expect(summary.malformed).toBe(2);
   });
 
-  it("prints a clear, exit-0 message when nothing has been recorded", async () => {
-    const { code, output } = await captureConsole(() =>
+  it("prints a clear message in human mode and only JSON in --json mode", async () => {
+    const human = await captureConsole(() =>
+      handleMetricsCommand({ positional: [], flags: { dir: root } }),
+    );
+    expect(human.code).toBe(0);
+    expect(human.output).toContain("No tool metrics recorded yet");
+    expect(human.output).toContain("MUSE_METRICS=1");
+
+    const machine = await captureConsole(() =>
       handleMetricsCommand({ positional: [], flags: { dir: root, json: "true" } }),
     );
-    expect(code).toBe(0);
-    expect(output).toContain("No tool metrics recorded yet");
-    expect(output).toContain("MUSE_METRICS=1");
-    const payload = JSON.parse(output.slice(output.indexOf("{")));
+    expect(machine.code).toBe(0);
+    const payload = JSON.parse(machine.output);
     expect(payload.totals.count).toBe(0);
   });
 

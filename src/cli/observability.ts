@@ -35,18 +35,22 @@ export async function handleMetricsCommand(parsed: ParsedArgs): Promise<number> 
 
   const lines = readMetricLines(memoryDir, limit);
   if (!lines || lines.length === 0) {
-    console.log(`No tool metrics recorded yet (${file} is ${lines === null ? "missing" : "empty"}).`);
-    console.log("Per-tool metrics are opt-in: start the MCP server with MUSE_METRICS=1 to append one line per tool call.");
     if (parsed.flags.json) {
       console.log(JSON.stringify({ tools: {}, totals: { count: 0, p50: 0, p95: 0, max: 0 }, samples: 0, malformed: 0, window: {} }, null, 2));
+      return 0;
     }
+    console.log(`No tool metrics recorded yet (${file} is ${lines === null ? "missing" : "empty"}).`);
+    console.log("Per-tool metrics are opt-in: start the MCP server with MUSE_METRICS=1 to append one line per tool call.");
     return 0;
   }
 
   const summary = summarizeMetrics(lines);
   if (summary.samples === 0) {
+    if (parsed.flags.json) {
+      console.log(JSON.stringify(summary, null, 2));
+      return 0;
+    }
     console.log(`No usable tool metrics in ${file} (${summary.malformed} malformed line${summary.malformed === 1 ? "" : "s"}).`);
-    if (parsed.flags.json) console.log(JSON.stringify(summary, null, 2));
     return 0;
   }
 
