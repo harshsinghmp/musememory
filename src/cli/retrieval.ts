@@ -1,7 +1,7 @@
 import { preflightContext, DEFAULT_TOKEN_BUDGET } from "../hooks/preflight.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { queryContext, formatPromptContext, type DisclosureDepth } from "../retrieval.ts";
+import { queryContext, formatPromptContext, VERACITY_RANK_WEIGHTS, type DisclosureDepth } from "../retrieval.ts";
 import { queryTieredContext, type RetrievalTier } from "../retrieval/tiered.ts";
 import { hybridSearch } from "../vector.ts";
 import { searchTree, buildTreeIndex, loadTreeIndex } from "../retrieval/index.ts";
@@ -9,7 +9,7 @@ import { importTranscript } from "../harvest.ts";
 import { harvestMemories } from "../store.ts";
 import { installGitHook, harvestAuto } from "../hook.ts";
 import { searchTranscriptWithBookends } from "../transcript.ts";
-import { DEFAULT_CONTEXT_LIMIT } from "../types.ts";
+import { DEFAULT_CONTEXT_LIMIT, type VeracityClass } from "../types.ts";
 import { resolveAgentFile, parseAgentMemoryContract } from "../agentcontract.ts";
 import { requireRoot, printEntry, usageError, fail, type ParsedArgs } from "./shared.ts";
 
@@ -120,14 +120,29 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
 
   // Hybrid vector+BM25 path (requires a built index)
   if (flags["hybrid"] === "true") {
-    // Issue #498: `--hybrid` applies the same recall-time freshness gate as
-    // `get_context`. The workspace root is the one the CLI resolved, not the
-    // store's parent, so cited paths resolve exactly as they did at write time.
+    // Issue #498: `--hybrid` applies the same recall-time freshness gate AND the
+    // same trust/veracity/revalidation gates as `get_context`. The workspace root
+    // is the one the CLI resolved, not the store's parent, so cited paths resolve
+    // exactly as they did at write time.
+    const minVeracityFlag = flags["min-veracity"];
+    let minVeracity: number | VeracityClass | undefined;
+    if (minVeracityFlag !== undefined) {
+      const numeric = Number(minVeracityFlag);
+      if (minVeracityFlag.trim() !== "" && Number.isFinite(numeric)) {
+        minVeracity = numeric;
+      } else if (minVeracityFlag in VERACITY_RANK_WEIGHTS) {
+        minVeracity = minVeracityFlag as VeracityClass;
+      } else {
+        return usageError("--min-veracity must be one of user|agent|external|system or a number");
+      }
+    }
     const hybrid = hybridSearch(ctx.store, ctx.memoryDir, positional[0], {
       limit,
       project: flags["project"],
       workspaceRoot: ctx.root,
       includeDrifted: flags["include-drifted"] === "true",
+      includeUntrusted: flags["include-untrusted"] === "true",
+      minVeracity,
     });
     if (!hybrid) {
       console.error("no vector index found — run 'memory reindex' first; falling back to live scoring");
