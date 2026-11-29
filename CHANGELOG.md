@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **The dead `settings/watcher.ts` is gone; the daemon's watcher is the only hot-reload path (#447).** The module had one export, `watchSettings`, no callers, and was reachable only through `src/settings/index.ts`'s barrel. `src/daemon.ts` `setupWatcher` already does strictly more — re-arm after the `rename` an atomic write produces, restart after a watcher error, debounced change events — so wiring the dead copy to "fix" hot-reload would have silently regressed all three. The file, the barrel line and the stale `watchSettings` API/file-layout/hot-reload references in `docs/architecture/global-settings.md` are removed; `grep -rn "watchSettings" src test` is empty.
+- **The `string | string[]` link-field coercion is declared once, in `src/util/ids.ts` (#448).** `store.ts`, `trace.ts` and `schema.ts` (as `normalizeIdList`) each carried the same five-line `normalizeIdArray` body, so a rule change meant three edits and a grep for one name missed the third. All three now import the one helper and the `normalizeIdList` alias is gone. Semantics are unchanged on purpose: no trimming, no comma splitting, no dedupe and no filtering, and an incoming array is returned by reference — strengthening the rule would rewrite what existing entries persist.
+- **Both dedup stores now hash content through one normaliser (#449).** `quality/dedup.ts` `computeContentHash` and `compaction/dedup.ts` `computeFactDigest` built the same digest from copy-pasted normalisers (plus a third inline copy in `harvest.ts` `openLoopId`), so the stores agreed by coincidence and could not be compared or migrated. All now call `src/util/digest.ts` `computeContentDigest`. The normalisation is preserved verbatim — lowercase, collapse every whitespace run to one space (CRLF, lone CR and LF therefore agree), trim both ends — with no Unicode normalisation (NFC and NFD still hash differently) and no markdown/punctuation stripping (`normalizeText` stays stricter and separate). `computeContentHash` keeps its `(content || "")` tolerance; `computeFactDigest` still throws on nullish input, as before. Regression tests pin the digest across CRLF/LF, NFC/NFD and trailing whitespace.
+
 ## [3.5.1] - 2026-11-29
 
 ### Changed

@@ -342,10 +342,9 @@ export function importSettings(json: string, memoryDir?: string): SettingsStore;
 
 // Validation
 export function validateSettings(settings: unknown): { valid: boolean; errors: string[] };
-
-// Hot-reload
-export function watchSettings(memoryDir: string, callback: (settings: GlobalSettings) => void): () => void;
 ```
+
+Hot-reload is not part of this module: see [Hot-Reload](#hot-reload) below.
 
 ## CLI Integration
 
@@ -379,7 +378,6 @@ src/
     schema.ts              # Zod/AJV schema for validation
     defaults.ts            # Default values
     loader.ts              # File loading/saving + path validation
-    watcher.ts             # File watcher for hot-reload
     migration.ts           # Version migration logic
 ```
 
@@ -390,10 +388,16 @@ src/
 - Version migration on load
 
 ## Hot-Reload
-- `watchSettings()` returns cleanup function
-- Uses `fs.watch` on settings files
-- Debounced (100ms) to avoid rapid reloads
-- Notifies all listeners with new merged settings
+There is no settings-specific watcher. Hot-reload is owned by the daemon:
+`src/daemon.ts` `setupWatcher` watches `.memory/` and `CURRENT.md` and emits
+`memory.changed` / `constraints.changed` on the local event stream.
+- `fs.watch` per target, re-armed after the `rename` event an atomic write
+  produces (50ms) so the watcher survives file replacement
+- Error handler closes and re-arms the watcher (1s) instead of dying
+- Change events are debounced before emitting
+- A former `src/settings/watcher.ts` (`watchSettings`) was deleted: it had no
+  callers and did strictly less — no re-arm, no error recovery. Route any
+  future hot-reload through the daemon watcher, not a second implementation.
 
 ## Migration Framework
 
