@@ -87,6 +87,7 @@ import {
   handlePrContextCommand,
 } from "./cli/health.ts";
 import { handleAdrCommand } from "./cli/adr.ts";
+import { handleMetricsCommand } from "./cli/observability.ts";
 import { handlePlaybookCommand } from "./cli/playbook.ts";
 import { handleConflictsCommand } from "./cli/conflicts.ts";
 import { handleSyncCommand } from "./cli/sync.ts";
@@ -195,6 +196,7 @@ Ecosystem, Migration & Connectivity:
   adr create --title T --context C --decision D --consequences C [--status S] [--supersedes ID|N] [--number N]
   adr record ...                Alias of "adr create"; both verbs are supported
   benchmark [--iterations N]    Run microsecond speed, quality & token economy benchmark suite
+  metrics [--json] [--limit N]  Per-tool MCP latency from <memoryDir>/metrics.jsonl (MUSE_METRICS=1 to record)
   playbook [--list|--tag T|<id>] [--success|--fail] Procedural playbooks: list, inspect or record an outcome
   scan-secrets [dir] [--json]   Native Vibeguard secret scanner (zero external dependencies)
   terrain [--workspace] [--out]  Machine terrain, or --workspace for the six workspace maps
@@ -414,6 +416,8 @@ export async function main(argv: string[]): Promise<number> {
       return handleReconcileCommand(parsed);
     case "benchmark":
       return handleBenchmarkCommand(parsed);
+    case "metrics":
+      return handleMetricsCommand(parsed);
     case "playbook":
       return handlePlaybookCommand(parsed);
     case "scan-secrets":

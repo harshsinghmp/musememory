@@ -20,6 +20,8 @@ import { openStore, type Store } from "./store.ts";
 import { getSettings } from "./settings.ts";
 import { PACKAGE_NAME, PACKAGE_VERSION, PRODUCT_NAME, PRODUCT_TAGLINE } from "./version.ts";
 import { filterToolsForProfile, getActiveMcpProfile, type McpProfile } from "./orchestrator/index.ts";
+import { startSpan } from "./observability/trace.ts";
+import { recordToolMetric } from "./observability/metrics.ts";
 
 // --- T-301: in-process async write queue -------------------------------------
 // Read tools must never mutate the store synchronously. Handlers compute the
@@ -201,11 +203,18 @@ You are equipped with musememory, an autonomous persistent cognitive memory syst
       }
     }
 
+    // #505: observe every dispatched tool from this one call site — the 132-case
+    // switch in `src/mcp/dispatch.ts` stays untouched, so a new case is measured
+    // by construction instead of by remembering to wrap it. Both the trace span
+    // and the metric are no-ops unless MUSE_TRACE/MUSE_METRICS opt in, and neither
+    // can throw into the tool path.
+    const span = startSpan("mcp.tool", { "tool.name": name, "mcp.profile": activeProfile });
+    const startedAt = performance.now();
     try {
       // `await` is deliberate: a case that throws inside the dispatch table must
       // land in this catch and be reported through `toolError`, exactly as the
       // inlined switch did before the extraction.
-      return await dispatchToolCall(a, {
+      const result = await dispatchToolCall(a, {
         name,
         activeStore,
         activeMemoryDir,
@@ -213,7 +222,13 @@ You are equipped with musememory, an autonomous persistent cognitive memory syst
         activeProfile,
         enqueueWrites,
       });
+      const isError = result.isError === true;
+      span.end({ "result.is_error": isError });
+      recordToolMetric(activeMemoryDir, name, performance.now() - startedAt, !isError);
+      return result;
     } catch (err: unknown) {
+      span.fail(err);
+      recordToolMetric(activeMemoryDir, name, performance.now() - startedAt, false);
       return toolError(err instanceof Error ? err.message : String(err));
     }
   });

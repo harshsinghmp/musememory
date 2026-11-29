@@ -3,10 +3,11 @@
  * latency budgets, and fixture promotion telemetry validation (T-140, T-141, T-142, T-143).
  */
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
-import type { Store } from "../store.ts";
+import { openStore, type Store } from "../store.ts";
 import { queryContext } from "../retrieval.ts";
 import type { LatencyMetric } from "../benchmark/suite.ts";
 
@@ -195,4 +196,88 @@ export function validateFixturePromotion(candidate: Partial<GoldenQuery>): { eli
     return { eligible: false, reason: "Usage telemetry must record source (e.g. user_interaction, session_log)" };
   }
   return { eligible: true };
+}
+
+/* ── #505: golden corpus loader ──────────────────────────────────────────────
+   The recall fixture used to be reachable only from `test/recall-eval.test.ts`
+   (`require("./fixtures/recall-golden.json")` plus a `cpSync` of the YAML
+   corpus), so any published quality number had to re-derive its own copy — the
+   exact drift the fixture exists to prevent. These two functions are that loader
+   and its grading wrapper, exported so the benchmark suite and
+   `scripts/benchmark-retrieval.ts` grade *the same* fixture the test gates on.
+
+   The fixture is repository content under `test/`, not shipped in the npm
+   package, so both functions return `null` when it is absent rather than
+   inventing a number.                                                   */
+
+/** Fixture directory, relative to the repository root. */
+export const GOLDEN_RECALL_FIXTURES_DIR = join("test", "fixtures");
+
+export interface GoldenRecallCorpus {
+  /** Absolute path to the fixture directory (YAML corpus + query set). */
+  dir: string;
+  queries: GoldenQuery[];
+  /** Absolute path to the query file the queries came from. */
+  source: string;
+}
+
+/**
+ * Locate and parse the golden recall fixture. Searches, in order: an explicit
+ * `startDir`, this module's repository, and `process.cwd()`. Returns `null` when
+ * no query file is found or it is unreadable/invalid — callers must say "not
+ * measured", never guess.
+ */
+export function loadGoldenRecallCorpus(startDir?: string): GoldenRecallCorpus | null {
+  const bases = new Set<string>();
+  if (startDir) bases.add(startDir);
+  bases.add(join(import.meta.dir, "..", ".."));
+  bases.add(process.cwd());
+
+  for (const base of bases) {
+    const dir = join(base, GOLDEN_RECALL_FIXTURES_DIR);
+    const source = join(dir, "recall-golden.json");
+    if (!existsSync(source)) continue;
+    try {
+      const parsed = JSON.parse(readFileSync(source, "utf8")) as { queries?: unknown };
+      const queries = Array.isArray(parsed.queries) ? (parsed.queries as GoldenQuery[]) : [];
+      const usable = queries.filter(
+        (q) => q && typeof q.query === "string" && Array.isArray(q.relevant) && Array.isArray(q.distractors),
+      );
+      if (usable.length === 0) continue;
+      return { dir, queries: usable, source };
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+/**
+ * Grade the golden corpus in a throwaway store: the fixture YAML is copied to a
+ * `mkdtemp` memory dir, opened, graded with `gradeRecallSet`, and removed. The
+ * caller's store and the repository's own `.memory/` are never touched.
+ */
+export function gradeGoldenRecallCorpus(
+  options: GradeOptions & { startDir?: string } = {},
+): { result: RecallGradeResult; queries: GoldenQuery[]; source: string } | null {
+  const corpus = loadGoldenRecallCorpus(options.startDir);
+  if (!corpus) return null;
+
+  const root = mkdtempSync(join(tmpdir(), "muse-recall-golden-"));
+  try {
+    const memoryDir = join(root, ".memory");
+    mkdirSync(join(memoryDir, "memories"), { recursive: true });
+    cpSync(corpus.dir, join(memoryDir, "memories"), { recursive: true });
+    const store = openStore(memoryDir);
+    try {
+      const result = gradeRecallSet(store, corpus.queries, options);
+      return { result, queries: corpus.queries, source: corpus.source };
+    } finally {
+      try {
+        store.db?.close();
+      } catch {}
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 }
