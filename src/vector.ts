@@ -3,7 +3,14 @@ import { dirname, join } from "node:path";
 import type { Store } from "./store.ts";
 import { list } from "./store.ts";
 import { gateCandidates } from "./orchestrator/freshness.ts";
-import { tokenize, isExpired, safeMax } from "./retrieval.ts";
+import {
+  tokenize,
+  isExpired,
+  safeMax,
+  validateRecalledEntry,
+  getVeracityWeight,
+  VERACITY_RANK_WEIGHTS,
+} from "./retrieval.ts";
 import { softOrFusion } from "./retrieval/ranking.ts";
 import { startSpan } from "./observability/trace.ts";
 import {
@@ -13,7 +20,7 @@ import {
   calculateRrfItemScore,
   resolveRrfConfig,
 } from "./retrieval/rrf.ts";
-import type { MemoryEntry } from "./types.ts";
+import type { MemoryEntry, VeracityClass } from "./types.ts";
 import type { SqliteDatabase } from "./sqlite.ts";
 import { getContentGeneration } from "./sqlite.ts";
 import {
@@ -305,6 +312,17 @@ export interface HybridSearchOptions {
    * Defaults to the repo that owns the store: `dirname(store.memoryDir ?? memoryDir)`.
    */
   workspaceRoot?: string;
+  /**
+   * T-075 parity with `get_context`: serve memories whose provenance is
+   * `untrusted` (default false — withheld, so they cannot occupy a slot).
+   */
+  includeUntrusted?: boolean;
+  /**
+   * T-089 parity with `get_context`: minimum provenance veracity, given either
+   * as a class name or as its numeric weight. Undefined means no filter, exactly
+   * as `queryContext` treats it.
+   */
+  minVeracity?: number | VeracityClass;
 }
 
 /**
@@ -486,6 +504,35 @@ function fuseCandidates(scored: ScoredCandidate[], options: HybridSearchOptions)
 }
 
 /**
+ * Issue #498 (servability half): the read-path gates `queryContext` runs inside
+ * `narrow()` before scoring, applied here to fused candidates. Without them
+ * `memory search --hybrid` could serve an untrusted, low-veracity or revalidation-
+ * rejected memory that `get_context` withholds.
+ *
+ * Deliberately silent: `queryContext` already logs a revalidation warning once
+ * per id, and a candidate filter that printed per hit would turn one CLI search
+ * into a wall of warnings. Membership only — callers keep fused order and scores.
+ */
+function passesTrustGates(entry: MemoryEntry, options: HybridSearchOptions): boolean {
+  // T-075: untrusted provenance, unless the caller opted in.
+  if (!options.includeUntrusted && entry.trust === "untrusted") return false;
+
+  // T-058: defense-in-depth read-path revalidation — always on, no opt-out.
+  if (!validateRecalledEntry(entry).valid) return false;
+
+  // T-089: minimum provenance veracity, class name or numeric weight.
+  if (options.minVeracity !== undefined) {
+    const threshold =
+      typeof options.minVeracity === "number"
+        ? options.minVeracity
+        : (VERACITY_RANK_WEIGHTS[options.minVeracity] ?? 0);
+    if (getVeracityWeight(entry) < threshold) return false;
+  }
+
+  return true;
+}
+
+/**
  * GAP-3 safety half of issue #498: the SAME recall-time freshness gate
  * `get_context` applies, applied ONCE to the fused ranking of both backends.
  *
@@ -495,6 +542,10 @@ function fuseCandidates(scored: ScoredCandidate[], options: HybridSearchOptions)
  * and the surviving entries keep their fused score/cosine/bm25 triple. With
  * `includeDrifted: true` the gate's own entries come back carrying its
  * `freshness_warning` — the warning is never re-derived here.
+ *
+ * Issue #498 (servability half): the trust / veracity / revalidation gates run
+ * first, in the same order `queryContext` runs them, and equally before the
+ * page is cut — so the two search paths cannot disagree about what is servable.
  */
 function gateFusedResults(
   fused: HybridResult[],
@@ -505,11 +556,14 @@ function gateFusedResults(
   const limit = options.limit ?? 10;
   if (fused.length === 0 || limit <= 0) return [];
 
+  const candidates = fused.filter((hit) => passesTrustGates(hit.entry, options));
+  if (candidates.length === 0) return [];
+
   const workspaceRoot = options.workspaceRoot ?? dirname(store.memoryDir ?? memoryDir);
   const gate = gateCandidates(
     store,
     workspaceRoot,
-    fused.map((hit) => hit.entry),
+    candidates.map((hit) => hit.entry),
     { enforce: true, include_drifted: options.includeDrifted === true },
   );
 
@@ -517,7 +571,7 @@ function gateFusedResults(
   // ordering is read from the fused list — one gate pass, fused order kept.
   const served = new Map(gate.entries.map((entry) => [entry.id, entry]));
   const page: HybridResult[] = [];
-  for (const hit of fused) {
+  for (const hit of candidates) {
     const entry = served.get(hit.entry.id);
     if (!entry) continue;
     page.push(entry === hit.entry ? hit : { ...hit, entry });
