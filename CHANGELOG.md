@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.5.2] - 2026-11-29
+
 ### Added
 - **`memory adr` exists, and both documented spellings work (issue #443).** `docs/living-architecture-and-drift.md` and the shipped `muse-drift` skill (in `package.json` `files`, so it reaches npm) both told users to run `memory adr list|create|record`, but `src/cli.ts` had no `adr` case, so every one of those examples exited 2 with `unknown command`. `src/cli/adr.ts` now dispatches that surface to the existing `recordAdr`/`listAdrs` engine: `list [--status <status>] [--json]` prints id, ADR number, status and title, prints a clear "No ADRs" line and exits 0 on an empty store, and rejects an unknown `--status` with a non-zero exit naming the valid values; `create` — with `record` as an alias, because the two docs disagreed on the verb — takes `--title --context --decision --consequences` plus `--status`, `--supersedes <id|ADR-n|n>`, `--number`, `--project`, `--files`, `--symbols` and `--json`, writes through `recordAdr` with the resolved workspace root, and prints the new memory id. A missing required flag prints usage instead of a stack trace, and an unresolvable `--supersedes` fails loudly rather than writing an unlinked ADR. Both docs were rewritten to the implemented flag surface (including the `record` alias) and `docs/cli-reference.md` is regenerated from the new `USAGE`. Verified by `test/cli_adr.test.ts`: create → list, the `record` alias, status filtering and rejection, `--json` parsing, `--number`/`--supersedes`, and that every write lands under the temp workspace only.
 
