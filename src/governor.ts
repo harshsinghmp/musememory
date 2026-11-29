@@ -6,6 +6,7 @@ import { list, get, save, propose, link, nowIso } from "./store.ts";
 import type { MemoryEntry, MemoryType, MemoryStatus } from "./types.ts";
 import { daysSince, stalePolicyDays } from "./retrieval.ts";
 import { stripInjectedContextBlocks } from "./security/strip.ts";
+import { withStoreLock } from "./lock.ts";
 
 // -----------------------------------------------------------------------------
 // CURRENT.md (Active Constraints & In-Flight Real-Time Session State)
@@ -203,13 +204,46 @@ export function parseCurrentFile(memoryDir: string): CurrentFileData {
   return { constraints, handoff, workstreams };
 }
 
-export function writeCurrentFile(memoryDir: string, data: CurrentFileData): void {
-  const p = currentFilePath(memoryDir);
-  // #512: CURRENT.md carries the project's hard constraints and in-flight
-  // agent tasks. Create it 0o600 and tighten a file that already exists (it
-  // usually does — this is a rewrite, and `mode` only applies on creation).
-  mkdirSync(memoryDir, { recursive: true, mode: 0o700 });
+export interface WriteCurrentFileOptions {
+  /**
+   * Union the constraint lines already on disk with `data.constraints` before
+   * serialising (default `true`).
+   *
+   * CURRENT.md is a flow document: the constraint block is append-like, so two
+   * agents that both read first and then write different constraints must both
+   * survive. Without the union the second writer silently drops the first
+   * writer's line (the lost-update case in issue #501).
+   *
+   * Pass `false` for a deliberate overwrite. Pruning (`syncConstraints`) MUST:
+   * the line it is removing is still on disk when the write starts, so a union
+   * would put it straight back — a removed constraint would resurrect.
+   */
+  mergeConstraints?: boolean;
+}
 
+/**
+ * Union two constraint lists, trimmed equality, on-disk order first and new
+ * incoming lines appended. Order is stable so a no-op write is a no-op diff.
+ */
+function unionConstraintLines(onDisk: string[], incoming: string[]): string[] {
+  const seen = new Set<string>();
+  const merged: string[] = [];
+  for (const line of [...onDisk, ...incoming]) {
+    const key = line.trim();
+    if (key.length === 0 || seen.has(key)) continue;
+    seen.add(key);
+    merged.push(key);
+  }
+  return merged;
+}
+
+/**
+ * Render CURRENT.md. The header, workstream table and handoff block are
+ * intentionally last-writer-wins: they describe where the project is *now*,
+ * and a merge of two agents' status would describe a state neither is in.
+ * Only the constraint block is unioned (see `WriteCurrentFileOptions`).
+ */
+function renderCurrentFile(constraints: string[], data: CurrentFileData): string[] {
   const parts: string[] = [
     "# Active Project Constraints & In-Flight Context\n",
     "> **Operational Guidelines**:",
@@ -220,10 +254,10 @@ export function writeCurrentFile(memoryDir: string, data: CurrentFileData): void
 
   // 1. Invariants & Constraints Section
   parts.push("## 🔒 Active Working Invariants & Hard Constraints");
-  if (data.constraints.length === 0) {
+  if (constraints.length === 0) {
     parts.push("*(No active hard constraints)*\n");
   } else {
-    for (const c of data.constraints) {
+    for (const c of constraints) {
       parts.push(`- ${c.replace(/^-\s+/, "")}`);
     }
     parts.push("");
@@ -266,12 +300,46 @@ export function writeCurrentFile(memoryDir: string, data: CurrentFileData): void
     parts.push("");
   }
 
-  writeFileSync(p, parts.join("\n"), { encoding: "utf8", mode: 0o600 });
-  try {
-    chmodSync(p, 0o600);
-  } catch {
-    // Best effort: a read-only mount keeps the mode it has.
-  }
+  return parts;
+}
+
+/**
+ * Serialise CURRENT.md under the single-writer store lock.
+ *
+ * #501: the whole read-modify-write happens inside `withStoreLock`, and the
+ * constraint block is re-read from disk *inside* that lock. A caller that read
+ * CURRENT.md before the lock still gets the constraints another writer landed
+ * in between — a snapshot taken outside the lock is stale by definition.
+ *
+ * Two files, two contracts (ADR-013): `CURRENT.md` is project flow and its
+ * constraints are union-merged; `USER.md` is the user's identity and a whole
+ * document, so concurrent replacement is refused rather than merged (`user.ts`).
+ */
+export function writeCurrentFile(
+  memoryDir: string,
+  data: CurrentFileData,
+  options: WriteCurrentFileOptions = {},
+): void {
+  const p = currentFilePath(memoryDir);
+  // #512: CURRENT.md carries the project's hard constraints and in-flight
+  // agent tasks. Create it 0o600 and tighten a file that already exists (it
+  // usually does — this is a rewrite, and `mode` only applies on creation).
+  mkdirSync(memoryDir, { recursive: true, mode: 0o700 });
+
+  const mergeConstraints = options.mergeConstraints !== false;
+
+  withStoreLock(memoryDir, () => {
+    const constraints = mergeConstraints
+      ? unionConstraintLines(parseCurrentFile(memoryDir).constraints, data.constraints)
+      : data.constraints;
+
+    writeFileSync(p, renderCurrentFile(constraints, data).join("\n"), { encoding: "utf8", mode: 0o600 });
+    try {
+      chmodSync(p, 0o600);
+    } catch {
+      // Best effort: a read-only mount keeps the mode it has.
+    }
+  });
 }
 
 export function updateSessionHandoff(memoryDir: string, update: Partial<SessionHandoff>): SessionHandoff {
@@ -522,11 +590,18 @@ export function syncConstraints(memoryDir: string, store: Store, pruneContents: 
     }
   }
 
-  writeCurrentFile(memoryDir, {
-    constraints: resultConstraints,
-    handoff: current.handoff,
-    workstreams: current.workstreams,
-  });
+  writeCurrentFile(
+    memoryDir,
+    {
+      constraints: resultConstraints,
+      handoff: current.handoff,
+      workstreams: current.workstreams,
+    },
+    // #501: prune is an overwrite, never a union. The lines `syncConstraints`
+    // just removed are still on disk when this write starts, so merging would
+    // append them straight back and a retired constraint would resurrect.
+    { mergeConstraints: false },
+  );
 
   return resultConstraints;
 }
