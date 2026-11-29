@@ -246,6 +246,38 @@ export const MIGRATIONS: Migration[] = [
       db.exec(`CREATE INDEX IF NOT EXISTS idx_memories_conflicts_with_id ON memories(conflicts_with_id)`);
     },
   },
+  {
+    version: 11,
+    up(db) {
+      // #504: a fact can be re-asserted. Migration 9 made (entity, relation, target) unique,
+      // so a re-assertion with a new value was silently dropped by INSERT OR IGNORE — the
+      // exact case contradiction handling exists for. Assertions now carry a validity window.
+      const cols = db
+        .query<{ name: string }>(`PRAGMA table_info(fact_provenance)`)
+        .all()
+        .map((c) => c.name);
+      if (cols.length === 0) return; // table never created in this store — nothing to migrate
+
+      // Additive ALTERs only: existing rows keep every column they had.
+      if (!cols.includes("valid_from")) db.exec(`ALTER TABLE fact_provenance ADD COLUMN valid_from TEXT`);
+      if (!cols.includes("valid_to")) db.exec(`ALTER TABLE fact_provenance ADD COLUMN valid_to TEXT`);
+
+      // The triple index was a standalone `CREATE UNIQUE INDEX` on migration 9, not an inline
+      // table constraint, so DROP INDEX removes it in place — no table rebuild, no row copy.
+      db.exec(`DROP INDEX IF EXISTS idx_fact_provenance_triple`);
+
+      // Pre-existing assertions were open from the moment they were asserted. `created_at` is
+      // the table's assertion timestamp (there is no separate `asserted_at` column), so it is
+      // both the backfilled `valid_from` and the last column of the lookup index below.
+      db.exec(`UPDATE fact_provenance SET valid_from = created_at WHERE valid_from IS NULL`);
+
+      // The triple lookup now returns history, not a single row: index the timestamp so the
+      // "latest open assertion" probe is a range scan rather than a table scan.
+      db.exec(
+        `CREATE INDEX IF NOT EXISTS idx_fact_provenance_triple_created ON fact_provenance(entity, relation, target, created_at)`,
+      );
+    },
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

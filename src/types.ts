@@ -125,7 +125,9 @@ export interface SemanticFactTriple {
 }
 
 /**
- * T-099: Append-only fact provenance record tracking triple origin and evidence.
+ * T-099: Fact provenance record tracking triple origin and evidence.
+ * #504: assertions are append-only and windowed — `valid_to === undefined` (NULL in SQLite)
+ * means the assertion is still the current belief for its triple.
  */
 export interface FactProvenanceRecord {
   id: string;
@@ -139,6 +141,8 @@ export interface FactProvenanceRecord {
   confidence?: number;
   data?: string;
   created_at: string;
+  valid_from?: string;
+  valid_to?: string;
 }
 
 export interface EvidenceItem {

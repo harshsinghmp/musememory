@@ -261,7 +261,9 @@ function initSchema(db: SqliteDatabase): void {
     CREATE INDEX IF NOT EXISTS idx_conflicts_mem_b ON conflicts(memory_b_id);
     CREATE INDEX IF NOT EXISTS idx_conflicts_pair ON conflicts(memory_a_id, memory_b_id);
 
-    -- T-099: fact_provenance append-only table with triple-unique index
+    -- T-099 / #504: fact_provenance is an assertion log, not a unique-triple registry.
+    -- A triple may be asserted more than once; each row carries its validity window and
+    -- the previous open row is closed when a new assertion lands.
     CREATE TABLE IF NOT EXISTS fact_provenance (
       id TEXT PRIMARY KEY,
       memory_id TEXT NOT NULL,
@@ -273,12 +275,14 @@ function initSchema(db: SqliteDatabase): void {
       session_id TEXT,
       confidence REAL DEFAULT 1.0,
       data TEXT,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      valid_from TEXT,
+      valid_to TEXT
     );
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_fact_provenance_triple ON fact_provenance(entity, relation, target);
     CREATE INDEX IF NOT EXISTS idx_fact_provenance_mem_id ON fact_provenance(memory_id);
     CREATE INDEX IF NOT EXISTS idx_fact_provenance_entity ON fact_provenance(entity);
     CREATE INDEX IF NOT EXISTS idx_fact_provenance_created ON fact_provenance(created_at);
+    CREATE INDEX IF NOT EXISTS idx_fact_provenance_triple_created ON fact_provenance(entity, relation, target, created_at);
   `);
 
   // T-402: Only create indexes on post-v0 columns if those columns actually exist (or have been migrated)
@@ -978,7 +982,9 @@ export function listConflictsFromDb(
 }
 
 /**
- * T-099: Raw database row representing an append-only fact provenance assertion.
+ * T-099 / #504: Raw database row representing a fact provenance assertion.
+ * `valid_from` / `valid_to` are the assertion's validity window: an open assertion has
+ * `valid_to === null` and is the current belief for its `(entity, relation, target)` triple.
  */
 export interface FactProvenanceRow {
   id: string;
@@ -992,11 +998,27 @@ export interface FactProvenanceRow {
   confidence: number | null;
   data: string | null;
   created_at: string;
+  valid_from?: string | null;
+  valid_to?: string | null;
 }
 
 /**
- * T-099: Appends a fact provenance record to SQLite using INSERT OR IGNORE
- * to enforce the triple-unique index idx_fact_provenance_triple(entity, relation, target).
+ * T-099 / #504: Appends an assertion for a canonical triple.
+ *
+ * A fact may be re-asserted — Graphiti-style edges carry `valid_at`/`invalid_at`, so a
+ * relationship can be superseded. Instead of the old `INSERT OR IGNORE` (which silently
+ * dropped every re-assertion because of the unique triple index), this closes the previous
+ * open assertion at the new assertion's timestamp and inserts the new row as the open one.
+ *
+ * The close+insert runs inside a SAVEPOINT: atomic (a crash cannot leave two open rows), and
+ * composable — `recordFactProvenance` is itself called inside `withTransaction`, and a bare
+ * `BEGIN` there would fail and silently drop the write.
+ *
+ * `created_at` is the table's assertion timestamp, so `valid_from = created_at` on insert.
+ *
+ * Re-saving an entry re-runs this with byte-identical provenance (`propose` → `confirm` saves
+ * twice), so an open assertion that already carries exactly this record is left alone: only a
+ * genuine re-assertion — a different value, memory or source — opens a new window.
  */
 export function insertFactProvenance(
   db: SqliteDatabase,
@@ -1014,27 +1036,75 @@ export function insertFactProvenance(
     created_at?: string;
   },
 ): boolean {
+  const savepoint = `fp_assert_${Math.random().toString(36).slice(2, 10)}`;
   try {
     const scope = record.scope ?? "global";
     const confidence = record.confidence ?? 1.0;
     const createdAt = record.created_at ?? new Date().toISOString();
-    db.run(
-      `INSERT OR IGNORE INTO fact_provenance (id, memory_id, entity, relation, target, scope, source, session_id, confidence, data, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        record.id,
-        record.memory_id,
-        record.entity,
-        record.relation,
-        record.target,
-        scope,
-        record.source ?? null,
-        record.session_id ?? null,
-        confidence,
-        record.data ?? null,
-        createdAt,
-      ],
-    );
+    const source = record.source ?? null;
+    const sessionId = record.session_id ?? null;
+    const data = record.data ?? null;
+
+    db.exec(`SAVEPOINT ${savepoint}`);
+    try {
+      const openRows = db
+        .query<{
+          memory_id: string;
+          scope: string;
+          source: string | null;
+          session_id: string | null;
+          confidence: number | null;
+          data: string | null;
+        }>(
+          `SELECT memory_id, scope, source, session_id, confidence, data
+           FROM fact_provenance
+           WHERE entity = ? AND relation = ? AND target = ? AND valid_to IS NULL`,
+        )
+        .all([record.entity, record.relation, record.target]);
+
+      const unchanged =
+        openRows.length === 1 &&
+        openRows[0].memory_id === record.memory_id &&
+        openRows[0].scope === scope &&
+        (openRows[0].source ?? null) === source &&
+        (openRows[0].session_id ?? null) === sessionId &&
+        (openRows[0].confidence ?? 1.0) === confidence &&
+        (openRows[0].data ?? null) === data;
+
+      if (!unchanged) {
+        // Supersede every assertion still open for this triple (normally exactly one).
+        db.run(
+          `UPDATE fact_provenance SET valid_to = ?
+           WHERE entity = ? AND relation = ? AND target = ? AND valid_to IS NULL`,
+          [createdAt, record.entity, record.relation, record.target],
+        );
+        db.run(
+          `INSERT INTO fact_provenance (id, memory_id, entity, relation, target, scope, source, session_id, confidence, data, created_at, valid_from, valid_to)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+          [
+            record.id,
+            record.memory_id,
+            record.entity,
+            record.relation,
+            record.target,
+            scope,
+            source,
+            sessionId,
+            confidence,
+            data,
+            createdAt,
+            createdAt,
+          ],
+        );
+      }
+      db.exec(`RELEASE ${savepoint}`);
+    } catch (err) {
+      try {
+        db.exec(`ROLLBACK TO ${savepoint}`);
+        db.exec(`RELEASE ${savepoint}`);
+      } catch {}
+      throw err;
+    }
     return true;
   } catch {
     return false;
@@ -1042,7 +1112,12 @@ export function insertFactProvenance(
 }
 
 /**
- * T-099: Look up a fact provenance assertion by its exact canonical triple (entity, relation, target).
+ * T-099 / #504: Resolve the *current* assertion for a canonical triple.
+ *
+ * Current = the latest row with `valid_to IS NULL`; if no row is open (e.g. a store whose
+ * assertions were all closed by an external writer), the latest assertion by timestamp.
+ * `rowid` breaks ties so two assertions recorded in the same millisecond still resolve to
+ * the most recently inserted one. History stays readable through `listFactProvenanceRows`.
  */
 export function getFactProvenanceRow(
   db: SqliteDatabase,
@@ -1053,7 +1128,10 @@ export function getFactProvenanceRow(
   try {
     const row = db
       .query<FactProvenanceRow>(
-        `SELECT * FROM fact_provenance WHERE entity = ? AND relation = ? AND target = ? LIMIT 1`,
+        `SELECT * FROM fact_provenance
+         WHERE entity = ? AND relation = ? AND target = ?
+         ORDER BY (valid_to IS NULL) DESC, created_at DESC, rowid DESC
+         LIMIT 1`,
       )
       .get([entity, relation, target]);
     return row ?? null;
@@ -1063,7 +1141,11 @@ export function getFactProvenanceRow(
 }
 
 /**
- * T-099: List append-only fact provenance assertions matching optional filters.
+ * T-099 / #504: List fact provenance assertions matching optional filters, oldest first.
+ *
+ * This is the **history** reader — it deliberately returns every assertion, closed or open,
+ * because provenance is an append-only audit trail. Callers that want the current belief for
+ * a triple must use `getFactProvenanceRow`, which resolves to the open row.
  */
 export function listFactProvenanceRows(
   db: SqliteDatabase,
