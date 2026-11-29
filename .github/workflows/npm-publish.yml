@@ -21,3 +21,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build && bun test --timeout 20000
       - run: npm publish --provenance --access public
+      - name: Verify the registry serves this version
+        # `npm publish` exits 0 while the registry is still "processing"; this
+        # polls the exact version and downloads the tarball, so a green job
+        # means a user can actually install it.
+        run: bun run scripts/verify-npm-release.ts --timeout 600
