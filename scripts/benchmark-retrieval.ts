@@ -29,7 +29,7 @@ import { fileURLToPath } from "node:url";
 import { openStore, save } from "../src/store.ts";
 import { queryContext } from "../src/retrieval.ts";
 import { hybridSearch, rebuildIndex, saveIndex, vectorIndexSize } from "../src/vector.ts";
-import { gradeGoldenRecallCorpus, loadGoldenRecallCorpus } from "../src/quality/eval.ts";
+import { gradeGoldenRecallCorpus, loadGoldenRecallCorpus, RECALL5_FLOOR } from "../src/quality/eval.ts";
 import type { MemoryEntry } from "../src/types.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -177,7 +177,7 @@ function block(samples: number[]): PercentileBlock {
   };
 }
 
-function parseArgs(argv: string[]): { entries: number; iterations: number; quiet: boolean } {
+function parseArgs(argv: string[]): { entries: number; iterations: number; quiet: boolean; check: boolean } {
   const args = argv.filter((a) => a !== "--");
   const read = (flag: string): string | undefined => {
     const eq = args.find((a) => a.startsWith(`--${flag}=`));
@@ -191,6 +191,7 @@ function parseArgs(argv: string[]): { entries: number; iterations: number; quiet
     entries: Number.isFinite(entries) && entries > 0 ? entries : DEFAULT_ENTRIES,
     iterations: Number.isFinite(iterations) && iterations > 0 ? iterations : DEFAULT_ITERATIONS,
     quiet: args.includes("--quiet"),
+    check: args.includes("--check"),
   };
 }
 
@@ -333,7 +334,7 @@ function regenerateDocs(json: BenchmarkJson): void {
 }
 
 async function main(): Promise<number> {
-  const { entries, iterations, quiet } = parseArgs(process.argv.slice(2));
+  const { entries, iterations, quiet, check } = parseArgs(process.argv.slice(2));
   const command = `bun run scripts/benchmark-retrieval.ts --entries ${entries} --iterations ${iterations}`;
 
   const root = mkdtempSync(join(tmpdir(), "muse-bench-retrieval-"));
@@ -430,6 +431,39 @@ async function main(): Promise<number> {
       retrieval_quality: retrievalQuality,
       query_set: { source, queries },
     };
+
+    if (check) {
+      // Quality gate only. Wall-clock latency is machine-dependent and is
+      // deliberately not gated (T-142); --check also writes no files.
+      const failures: string[] = [];
+      if (!retrievalQuality) {
+        failures.push("retrieval quality not measured (golden fixture absent)");
+      } else {
+        if (retrievalQuality.recall_at_5 < RECALL5_FLOOR) {
+          failures.push(`recall@5 ${retrievalQuality.recall_at_5} < floor ${RECALL5_FLOOR}`);
+        }
+        if (retrievalQuality.distractor_violations > 10) {
+          failures.push(`${retrievalQuality.distractor_violations} distractor violations > 10`);
+        }
+        if (retrievalQuality.abstention_successes < retrievalQuality.abstention_queries) {
+          failures.push(
+            `abstention ${retrievalQuality.abstention_successes}/${retrievalQuality.abstention_queries}`,
+          );
+        }
+      }
+      if (failures.length > 0) {
+        console.error(`FAIL retrieval quality (${entries} entries, ${iterations} iterations):`);
+        for (const failure of failures) console.error(`  - ${failure}`);
+        return 1;
+      }
+      console.log(
+        `PASS retrieval quality: recall@5 ${retrievalQuality!.recall_at_5} over ${retrievalQuality!.queries} queries, ` +
+          `${retrievalQuality!.distractor_violations} distractor violations, ` +
+          `abstention ${retrievalQuality!.abstention_successes}/${retrievalQuality!.abstention_queries} ` +
+          `(${entries} entries, ${iterations} iterations; no files written)`,
+      );
+      return 0;
+    }
 
     regenerateDocs(json);
 
