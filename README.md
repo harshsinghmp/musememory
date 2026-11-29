@@ -20,7 +20,7 @@
 ![AST Graph](https://img.shields.io/badge/AST-CodeGraph_%26_Graphify-orange?style=for-the-badge&logo=diagram-project&logoColor=white)
 ![Architecture](https://img.shields.io/badge/Storage-Zero--Daemon_%2F_Local--First-0D9488?style=for-the-badge)
 
-![CI Tests](https://img.shields.io/badge/Tests-1939%20Passed-brightgreen?style=for-the-badge&logo=checkmarx)
+![CI Tests](https://img.shields.io/badge/Tests-1952%20Passed-brightgreen?style=for-the-badge&logo=checkmarx)
 ![Security](https://img.shields.io/badge/Security-Vibeguard_Zero--Leak-DC2626?style=for-the-badge&logo=shield)
 ![Agent Coverage](https://img.shields.io/badge/Agents-Majority%20Supported-4F46E5?style=for-the-badge&logo=openai)
 ![License](https://img.shields.io/badge/License-MIT-9333EA?style=for-the-badge)
@@ -707,6 +707,22 @@ memory verify <id> --strict               # run an entry's verification command
 memory harvest "<text>" --project P       # distil a turn into a fix/decision unit
 memory wiki compile                       # compile memories into an Obsidian wiki
 memory benchmark                          # measured speed, quality and token-economy report
+memory metrics [--json] [--limit N]       # per-tool MCP latency from .memory/metrics.jsonl (opt in: MUSE_METRICS=1)
+```
+
+### Benchmarks
+
+Retrieval latency is published as a distribution, not a single value, by the
+committed harness [`scripts/benchmark-retrieval.ts`](scripts/benchmark-retrieval.ts):
+it builds a deterministic 2,000-entry corpus in a temp dir, runs a fixed query
+set for warm p50/p95/p99 of `queryContext` and `hybridSearch`, grades the golden
+recall fixture for retrieval quality, and records the machine it ran on. Every
+run writes [`benchmarks/<date>.json`](benchmarks/) and regenerates the table in
+[`docs/benchmarks.md`](docs/benchmarks.md) (last run recorded there: **2026-11-29**).
+
+```bash
+bun run scripts/benchmark-retrieval.ts --entries 2000 --iterations 30   # regenerate the table + report
+bun bin/musememory.ts benchmark --iterations 50                         # in-process microbenchmark suite
 ```
 
 ### The MCP tools you will actually use
@@ -781,7 +797,7 @@ memory user set "- Prefers TypeScript, Bun, and ultra terse responses"
 
 ```bash
 bun install
-bun test          # 1939 pass, 0 fail, 10928 assertions across 288 files
+bun test          # 1952 pass, 0 fail, 11013 assertions across 289 files
 bun run typecheck # 0 static type errors
 bun run build     # Clean bundled distribution build (dist/index.js)
 ```

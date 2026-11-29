@@ -130,6 +130,9 @@ describe("T-131: honest benchmark labels (measured-vs-claimed) on all published 
           packed_tokens_avg: 1500,
           compression_ratio_pct: 85,
         },
+        // #505: quality is graded from the golden fixture, not this store; the
+        // scoreboard must say "not measured" rather than invent a number.
+        retrieval_quality: null,
       };
 
       const table = formatBenchmarkScoreboard(mockReport);
