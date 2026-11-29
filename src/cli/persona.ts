@@ -123,8 +123,12 @@ export async function handleUserCommand({ positional, flags }: ParsedArgs): Prom
   if (sub === "set") {
     const content = positional.slice(1).join(" ");
     if (!content) return usageError("user set requires <content>");
+    // #501: USER.md is a whole-document contract. `--expect` turns the write
+    // into a compare-and-swap; `--force` is the deliberate overwrite.
+    const expectedHash = flags["expect"];
+    const force = flags["force"] === "true";
     try {
-      setUserProfile(targetDir, content);
+      setUserProfile(targetDir, content, { expectedHash, force });
       console.log(`[+] Updated USER.md in ${targetDir}`);
       return 0;
     } catch (err: unknown) {

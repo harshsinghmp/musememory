@@ -1,7 +1,9 @@
 import { chmodSync, readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { getGlobalMemoryDir } from "./root.ts";
 import { scanSecrets } from "./secrets.ts";
+import { withStoreLock } from "./lock.ts";
 
 export type UserArchetype = "developer" | "designer" | "marketer" | "casual" | "custom";
 
@@ -188,9 +190,61 @@ export function getUserProfile(memoryDir?: string, options: UserProfileOptions =
 }
 
 /**
- * Save or update USER.md profile with inline Vibeguard secret inspection.
+ * #501: thrown when a hash-guarded `setUserProfile` finds that USER.md is not
+ * the document the caller read. The file is left untouched.
  */
-export function setUserProfile(memoryDir: string, content: string): void {
+export class UserProfileConflictError extends Error {
+  constructor(
+    message: string,
+    public readonly expectedHash: string,
+    public readonly actualHash: string,
+  ) {
+    super(message);
+    this.name = "UserProfileConflictError";
+  }
+}
+
+export interface SetUserProfileOptions {
+  /**
+   * sha256 of the raw USER.md bytes the caller read (`getUserProfileHash`).
+   * When the file exists and its hash differs, the write is refused with
+   * `UserProfileConflictError` — a whole-document contract is never merged.
+   * Omit it for an explicit blind set (the historical behaviour).
+   */
+  expectedHash?: string;
+  /** Overwrite regardless of `expectedHash`. An explicit "I mean it". */
+  force?: boolean;
+  /** Store-lock timeout in ms. Rarely set; the default is the shared 5s. */
+  lockTimeoutMs?: number;
+}
+
+/**
+ * #501: sha256 of the raw USER.md bytes, or null when the file does not exist.
+ *
+ * This is change detection, not identity: it deliberately hashes the file as
+ * written (and does not go through `computeContentDigest`, which normalises
+ * whitespace and case). Two profiles that differ only in whitespace still hash
+ * differently, which is what a change-detection token must do.
+ */
+export function getUserProfileHash(memoryDir: string): string | null {
+  const targetPath = userFilePath(memoryDir);
+  if (!existsSync(targetPath)) return null;
+  return createHash("sha256").update(readFileSync(targetPath)).digest("hex");
+}
+
+/**
+ * Save or update USER.md profile with inline Vibeguard secret inspection.
+ *
+ * USER.md is a whole-document contract (the user's style, preferences and
+ * project choices), not a sectioned flow document like CURRENT.md. Two people
+ * editing it concurrently cannot be merged into something either of them
+ * wrote, so the write runs under the store lock and — when the caller passes
+ * `expectedHash` — refuses a concurrent replacement instead of overwriting it.
+ *
+ * Missing `expectedHash` keeps the historical behaviour: an explicit blind set,
+ * which is what the MCP tool and the UI call sites do.
+ */
+export function setUserProfile(memoryDir: string, content: string, options: SetUserProfileOptions = {}): void {
   const secrets = scanSecrets(content);
   if (secrets.length > 0) {
     throw new Error(`Secret detected in USER.md: ${secrets.join(", ")}`);
@@ -201,14 +255,30 @@ export function setUserProfile(memoryDir: string, content: string): void {
   }
 
   const targetPath = userFilePath(memoryDir);
-  // #512: USER.md describes the person, not the project. Create it 0o600 and
-  // tighten an existing file — `mode` only applies when the file is created.
-  writeFileSync(targetPath, content.trim() + "\n", { encoding: "utf8", mode: 0o600 });
-  try {
-    chmodSync(targetPath, 0o600);
-  } catch {
-    // Best effort: a read-only mount keeps the mode it has.
-  }
+
+  withStoreLock(memoryDir, () => {
+    if (!options.force && options.expectedHash !== undefined) {
+      const actualHash = getUserProfileHash(memoryDir);
+      if (actualHash !== null && actualHash !== options.expectedHash) {
+        throw new UserProfileConflictError(
+          `USER.md changed on disk since it was read (expected sha256 ${options.expectedHash}, found ${actualHash}). ` +
+            `USER.md is a whole-document contract and is never merged: re-read the profile with 'memory user get', ` +
+            `reapply your changes, then retry — or pass --force to overwrite deliberately.`,
+          options.expectedHash,
+          actualHash,
+        );
+      }
+    }
+
+    // #512: USER.md describes the person, not the project. Create it 0o600 and
+    // tighten an existing file — `mode` only applies when the file is created.
+    writeFileSync(targetPath, content.trim() + "\n", { encoding: "utf8", mode: 0o600 });
+    try {
+      chmodSync(targetPath, 0o600);
+    } catch {
+      // Best effort: a read-only mount keeps the mode it has.
+    }
+  }, options.lockTimeoutMs !== undefined ? { timeoutMs: options.lockTimeoutMs } : {});
 }
 
 /**

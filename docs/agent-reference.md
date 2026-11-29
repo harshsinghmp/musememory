@@ -46,6 +46,27 @@ through this engine. SQLite stays authoritative either way. The WAL is bounded
 to a 2 MiB autocheckpoint interval and a 64 MiB journal size limit, and
 `memory io` reports the current footprint.
 
+### `CURRENT.md` is flow; `USER.md` is identity
+
+Both files reach the model on the first turn, but they are different contracts
+and are written under different concurrency rules (ADR-013).
+
+| | `CURRENT.md` | `USER.md` |
+| --- | --- | --- |
+| What it is | The **project's** flow: hard constraints, the in-flight handoff, concurrent agent workstreams. | The **user's** identity: style, preferences and project-specific choices — one authored profile. |
+| Edit it when | A constraint, invariant or in-flight task for this project changed — `memory current set "<text>" --project P`, `memory current checkpoint`, `memory current done`. | The person changed — tone, role, toolchain they prefer — `memory user set "<text>"`, `memory user init <archetype>`. |
+| Concurrency | **Union on the constraint block.** Every write takes the single store lock (`.lock`), re-reads the file inside it and merges the on-disk constraint lines with the incoming ones (trimmed equality, on-disk order first, new lines appended), so two agents that both read and then write both keep their line. The handoff and workstream sections are **last-writer** on purpose: they record where the project is now. Pruning (`syncConstraints`) overwrites instead of unioning, so a retired constraint cannot resurrect. | **Whole document.** A write takes the same lock and can be hash-guarded: `setUserProfile(..., { expectedHash })`, or `memory user set "<text>" --expect <hash>`, refuses with `UserProfileConflictError` when the file changed since the hash was read, and leaves it byte-identical. `--force` is the deliberate overwrite; omitting the hash is a blind set (what the MCP tool and the UI do). Two people's preferences are never merged into a profile neither wrote. |
+
+Do not write user preferences into `CURRENT.md` to make them "stick" — they
+become project constraints that every agent must obey, and a concurrent
+constraint write can union them back after they are removed. Do not put project
+status in `USER.md` either: it is a whole-document replacement, so the other
+agent's status is simply gone.
+
+`getUserProfileHash(memoryDir)` returns the sha256 of the raw file bytes — it is
+change detection, not a content identity, so it deliberately does not normalise
+whitespace or case.
+
 ## 3. Mandatory session protocol
 
 An agent integrating musememory must follow this order.
@@ -102,13 +123,13 @@ Full matrix: [`cli-reference.md`](./cli-reference.md).
 | `memory propose "<text>" --project P` | Propose a candidate (does not auto-confirm). |
 | `memory confirm <id>` | Promote a candidate to confirmed. |
 | `memory supersede <old_id> --with <new_id>` | Replace outdated knowledge, preserving lineage. |
-| `memory current get` / `memory current set "<text>" --project P` | Read/write active constraints. |
+| `memory current get` / `memory current set "<text>" --project P` | Read/write active constraints. Writes union the constraint block under the store lock, so two concurrent agents keep each other's lines. |
 | `memory link <id> --related <id1,id2>` | Bidirectional relation between entries. |
 | `memory audit [--operation OP] [--entry-id ID]` | Query the append-only audit ledger. |
 | `memory conflicts [--dry-run]` | List recorded contradictions; `--dry-run` previews what would be flagged. |
 | `memory doctor` | Full ecosystem health diagnostic. |
 | `memory harvest "<text>" --project P` | Distil a turn into a fix/decision unit. |
-| `memory user [get|init|set]` | Manage `USER.md` persona archetypes & working style preferences. |
+| `memory user [get|init|set]` | Manage `USER.md` persona archetypes & working style preferences. `set` replaces the whole document; `--expect <hash>` refuses a concurrent change and `--force` overwrites deliberately. |
 | `memory scan-secrets [dir]` | Native Vibeguard secret scanner (zero external dependencies). |
 | `memory terrain [--out file.md]` | Collect host hardware, toolchain & agent ecosystem terrain map. |
 | `memory verify <id> --strict` | Run an entry's verification command, or the full integrity gate. |

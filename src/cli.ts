@@ -147,7 +147,7 @@ Evidence, Provenance & Cognitive Governance:
 
 Context & Retrieval Commands:
   context [query] [--limit N] [--token-budget N] [--depth L1|L2|L3] [--tier 0|1|2] Top-ranked prompt context
-  search <query> [--limit N] [--token-budget N] [--hybrid] [--tree] Scored token retrieval (hybrid: vector+BM25, tree: hierarchical reasoning)
+  search <query> [--limit N] [--token-budget N] [--hybrid] [--include-drifted] [--tree] Scored token retrieval (hybrid: vector+BM25, tree: hierarchical reasoning)
   reindex                       Rebuild the local vector index (.memory/index.json) for hybrid search
   embed [status|build|reindex]  Manage semantic embeddings (llama.cpp / OpenAI-compatible endpoint; opt-in)
   recall [query]                Search active/confirmed memories with filters
@@ -163,6 +163,7 @@ Wiki & Entity Knowledge Compounding:
 Persona, Settings & Constraints Commands:
   settings [get|set|reset|export|import] Manage unified global and project configuration
   user [get|init|set] [--global] Manage USER.md persona & working preferences
+  user set "<text>" [--expect H] [--force] Replace all of USER.md (--expect: refuse if it changed)
   current [get|set]             Manage CURRENT.md active project constraints
   core [tier] [--set T|--remove|--show] Manage CORE.md permanent partitions (identity|directives|conventions|context)
 

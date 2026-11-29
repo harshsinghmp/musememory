@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Store } from "./store.ts";
 import { list } from "./store.ts";
+import { gateCandidates } from "./orchestrator/freshness.ts";
 import { tokenize, isExpired, safeMax } from "./retrieval.ts";
 import { softOrFusion } from "./retrieval/ranking.ts";
 import {
@@ -291,6 +292,18 @@ export interface HybridSearchOptions {
   rrfConfig?: RrfConfig;
   /** T-120: A/B variant for RRF presets ('A'/'control' vs 'B'/'treatment'). */
   rrfVariant?: RrfVariant;
+  /**
+   * GAP-3 safety parity with `get_context`: serve memories whose code anchors
+   * have drifted from the live workspace (default false — they are withheld and
+   * therefore cannot occupy a result slot). The gate itself stamps the
+   * provenance warning on the entries it returns, so nothing is duplicated here.
+   */
+  includeDrifted?: boolean;
+  /**
+   * Workspace root the freshness gate resolves cited file paths against.
+   * Defaults to the repo that owns the store: `dirname(store.memoryDir ?? memoryDir)`.
+   */
+  workspaceRoot?: string;
 }
 
 /**
@@ -423,9 +436,8 @@ function scoreVecCandidates(
   return scored;
 }
 
-/** Shared fusion: linear (default), soft-or (T-114) or RRF (T-120). */
+/** Shared fusion: linear (default), soft-or (T-114) or RRF (T-120). Returns the full fused ranking — paging happens after the freshness gate. */
 function fuseCandidates(scored: ScoredCandidate[], options: HybridSearchOptions): HybridResult[] {
-  const limit = options.limit ?? 10;
   if (scored.length === 0) return [];
   const results: HybridResult[] = [];
   const maxBm25 = safeMax(scored.map((s) => s.bm25), Number.EPSILON);
@@ -469,7 +481,48 @@ function fuseCandidates(scored: ScoredCandidate[], options: HybridSearchOptions)
   }
 
   results.sort((a, b) => b.score - a.score);
-  return results.slice(0, limit);
+  return results;
+}
+
+/**
+ * GAP-3 safety half of issue #498: the SAME recall-time freshness gate
+ * `get_context` applies, applied ONCE to the fused ranking of both backends.
+ *
+ * Placement is the point. The gate runs after fusion and before `slice(limit)`,
+ * so a withheld memory cannot consume a result slot and silently shorten the
+ * page. The gate only decides membership: fused score and order are preserved,
+ * and the surviving entries keep their fused score/cosine/bm25 triple. With
+ * `includeDrifted: true` the gate's own entries come back carrying its
+ * `freshness_warning` — the warning is never re-derived here.
+ */
+function gateFusedResults(
+  fused: HybridResult[],
+  store: Store,
+  memoryDir: string,
+  options: HybridSearchOptions,
+): HybridResult[] {
+  const limit = options.limit ?? 10;
+  if (fused.length === 0 || limit <= 0) return [];
+
+  const workspaceRoot = options.workspaceRoot ?? dirname(store.memoryDir ?? memoryDir);
+  const gate = gateCandidates(
+    store,
+    workspaceRoot,
+    fused.map((hit) => hit.entry),
+    { enforce: true, include_drifted: options.includeDrifted === true },
+  );
+
+  // gateCandidates groups fresh-then-warned, so membership is read from it and
+  // ordering is read from the fused list — one gate pass, fused order kept.
+  const served = new Map(gate.entries.map((entry) => [entry.id, entry]));
+  const page: HybridResult[] = [];
+  for (const hit of fused) {
+    const entry = served.get(hit.entry.id);
+    if (!entry) continue;
+    page.push(entry === hit.entry ? hit : { ...hit, entry });
+    if (page.length >= limit) break;
+  }
+  return page;
 }
 
 /**
@@ -480,6 +533,11 @@ function fuseCandidates(scored: ScoredCandidate[], options: HybridSearchOptions)
  * Issue #497: candidates come from the vec0 KNN query when the extension is
  * loaded, and from the JSON/cosine scan when it is not. Both paths share the
  * row gates and the fusion stage, so scores and ordering are interchangeable.
+ *
+ * Issue #498 (safety half): both paths also share ONE recall-time freshness
+ * gate over the fused ranking, applied before the page is cut — the same gate
+ * `get_context` applies through `gateCandidates`, so `memory search --hybrid`
+ * can no longer serve a memory whose code citations drifted.
  */
 export function hybridSearch(
   store: Store,
@@ -499,7 +557,12 @@ export function hybridSearch(
     ensureVecBackfill(vec, entries);
     const total = vecCount(vec);
     if (total > 0) {
-      return fuseCandidates(scoreVecCandidates(store, vec, entries, qVec, qTf, options, now, total, limit), options);
+      return gateFusedResults(
+        fuseCandidates(scoreVecCandidates(store, vec, entries, qVec, qTf, options, now, total, limit), options),
+        store,
+        memoryDir,
+        options,
+      );
     }
   }
 
@@ -520,5 +583,5 @@ export function hybridSearch(
       bm25: bm25Score(qTf, indexed, idf, avgLen),
     });
   }
-  return fuseCandidates(scored, options);
+  return gateFusedResults(fuseCandidates(scored, options), store, memoryDir, options);
 }
