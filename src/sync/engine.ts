@@ -461,9 +461,16 @@ export function ingestKnowledge(
       const oldMem = get(store, s.old_id);
       const newMem = get(store, s.new_id);
       if (oldMem && newMem && oldMem.status !== "superseded") {
-        supersede(store, s.old_id, s.new_id);
-        result.superseded_count++;
-        result.details.superseded_ids.push(s.old_id);
+        // #438: `supersede()` refuses when the replacement is not `confirmed`,
+        // so the peer's retraction may not have been applied at all. Report the
+        // supersession only when the call actually returned the closed-out
+        // entry — otherwise the ingest result claims a retraction that left the
+        // old memory confirmed (and still being served) on this node.
+        const applied = supersede(store, s.old_id, s.new_id);
+        if (applied) {
+          result.superseded_count++;
+          result.details.superseded_ids.push(s.old_id);
+        }
       }
     }
   }
