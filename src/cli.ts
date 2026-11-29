@@ -86,6 +86,7 @@ import {
   handleCodeImpactCommand,
   handlePrContextCommand,
 } from "./cli/health.ts";
+import { handleAdrCommand } from "./cli/adr.ts";
 import { handlePlaybookCommand } from "./cli/playbook.ts";
 import { handleConflictsCommand } from "./cli/conflicts.ts";
 import { handleSyncCommand } from "./cli/sync.ts";
@@ -189,6 +190,9 @@ Ecosystem, Migration & Connectivity:
   health [--project P]         Run unified 5-pillar architectural health evaluation; --project scopes it to one memory project
   conflicts [--dry-run]        Inspect recorded contradictions; --dry-run previews what would be flagged
   reconcile [--prune] [--stale] Reconcile orphaned & drifted code anchors across memories
+  adr list [--status S] [--json] List Architecture Decision Records (proposed|accepted|superseded|rejected)
+  adr create --title T --context C --decision D --consequences C [--status S] [--supersedes ID|N] [--number N]
+  adr record ...                Alias of "adr create"; both verbs are supported
   benchmark [--iterations N]    Run microsecond speed, quality & token economy benchmark suite
   playbook [--list|--tag T|<id>] [--success|--fail] Procedural playbooks: list, inspect or record an outcome
   scan-secrets [dir] [--json]   Native Vibeguard secret scanner (zero external dependencies)
@@ -401,6 +405,8 @@ export async function main(argv: string[]): Promise<number> {
       return handleLoopCommand(parsed);
     case "health":
       return handleHealthCommand(parsed);
+    case "adr":
+      return handleAdrCommand(parsed);
     case "conflicts":
       return handleConflictsCommand(parsed);
     case "reconcile":

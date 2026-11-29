@@ -44,10 +44,7 @@ When establishing or changing an architectural design decision, record a first-c
     "positive": ["Microsecond hot cache lookups", "Concurrent multi-process reads"],
     "negative": ["Requires file locking management on write"]
   },
-  "anchors": [
-    { "kind": "file", "file_path": "src/store.ts" },
-    { "kind": "file", "file_path": "src/cache.ts" }
-  ]
+  "affected_files": ["src/store.ts", "src/cache.ts"]
 }
 ```
 
@@ -62,9 +59,24 @@ When replacing an existing ADR, provide the `supersedes` parameter with the old 
 # Check repository documentation vs code drift
 memory drift
 
-# List all living Architecture Decision Records
+# List all living Architecture Decision Records (id, ADR number, status, title)
 memory adr list
 
+# Filter by lifecycle status (proposed | accepted | superseded | rejected)
+memory adr list --status accepted --json
+
 # Record a new Architecture Decision Record
-memory adr record "Decision Title" --decision "..." --positive "..." --negative "..."
+# `create` and `record` are the same subcommand — either spelling works
+memory adr record \
+  --title "Use SQLite WAL and Microsecond In-Process Memory Cache" \
+  --context "Zero-daemon constraint" \
+  --decision "All memory operations use SQLite WAL with an L0 hot cache. No resident background daemons." \
+  --consequences "+Microsecond hot cache lookups
+- Requires file locking management on write" \
+  --status accepted \
+  --files "src/store.ts,src/cache.ts"
 ```
+
+`--consequences` takes one consequence per line: `+` marks a positive outcome,
+`-` a negative trade-off, and an unprefixed line is neutral/operational.
+`--supersedes` accepts an ADR entry id, `ADR-<n>`, or a bare number.

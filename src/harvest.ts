@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { computeContentDigest } from "./util/digest.ts";
 import type { Store } from "./store.ts";
 import { propose, save, list } from "./store.ts";
 import type { MemoryEntry, MemoryType } from "./types.ts";
@@ -228,7 +228,7 @@ export function extractCommitments(text: string): string[] {
 
 /** Stable id for an open-loop commitment: same text always yields the same id. */
 export function openLoopId(text: string): string {
-  const h = createHash("sha256").update(text.toLowerCase().replace(/\s+/g, " ").trim()).digest("hex");
+  const h = computeContentDigest(text);
   return `m_0_ol${h.slice(0, 12)}`;
 }
 

@@ -7,6 +7,7 @@ import { scanSecrets } from "./secrets.ts";
 import { stalePolicyDays, daysSince } from "./retrieval.ts";
 import { parseTestCommand } from "./verify.ts";
 import type { MemoryEntry } from "./types.ts";
+import { normalizeIdArray } from "./util/ids.ts";
 
 let cachedValidate: ValidateFunction | null = null;
 
@@ -113,12 +114,6 @@ function validateTestCommands(entry: unknown): string[] {
   return errors;
 }
 
-function normalizeIdList(val: string | string[] | null | undefined): string[] {
-  if (!val) return [];
-  if (typeof val === "string") return [val];
-  return val;
-}
-
 /**
  * Deep validation of entire memory store:
  * 1. Schema compliance
@@ -153,7 +148,7 @@ export function validateStore(store: Store): StoreValidationReport {
     }
 
     // 3. Broken Links
-    const supersedesList = normalizeIdList(e.supersedes);
+    const supersedesList = normalizeIdArray(e.supersedes);
     for (const sid of supersedesList) {
       if (!idSet.has(sid)) {
         brokenLinks.push({ id: e.id, field: "supersedes", targetId: sid });
@@ -165,7 +160,7 @@ export function validateStore(store: Store): StoreValidationReport {
       }
     }
 
-    const supersededByList = normalizeIdList(e.superseded_by);
+    const supersededByList = normalizeIdArray(e.superseded_by);
     for (const sbid of supersededByList) {
       if (!idSet.has(sbid)) {
         brokenLinks.push({ id: e.id, field: "superseded_by", targetId: sbid });

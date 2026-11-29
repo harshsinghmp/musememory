@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
-import { createHash } from "node:crypto";
+import { computeContentDigest } from "../util/digest.ts";
 
 export interface DigestEntry {
   timestamp: string;
@@ -22,8 +22,7 @@ export function digestDedupFilePath(memoryDir: string): string {
  * Computes deterministic SHA-256 digest with whitespace and casing normalization.
  */
 export function computeFactDigest(text: string): string {
-  const normalized = text.toLowerCase().replace(/\s+/g, " ").trim();
-  return createHash("sha256").update(normalized).digest("hex");
+  return computeContentDigest(text);
 }
 
 /**

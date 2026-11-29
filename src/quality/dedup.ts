@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Store } from "../store.ts";
 import { get, list, save } from "../store.ts";
 import type { MemoryEntry, MemoryQuality, MemoryType, TemporalMode, EvidenceItem } from "../types.ts";
+import { computeContentDigest, normalizeContentForDigest } from "../util/digest.ts";
 
 /**
  * Normalizes text for robust content comparison:
@@ -29,15 +30,15 @@ export function computeFingerprint(title: string, content: string): string {
  * Preserves code, punctuation, and markdown semantics while treating differing indentation/casing identically.
  */
 export function normalizeContent(content: string): string {
-  return (content || "").toLowerCase().replace(/\s+/g, " ").trim();
+  return normalizeContentForDigest(content || "");
 }
 
 /**
  * T-040: Computes deterministic SHA-256 hash of whitespace- and case-folded content.
+ * Same digest the compaction fact store records, by contract rather than by coincidence.
  */
 export function computeContentHash(content: string): string {
-  const normalized = normalizeContent(content);
-  return createHash("sha256").update(normalized).digest("hex");
+  return computeContentDigest(content || "");
 }
 
 /**

@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { readdirSync, readFileSync, writeFileSync, renameSync, unlinkSync, mkdirSync, existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import * as yaml from "js-yaml";
+import { normalizeIdArray } from "./util/ids.ts";
 import type { MemoryEntry, MemoryType, MemoryStatus, Verification, GraphMetadata, TrustTier, FactProvenanceRecord, CodeAnchor, MemoryProvenance } from "./types.ts";
 import { MAX_TITLE_LENGTH, MAX_TAGS, MAX_DRAFT_TITLE_LENGTH } from "./types.ts";
 import { scanSecrets, redactSecrets } from "./secrets.ts";
@@ -1016,12 +1017,6 @@ export function makeId(slug: string): string {
   }
   const idTimestamp = generatedSeq === 0 ? String(now) : `${now}${String(generatedSeq).padStart(3, "0")}`;
   return `m_${idTimestamp}_${clean}`;
-}
-
-function normalizeIdArray(val: string | string[] | null | undefined): string[] {
-  if (!val) return [];
-  if (typeof val === "string") return [val];
-  return val;
 }
 
 /** Bi-temporal close-out: stamp valid_to once and decrement reinforcement. (T-082) */

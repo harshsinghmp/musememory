@@ -2,6 +2,7 @@ import type { Store } from "./store.ts";
 import { get } from "./store.ts";
 import { daysSince } from "./retrieval.ts";
 import type { MemoryEntry } from "./types.ts";
+import { normalizeIdArray } from "./util/ids.ts";
 
 export interface TraceNode {
   id: string;
@@ -12,12 +13,6 @@ export interface TraceNode {
   /** Edge relation used to reach this node: root | supersedes | superseded_by | related */
   relation: string;
   children: TraceNode[];
-}
-
-function normalizeIdArray(val: string | string[] | null | undefined): string[] {
-  if (!val) return [];
-  if (typeof val === "string") return [val];
-  return val;
 }
 
 /**
