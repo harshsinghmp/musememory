@@ -323,7 +323,7 @@ describe("T-086 migration v6 (conflicts table)", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  test("T-099 migration v9 (fact_provenance) > creates fact_provenance table and triple-unique index in legacy store", () => {
+  test("T-099 migration v9 (fact_provenance) > creates fact_provenance in a legacy store; #504 drops the unique triple index", () => {
     const root = mkdtempSync(join(tmpdir(), "migrate-v9-"));
     const { db } = legacyStore(root);
 
@@ -340,10 +340,20 @@ describe("T-086 migration v6 (conflicts table)", () => {
       .query<{ name: string }>(`PRAGMA index_list(fact_provenance)`)
       .all()
       .map((r) => r.name);
-    expect(indexes).toContain("idx_fact_provenance_triple");
+    // v9 created the unique index; migration v11 (#504) replaces it with a non-unique lookup
+    // index so a triple can be re-asserted.
+    expect(indexes).not.toContain("idx_fact_provenance_triple");
+    expect(indexes).toContain("idx_fact_provenance_triple_created");
     expect(indexes).toContain("idx_fact_provenance_mem_id");
     expect(indexes).toContain("idx_fact_provenance_entity");
     expect(indexes).toContain("idx_fact_provenance_created");
+
+    const cols = db
+      .query<{ name: string }>(`PRAGMA table_info(fact_provenance)`)
+      .all()
+      .map((c) => c.name);
+    expect(cols).toContain("valid_from");
+    expect(cols).toContain("valid_to");
 
     db.close();
     rmSync(root, { recursive: true, force: true });

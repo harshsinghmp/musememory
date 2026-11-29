@@ -31,7 +31,7 @@ describe("T-099: fact_provenance append-only table, triple-unique index", () => 
     rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it("applies Migration 9 and verifies fact_provenance schema & indexes", () => {
+  it("applies Migration 9+ and verifies fact_provenance schema & indexes", () => {
     expect(store.db).toBeDefined();
     expect(getSchemaVersion(store.db!)).toBeGreaterThanOrEqual(9);
 
@@ -42,13 +42,15 @@ describe("T-099: fact_provenance append-only table, triple-unique index", () => 
     expect(tables).toContain("fact_provenance");
 
     const indexes = store.db!
-      .query<{ name: string }>(`PRAGMA index_list(fact_provenance)`)
-      .all()
-      .map((r) => r.name);
-    expect(indexes).toContain("idx_fact_provenance_triple");
-    expect(indexes).toContain("idx_fact_provenance_mem_id");
-    expect(indexes).toContain("idx_fact_provenance_entity");
-    expect(indexes).toContain("idx_fact_provenance_created");
+      .query<{ name: string; unique: number }>(`PRAGMA index_list(fact_provenance)`)
+      .all();
+    const names = indexes.map((r) => r.name);
+    expect(names).toContain("idx_fact_provenance_mem_id");
+    expect(names).toContain("idx_fact_provenance_entity");
+    expect(names).toContain("idx_fact_provenance_created");
+    // #504: the triple index is no longer unique — a fact can be re-asserted.
+    expect(names).not.toContain("idx_fact_provenance_triple");
+    expect(indexes.find((r) => r.name === "idx_fact_provenance_triple_created")?.unique).toBe(0);
   });
 
   it("auto-records fact provenance during propose/save with explicit triples", () => {
@@ -105,7 +107,7 @@ describe("T-099: fact_provenance append-only table, triple-unique index", () => 
     expect(dbProv?.source).toBe("user");
   });
 
-  it("enforces triple-unique index: duplicate insertions of the same triple are ignored and preserve original provenance", () => {
+  it("#504: re-asserting the same triple supersedes the previous assertion instead of being ignored", () => {
     const mem1 = confirm(
       store,
       propose(store, {
@@ -129,6 +131,7 @@ describe("T-099: fact_provenance append-only table, triple-unique index", () => 
     expect(initialProv).not.toBeNull();
     expect(initialProv?.memory_id).toBe(mem1.id);
     expect(initialProv?.source).toBe("agent_v1");
+    expect(initialProv?.valid_to).toBeUndefined();
 
     // Propose a second memory asserting the identical triple
     const mem2 = confirm(
@@ -150,12 +153,19 @@ describe("T-099: fact_provenance append-only table, triple-unique index", () => 
       }).id,
     )!;
 
-    // Prove the original provenance was preserved (append-only fact registry, not overwritten)
+    // Provenance is append-only: the original assertion is kept, closed at the re-assertion,
+    // and the current read resolves to the newest open assertion.
+    const history = listFactProvenance(store, { entity: "db cluster", relation: "engine" });
+    expect(history.length).toBe(2);
+    expect(history[0].id).toBe(initialProv!.id);
+    expect(history[0].valid_to).toBe(history[1].valid_from);
+    expect(history[1].valid_to).toBeUndefined();
+
     const afterProv = getFactProvenance(store, "db cluster", "engine", "postgres");
     expect(afterProv).not.toBeNull();
-    expect(afterProv?.id).toBe(initialProv!.id);
-    expect(afterProv?.memory_id).toBe(mem1.id);
-    expect(afterProv?.source).toBe("agent_v1");
+    expect(afterProv?.id).not.toBe(initialProv!.id);
+    expect(afterProv?.memory_id).toBe(mem2.id);
+    expect(afterProv?.source).toBe("agent_v2");
   });
 
   it("supports listFactProvenance with granular filtering", () => {

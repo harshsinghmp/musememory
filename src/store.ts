@@ -2717,9 +2717,11 @@ export function forget(
  * within a bounded join and running WAL checkpoint optimization to keep disk compact.
  */
 /**
- * T-099: Records append-only fact provenance assertions for all explicit or heuristically
+ * T-099 / #504: Records fact provenance assertions for all explicit or heuristically
  * extracted semantic fact triples from a memory entry.
- * Uses INSERT OR IGNORE via idx_fact_provenance_triple to preserve original provenance.
+ * A triple may be re-asserted: `insertFactProvenance` closes the previous open assertion
+ * (`valid_to = now`) and inserts the new one as the open row, so history is preserved
+ * instead of the re-assertion being dropped.
  */
 export function recordFactProvenance(
   store: Store,
@@ -2752,7 +2754,8 @@ export function recordFactProvenance(
 }
 
 /**
- * T-099: Retrieve fact provenance record for a specific canonical triple.
+ * T-099 / #504: Retrieve the *current* fact provenance record for a canonical triple.
+ * Current = the latest assertion with `valid_to IS NULL`, else the latest assertion.
  */
 export function getFactProvenance(
   store: Store,
@@ -2778,11 +2781,15 @@ export function getFactProvenance(
     confidence: row.confidence ?? 1.0,
     data: row.data ?? undefined,
     created_at: row.created_at,
+    valid_from: row.valid_from ?? undefined,
+    valid_to: row.valid_to ?? undefined,
   };
 }
 
 /**
- * T-099: List append-only fact provenance records matching optional filters.
+ * T-099 / #504: List fact provenance records matching optional filters, oldest first.
+ * Deliberately historical: every assertion is returned, closed or open, so the audit trail
+ * of a re-asserted fact stays readable. Use `getFactProvenance` for the current belief.
  */
 export function listFactProvenance(
   store: Store,
@@ -2809,6 +2816,8 @@ export function listFactProvenance(
     confidence: r.confidence ?? 1.0,
     data: r.data ?? undefined,
     created_at: r.created_at,
+    valid_from: r.valid_from ?? undefined,
+    valid_to: r.valid_to ?? undefined,
   }));
 }
 
