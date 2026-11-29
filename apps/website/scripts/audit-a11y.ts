@@ -159,7 +159,7 @@ function serveSite(port: number): void {
   srv.listen(port, "127.0.0.1");
 }
 
-const PAGES = ["/", "/docs", "/compare", "/nope-404"];
+const PAGES = ["/", "/docs", "/compare", "/benchmarks", "/nope-404"];
 const DEBUG_AXE = process.env.A11Y_DEBUG === "1";
 
 async function main() {
