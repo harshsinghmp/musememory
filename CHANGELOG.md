@@ -14,6 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.5.7] - 2026-11-30
+
+### Changed
+- **A green publish job now proves the registry serves the version**: `npm publish` exits 0 while the registry is still processing, which is why several releases looked published but returned 404 for minutes. `scripts/verify-npm-release.ts` polls the exact version document, checks the reported version, downloads the tarball and verifies it is non-empty; the publish workflow runs it with a 10-minute bound. A timeout is now a named failure, not a silent green job.
+
+### Added
+- **The retrieval benchmark is public and reproducible**: `apps/website/src/pages/benchmarks.astro` renders the latest `benchmarks/<date>.json` — p50/p95/p99 for `queryContext` and `hybridSearch`, cold open, recall@5, the method, the machine and the exact re-run command. It is linked from the nav and footer. The harness now also writes `apps/website/src/data/latest-benchmark.json`, so the page imports the measured file rather than a hand-copied number and cannot drift from the committed report; `docs/benchmarks.md` remains the long form. The page is part of the QA and axe runs (`20/20` SHIP, 0 issues).
+
 ## [3.5.6] - 2026-11-30
 
 ### Fixed
