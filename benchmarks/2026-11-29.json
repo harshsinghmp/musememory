@@ -1,0 +1,65 @@
+{
+  "date": "2026-11-29",
+  "timestamp": "2026-11-29T19:20:48.606Z",
+  "command": "bun run scripts/benchmark-retrieval.ts --entries 2000 --iterations 30",
+  "entries": 2000,
+  "iterations": 30,
+  "limit": 10,
+  "machine": {
+    "os": "linux 7.0.14-23-pve",
+    "cpu": "Intel(R) Core(TM) i5-6500T CPU @ 2.50GHz",
+    "cores": 4,
+    "arch": "x64",
+    "bun": "1.4.3"
+  },
+  "cold_open_ms": 1134.22,
+  "query_context": {
+    "samples": 30,
+    "min": 16.24,
+    "p50": 21.32,
+    "p95": 28.5,
+    "p99": 30.05,
+    "max": 30.05
+  },
+  "hybrid_search": {
+    "samples": 30,
+    "min": 4.86,
+    "p50": 5.5,
+    "p95": 7.44,
+    "p99": 7.89,
+    "max": 7.89,
+    "backend": "vec0"
+  },
+  "retrieval_quality": {
+    "recall_at_5": 1,
+    "queries": 20,
+    "distractor_violations": 9,
+    "abstention_successes": 2,
+    "abstention_queries": 2
+  },
+  "query_set": {
+    "source": "golden fixture (test/fixtures/recall-golden.json) + synthetic set",
+    "queries": [
+      "how many database connections does the pool allow",
+      "what is the postgres connection limit",
+      "connection limit for postgres",
+      "when do auth tokens expire",
+      "session duration for api tokens",
+      "token expiry limit",
+      "what constraints apply to auth",
+      "what deploy method is current",
+      "how do I ship code to staging",
+      "shipping code to staging",
+      "what is the release process",
+      "current deployment approach",
+      "is dark mode the default theme",
+      "what color scheme does kameli use",
+      "what fixed the login redirect bug",
+      "why were login redirects broken",
+      "nightly worker schedule note",
+      "when does the worker run",
+      "what approach was rejected for messaging",
+      "queue based idea that was dropped"
+    ]
+  }
+}

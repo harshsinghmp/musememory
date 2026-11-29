@@ -4,6 +4,7 @@ import { list, get, openStore } from "../store.ts";
 import { rankAndRetrieveMemories } from "../retrieval/ranking.ts";
 import { resolveMuseContext } from "../orchestrator/context.ts";
 import { computeMemoryRoi } from "../quality/utility.ts";
+import { gradeGoldenRecallCorpus } from "../quality/eval.ts";
 
 function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
@@ -16,6 +17,19 @@ export interface LatencyMetric {
   p99: number;
   max: number;
   unit: "ms" | "µs";
+}
+
+/**
+ * #505: retrieval quality, graded from the golden recall fixture the test suite
+ * gates on (`test/fixtures/recall-golden.json` + its YAML corpus) rather than
+ * from the caller's store — a store full of notes cannot demonstrate recall.
+ */
+export interface RetrievalQualityMetric {
+  recall_at_5: number;
+  queries: number;
+  distractor_violations: number;
+  abstention_successes: number;
+  abstention_queries: number;
 }
 
 export interface BenchmarkReport {
@@ -40,6 +54,12 @@ export interface BenchmarkReport {
     packed_tokens_avg: number;
     compression_ratio_pct: number;
   };
+  /**
+   * #505: graded from the golden recall fixture. `null` means the fixture could
+   * not be loaded (e.g. a published install without `test/`) — reported as "not
+   * measured", never as a number nobody computed.
+   */
+  retrieval_quality: RetrievalQualityMetric | null;
 }
 
 export interface BenchmarkOptions {
@@ -163,6 +183,26 @@ export async function runMemoryBenchmark(
   const compressionRatioPct =
     rawTokensTotal > 0 ? Math.round((1 - packedAvg / Math.max(1, rawTokensTotal)) * 100) : 0;
 
+  // 8. Retrieval Quality (#505) — graded on the golden fixture's own corpus in a
+  // throwaway store, so the caller's memories cannot flatter or poison the score.
+  let retrieval_quality: RetrievalQualityMetric | null = null;
+  try {
+    const graded = gradeGoldenRecallCorpus({ k: 5, recallFloor: 0.8, distractorTolerance: 10 });
+    if (graded) {
+      const r = graded.result;
+      retrieval_quality = {
+        recall_at_5: Math.round(r.recallAtK * 1000) / 1000,
+        queries: r.totalQueries,
+        distractor_violations: r.distractorViolations,
+        abstention_successes: Math.round(r.abstentionAccuracy * r.totalAbstentionQueries),
+        abstention_queries: r.totalAbstentionQueries,
+      };
+    }
+  } catch {
+    // A missing fixture is "not measured", not a benchmark failure.
+    retrieval_quality = null;
+  }
+
   return {
     iterations,
     timestamp: new Date().toISOString(),
@@ -185,6 +225,7 @@ export async function runMemoryBenchmark(
       packed_tokens_avg: packedAvg,
       compression_ratio_pct: Math.max(0, compressionRatioPct),
     },
+    retrieval_quality,
   };
 }
 
@@ -232,6 +273,17 @@ export function formatBenchmarkScoreboard(report: BenchmarkReport): string {
   out += `  * Total Raw Store Tokens: ${report.tokens.raw_tokens_total} tokens\n`;
   out += `  * Average Injected Tokens:${report.tokens.packed_tokens_avg} tokens\n`;
   out += `  * [MEASURED] Compression: \x1b[36m${report.tokens.compression_ratio_pct}% tokens saved\x1b[0m\n`;
+
+  // #505: quality over the golden fixture, or an explicit "not measured".
+  out += `\n🔎 RETRIEVAL QUALITY (golden recall fixture, not this store):\n`;
+  if (report.retrieval_quality) {
+    const q = report.retrieval_quality;
+    out += `  * [MEASURED] Recall@5:          ${q.recall_at_5.toFixed(3)} over ${q.queries} queries\n`;
+    out += `  * Distractor Violations:  ${q.distractor_violations}\n`;
+    out += `  * Abstention Successes:   ${q.abstention_successes}/${q.abstention_queries}\n`;
+  } else {
+    out += `  * [NOT MEASURED] golden recall fixture not found on this install\n`;
+  }
 
   out += `\n`;
   return out;

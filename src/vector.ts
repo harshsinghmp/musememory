@@ -5,6 +5,7 @@ import { list } from "./store.ts";
 import { gateCandidates } from "./orchestrator/freshness.ts";
 import { tokenize, isExpired, safeMax } from "./retrieval.ts";
 import { softOrFusion } from "./retrieval/ranking.ts";
+import { startSpan } from "./observability/trace.ts";
 import {
   type RrfConfig,
   type RrfVariant,
@@ -538,12 +539,54 @@ function gateFusedResults(
  * gate over the fused ranking, applied before the page is cut — the same gate
  * `get_context` applies through `gateCandidates`, so `memory search --hybrid`
  * can no longer serve a memory whose code citations drifted.
+ *
+ * #505: what the hybrid call actually did, reported on its span.
+ */
+interface HybridSpanStats {
+  mode: "vec0" | "index_json" | "none";
+  candidates: number;
+  withheld: number;
+}
+
+/**
+ * #505: traced entry point. `runHybridSearch` is the unchanged implementation;
+ * this wrapper only reports the counts it produced. `prefilter` is always false
+ * here — hybrid search has no candidate-prefilter option — and is emitted
+ * explicitly so a dashboard never has to guess whether it was off or unknown.
  */
 export function hybridSearch(
   store: Store,
   memoryDir: string,
   query: string,
   options: HybridSearchOptions = {},
+): HybridResult[] | null {
+  const span = startSpan("retrieval.hybrid", {
+    "query.length": query.length,
+    limit: options.limit ?? 10,
+    prefilter: false,
+  });
+  const stats: HybridSpanStats = { mode: "none", candidates: 0, withheld: 0 };
+  try {
+    const results = runHybridSearch(store, memoryDir, query, options, stats);
+    span.end({
+      candidates: stats.candidates,
+      returned: results?.length ?? 0,
+      withheld: stats.withheld,
+      mode: stats.mode,
+    });
+    return results;
+  } catch (err: unknown) {
+    span.fail(err);
+    throw err;
+  }
+}
+
+function runHybridSearch(
+  store: Store,
+  memoryDir: string,
+  query: string,
+  options: HybridSearchOptions,
+  stats: HybridSpanStats,
 ): HybridResult[] | null {
   const now = options.now ?? Date.now();
   const limit = options.limit ?? 10;
@@ -557,12 +600,12 @@ export function hybridSearch(
     ensureVecBackfill(vec, entries);
     const total = vecCount(vec);
     if (total > 0) {
-      return gateFusedResults(
-        fuseCandidates(scoreVecCandidates(store, vec, entries, qVec, qTf, options, now, total, limit), options),
-        store,
-        memoryDir,
-        options,
-      );
+      stats.mode = "vec0";
+      stats.candidates = total;
+      const fused = fuseCandidates(scoreVecCandidates(store, vec, entries, qVec, qTf, options, now, total, limit), options);
+      const gated = gateFusedResults(fused, store, memoryDir, options);
+      stats.withheld = Math.max(0, fused.length - gated.length);
+      return gated;
     }
   }
 
@@ -583,5 +626,10 @@ export function hybridSearch(
       bm25: bm25Score(qTf, indexed, idf, avgLen),
     });
   }
-  return gateFusedResults(fuseCandidates(scored, options), store, memoryDir, options);
+  stats.mode = "index_json";
+  stats.candidates = scored.length;
+  const fused = fuseCandidates(scored, options);
+  const gated = gateFusedResults(fused, store, memoryDir, options);
+  stats.withheld = Math.max(0, fused.length - gated.length);
+  return gated;
 }

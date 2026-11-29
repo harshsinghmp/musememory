@@ -11,6 +11,7 @@ import { STATUS_PENALTY, VERIFICATION_BONUS } from "./types.ts";
 import { nowIso } from "./store.ts";
 import { hasSecret } from "./secrets.ts";
 import { verifyRuntimeFiles, type RuntimeVerificationVerdict } from "./graph.ts";
+import { startSpan } from "./observability/trace.ts";
 import {
   buildSafeFtsQuery,
   rowToMemoryEntry,
@@ -1761,7 +1762,7 @@ function collectPrefilterCandidates(store: Store, query: string, limit: number):
   return getMemoriesByIds(store.db, [...ids]);
 }
 
-export function queryContext(
+function queryContextImpl(
   store: Store,
   query: string = "",
   options: ContextQueryOptions = {},
@@ -2264,6 +2265,49 @@ export function queryContext(
     prefilter_used: prefilterUsed,
     prefilter_candidate_count: prefilterCandidateCount,
   };
+}
+
+/**
+ * #505: the traced entry point. The implementation above is untouched so the
+ * span cannot change retrieval behaviour — it only reports what the call
+ * already computed.
+ *
+ * `candidates` is the size of the set that was actually evaluated: the prefilter
+ * pushdown when it ran, otherwise the typed candidate evaluations, otherwise
+ * results + withheld + lifecycle-hidden rows. `withheld` counts the trust-tier /
+ * read-path re-validation drops the caller sees in `result.withheld`; the
+ * lifecycle-hidden rows are reported under `hidden` so the two are not conflated.
+ */
+export function queryContext(
+  store: Store,
+  query: string = "",
+  options: ContextQueryOptions = {},
+): SearchResult {
+  const span = startSpan("retrieval.query", {
+    "query.length": query.length,
+    limit: options.limit ?? 10,
+    prefilter: options.prefilter === true,
+  });
+  try {
+    const result = queryContextImpl(store, query, options);
+    const withheld = result.withheld?.length ?? 0;
+    const hidden = result.hidden_count ?? 0;
+    const candidates =
+      result.prefilter_candidate_count ??
+      result.candidate_evaluations?.length ??
+      result.results.length + withheld + hidden;
+    span.end({
+      candidates,
+      returned: result.results.length,
+      withheld,
+      hidden,
+      mode: result.mode ?? (result.no_confident_match ? "no_confident_match" : "confident_match"),
+    });
+    return result;
+  } catch (err: unknown) {
+    span.fail(err);
+    throw err;
+  }
 }
 
 export interface AsOfQueryResult {
