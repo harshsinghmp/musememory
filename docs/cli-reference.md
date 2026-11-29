@@ -76,6 +76,7 @@ Wiki & Entity Knowledge Compounding:
 Persona, Settings & Constraints Commands:
   settings [get|set|reset|export|import] Manage unified global and project configuration
   user [get|init|set] [--global] Manage USER.md persona & working preferences
+  user set "<text>" [--expect H] [--force] Replace all of USER.md (--expect: refuse if it changed)
   current [get|set]             Manage CURRENT.md active project constraints
   core [tier] [--set T|--remove|--show] Manage CORE.md permanent partitions (identity|directives|conventions|context)
 
