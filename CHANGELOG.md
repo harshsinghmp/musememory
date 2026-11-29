@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Sync ingest reported a retraction it never applied (issue #438)**: `ingestKnowledge` called `supersede(store, s.old_id, s.new_id)` and then incremented `superseded_count` and pushed `superseded_ids` unconditionally. `supersede()` returns `null` unless the replacement is `confirmed`, so a gossip packet naming a `candidate` replacement produced a result claiming the retraction propagated while the old memory stayed `confirmed`, still served and still in every retrieval. The return value is now captured and a supersession is counted and reported only when `supersede()` actually returned the closed-out entry; the rest of the ingest result shape is unchanged. Verified by two new cases in `test/sync.test.ts` — a candidate replacement yields `superseded_count: 0`, empty `superseded_ids`, `get(old).status === "confirmed"` and no `valid_to`, while the same packet with a `confirmed` replacement is applied and counted exactly once — and by mutation: reverting the guard makes the candidate case fail (`Expected: 0, Received: 1`).
+- **The title-less packing test asserted nothing that could fail (issue #440)**: `test/ranking_titleless.test.ts` only checked `Array.isArray(result.results)`, so a packer that dropped every result still passed. It now asserts observable packing: the title-less entry is present in `results`, an oversized candidate is excluded, the packed count is exactly 1 (the 200-token budget, not `limit: 3`, is what caps the fixture), and `totalTokensUsed` equals the packed entry's own token estimate, is `> 0` and is `≤ 200`. Verified by mutation: breaking the second packing pass so it returns early makes the strengthened test fail (`Expected to contain … Received: []`); restoring the loop makes it pass.
+
 ## [3.5.1] - 2026-11-29
 
 ### Changed

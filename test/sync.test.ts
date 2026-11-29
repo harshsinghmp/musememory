@@ -489,3 +489,89 @@ describe("R14: Cross-Agent Knowledge Sync & P2P Gossip Protocol", () => {
     });
   });
 });
+
+describe("Fix #438: ingest reports only the supersessions it actually applied", () => {
+  let tmpRoot: string;
+  let store: ReturnType<typeof openStore>;
+
+  beforeEach(() => {
+    tmpRoot = mkdtempSync(join(tmpdir(), "muse-sync-supersede-"));
+    store = openStore(join(tmpRoot, ".memory"));
+  });
+
+  afterEach(() => {
+    rmSync(tmpRoot, { recursive: true, force: true });
+  });
+
+  /**
+   * Gossips "m_old_rule was retracted by m_new_rule", where the replacement is
+   * stored with `newStatus`. Both memories already exist locally, so the packet
+   * carries only the supersession link.
+   */
+  function retractionPacket(newStatus: MemoryEntry["status"]): SyncPacket {
+    const now = new Date().toISOString();
+    save(store, {
+      id: "m_old_rule",
+      title: "Deploy target",
+      content: "Deploys go to staging.",
+      project: "ops",
+      status: "confirmed",
+      created_at: now,
+      updated_at: now,
+    });
+    save(store, {
+      id: "m_new_rule",
+      title: "Deploy target",
+      content: "Deploys go to production.",
+      project: "ops",
+      status: newStatus,
+      created_at: now,
+      updated_at: now,
+    });
+    return buildSyncPacket({
+      senderId: "agent_peer",
+      project: "ops",
+      memories: [],
+      constraints: [],
+      supersessions: [
+        {
+          old_id: "m_old_rule",
+          new_id: "m_new_rule",
+          reason: "the deploy target changed",
+          actor: "agent_peer",
+          timestamp: now,
+        },
+      ],
+      vectorClock: { agent_peer: 1 },
+    });
+  }
+
+  it("does not report a supersession the store refused (replacement is a candidate)", () => {
+    const packet = retractionPacket("candidate");
+    const result = ingestKnowledge(store, tmpRoot, packet, "agent_nexus");
+
+    expect(result.success).toBe(true);
+    expect(result.superseded_count).toBe(0);
+    expect(result.details.superseded_ids).toEqual([]);
+
+    // The retraction was never applied, so the old memory must still be live.
+    const old = get(store, "m_old_rule");
+    expect(old?.status).toBe("confirmed");
+    expect(old?.valid_to).toBeUndefined();
+    expect(old?.superseded_by).toBeFalsy();
+  });
+
+  it("applies and reports the supersession once the replacement is confirmed", () => {
+    const packet = retractionPacket("confirmed");
+    const result = ingestKnowledge(store, tmpRoot, packet, "agent_nexus");
+
+    expect(result.success).toBe(true);
+    expect(result.superseded_count).toBe(1);
+    expect(result.details.superseded_ids).toEqual(["m_old_rule"]);
+
+    const old = get(store, "m_old_rule");
+    expect(old?.status).toBe("superseded");
+    expect(old?.valid_to).toBeTruthy();
+    expect(old?.superseded_by).toContain("m_new_rule");
+  });
+});
