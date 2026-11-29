@@ -1,0 +1,137 @@
+---
+/**
+ * Public retrieval benchmark — generated data, not hand-typed numbers.
+ *
+ * `apps/website/src/data/latest-benchmark.json` is written by
+ * `scripts/benchmark-retrieval.ts`, the same run that regenerates
+ * `docs/benchmarks.md` and `benchmarks/<date>.json`. Importing one file keeps
+ * the page, the docs and the raw report in lockstep.
+ */
+import Base from "../layouts/Base.astro";
+import Nav from "../components/Nav.astro";
+import Footer from "../components/Footer.astro";
+import bench from "../data/latest-benchmark.json";
+
+const base = import.meta.env.BASE_URL;
+const repo = "https://github.com/harshsinghmp/musememory";
+const q = bench.query_context;
+const h = bench.hybrid_search;
+const rq = bench.retrieval_quality;
+const fmt = (n: number) => n.toFixed(2);
+const machine = `${bench.machine.os} · ${bench.machine.cpu} · ${bench.machine.cores} cores · bun ${bench.machine.bun}`;
+---
+
+<Base
+  title="Retrieval benchmarks — musememory"
+  description={`Measured retrieval latency and recall quality for musememory: ${bench.entries} entries, ${bench.query_set.queries.length} queries, queryContext p50 ${q.p50}ms, hybridSearch p50 ${h.p50}ms, recall@5 ${rq ? rq.recall_at_5 : "n/a"}. Reproduce with one command.`}
+>
+  <Nav />
+  <main id="main">
+    <section class="section">
+      <div class="container">
+        <p class="eyebrow">Measured, not claimed</p>
+        <h1>Retrieval benchmarks</h1>
+        <p class="lead">
+          Every number on this page is produced by
+          <code>scripts/benchmark-retrieval.ts</code> on the machine and date below.
+          Re-run the command to reproduce it; there are no vendor numbers and no
+          hand-picked milliseconds.
+        </p>
+
+        <div class="bento" style="margin-top: var(--space-xl);">
+          <article class="bento-card bento-span-4">
+            <p class="bench-label">queryContext · p50</p>
+            <p class="bench-value">{fmt(q.p50)}<span>ms</span></p>
+            <p class="bench-note">p95 {fmt(q.p95)}ms · p99 {fmt(q.p99)}ms</p>
+          </article>
+          <article class="bento-card bento-span-4">
+            <p class="bench-label">hybridSearch · p50</p>
+            <p class="bench-value">{fmt(h.p50)}<span>ms</span></p>
+            <p class="bench-note">p95 {fmt(h.p95)}ms · p99 {fmt(h.p99)}ms · {h.backend}</p>
+          </article>
+          <article class="bento-card bento-span-4">
+            <p class="bench-label">Recall@5</p>
+            <p class="bench-value">{rq ? rq.recall_at_5.toFixed(3) : "n/a"}</p>
+            <p class="bench-note">
+              {rq ? `${rq.queries} queries · ${rq.distractor_violations} distractor violations · abstention ${rq.abstention_successes}/${rq.abstention_queries}` : "golden fixture not available"}
+            </p>
+          </article>
+        </div>
+
+        <h2>Warm latency</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Stage</th><th>p50</th><th>p95</th><th>p99</th><th>max</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>queryContext</code></td><td>{fmt(q.p50)} ms</td><td>{fmt(q.p95)} ms</td><td>{fmt(q.p99)} ms</td><td>{fmt(q.max)} ms</td></tr>
+              <tr><td><code>hybridSearch</code> ({h.backend})</td><td>{fmt(h.p50)} ms</td><td>{fmt(h.p95)} ms</td><td>{fmt(h.p99)} ms</td><td>{fmt(h.max)} ms</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="bench-note">
+          Cold open — fresh YAML rehydration into an empty SQLite database — took
+          <strong>{fmt(bench.cold_open_ms)} ms</strong> for {bench.entries.toLocaleString("en-US")} entries.
+        </p>
+
+        <h2>How this is measured</h2>
+        <ul>
+          <li><strong>Corpus:</strong> {bench.entries.toLocaleString("en-US")} deterministic synthetic entries, one fixed query set of {bench.query_set.queries.length} queries, limit {bench.limit}.</li>
+          <li><strong>Warm samples:</strong> {bench.iterations} iterations per stage; one unrecorded warm-up pays FTS priming and vec0 backfill.</li>
+          <li><strong>Percentiles:</strong> nearest-rank over the samples. With few samples, p99 equals the maximum by definition.</li>
+          <li><strong>Quality:</strong> the golden recall fixture shipped with the repository, graded in a throwaway store.</li>
+          <li><strong>Machine:</strong> {machine} · {bench.date}</li>
+        </ul>
+        <p class="bench-note">
+          This is lab latency on one machine, not field latency: a contended CI
+          runner measures several times these numbers. Latency is published for
+          reproducibility, never used as a correctness gate.
+        </p>
+
+        <h2>Reproduce it</h2>
+        <pre><code>bun run scripts/benchmark-retrieval.ts --entries {bench.entries} --iterations {bench.iterations}</code></pre>
+        <p>
+          Raw report: <a href={`${repo}/blob/main/benchmarks/${bench.date}.json`}>{`benchmarks/${bench.date}.json`}</a>
+          · <a href={`${repo}/blob/main/docs/benchmarks.md`}>method and capability matrix</a>
+          · <a href={`${repo}/blob/main/scripts/benchmark-retrieval.ts`}>the harness</a>
+        </p>
+      </div>
+    </section>
+  </main>
+  <Footer />
+
+  <style>
+    .lead {
+      max-width: var(--measure);
+      font-size: var(--text-md);
+      color: var(--text-secondary);
+    }
+    .bench-label {
+      margin: 0;
+      font-family: var(--font-mono, ui-monospace, monospace);
+      font-size: var(--text-xs);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-tertiary);
+    }
+    .bench-value {
+      margin: var(--space-xs) 0 var(--space-2xs);
+      font-size: var(--text-3xl);
+      font-weight: 800;
+      line-height: 1;
+      color: var(--text-primary);
+    }
+    .bench-value span {
+      margin-left: 0.15em;
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--text-tertiary);
+    }
+    .bench-note {
+      margin: 0;
+      font-size: var(--text-sm);
+      color: var(--text-secondary);
+    }
+  </style>
+</Base>

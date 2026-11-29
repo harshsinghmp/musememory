@@ -93,7 +93,7 @@ const record = (id: string, label: string, ok: boolean, detail: string, severity
   checks.push({ id, label, ok, detail, severity });
 
 const BASE = `http://127.0.0.1:${PORT}`;
-const PAGES = ["/", "/docs", "/compare"];
+const PAGES = ["/", "/docs", "/compare", "/benchmarks"];
 
 async function main() {
   const srv = serve();
