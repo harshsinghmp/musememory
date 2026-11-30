@@ -3,14 +3,8 @@ import { dirname, join } from "node:path";
 import type { Store } from "./store.ts";
 import { list } from "./store.ts";
 import { gateCandidates } from "./orchestrator/freshness.ts";
-import {
-  tokenize,
-  isExpired,
-  safeMax,
-  validateRecalledEntry,
-  getVeracityWeight,
-  VERACITY_RANK_WEIGHTS,
-} from "./retrieval.ts";
+import { tokenize, safeMax } from "./retrieval.ts";
+import { rowGateVerdict, trustGateVerdict } from "./retrieval/serving.ts";
 import { softOrFusion } from "./retrieval/ranking.ts";
 import { startSpan } from "./observability/trace.ts";
 import {
@@ -328,15 +322,21 @@ export interface HybridSearchOptions {
 /**
  * Row-level lifecycle/project gate (T-303). Applied to candidate rows BEFORE fusion so
  * superseded/archived/expired and cross-project entries never influence ranking or context.
- * Mirrors queryContext semantics so both backends expose the same behaviour.
+ *
+ * Issue #498 (refactor half): the decision itself is `rowGateVerdict` in
+ * `src/retrieval/serving.ts` — ONE implementation shared with `queryContext`'s
+ * `narrow()`, so the two paths cannot drift apart again. Placement is unchanged
+ * and load-bearing: pre-fusion, so a gated row never reaches `maxBm25`.
  */
 function passesRowFilter(entry: MemoryEntry, o: HybridSearchOptions, now: number): boolean {
-  if (o.project && entry.project !== o.project) return false;
-  if (!o.includeSuperseded && (entry.status === "superseded" || entry.status === "rejected")) return false;
-  if (!o.includeConflicted && entry.status === "conflicted") return false;
-  if (!o.includeArchived && entry.status === "archived") return false;
-  if (!o.includeExpired && isExpired(entry, now)) return false;
-  return true;
+  return rowGateVerdict(entry, {
+    project: o.project,
+    includeSuperseded: o.includeSuperseded,
+    includeConflicted: o.includeConflicted,
+    includeArchived: o.includeArchived,
+    includeExpired: o.includeExpired,
+    now,
+  }).served;
 }
 
 /**
@@ -514,22 +514,13 @@ function fuseCandidates(scored: ScoredCandidate[], options: HybridSearchOptions)
  * into a wall of warnings. Membership only — callers keep fused order and scores.
  */
 function passesTrustGates(entry: MemoryEntry, options: HybridSearchOptions): boolean {
-  // T-075: untrusted provenance, unless the caller opted in.
-  if (!options.includeUntrusted && entry.trust === "untrusted") return false;
-
-  // T-058: defense-in-depth read-path revalidation — always on, no opt-out.
-  if (!validateRecalledEntry(entry).valid) return false;
-
-  // T-089: minimum provenance veracity, class name or numeric weight.
-  if (options.minVeracity !== undefined) {
-    const threshold =
-      typeof options.minVeracity === "number"
-        ? options.minVeracity
-        : (VERACITY_RANK_WEIGHTS[options.minVeracity] ?? 0);
-    if (getVeracityWeight(entry) < threshold) return false;
-  }
-
-  return true;
+  // #498 (refactor half): the decision is `trustGateVerdict` in
+  // `src/retrieval/serving.ts` — the same untrusted → revalidation → minVeracity
+  // chain `queryContext` runs, so the two paths cannot disagree about provenance.
+  return trustGateVerdict(entry, {
+    includeUntrusted: options.includeUntrusted,
+    minVeracity: options.minVeracity,
+  }).served;
 }
 
 /**
