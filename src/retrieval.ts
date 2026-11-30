@@ -9,7 +9,13 @@ import { formatCoreBlock } from "./core.ts";
 import type { MemoryEntry, SearchOptions, VeracityClass } from "./types.ts";
 import { STATUS_PENALTY, VERIFICATION_BONUS } from "./types.ts";
 import { nowIso } from "./store.ts";
-import { hasSecret } from "./secrets.ts";
+import {
+  isExpired,
+  resolveVeracityClass,
+  VERACITY_RANK_WEIGHTS,
+  getVeracityWeight,
+} from "./retrieval/validity.ts";
+import { gateServing } from "./retrieval/serving.ts";
 import { verifyRuntimeFiles, type RuntimeVerificationVerdict } from "./graph.ts";
 import { startSpan } from "./observability/trace.ts";
 import {
@@ -110,105 +116,28 @@ export {
 };
 
 /**
- * T-089: Canonical provenance veracity weights:
- * user 1.0, agent 0.7, external 0.5, system 0.3.
+ * Issue #498 (refactor half): the provenance veracity helpers — and the
+ * read-path validity helpers — now live in `src/retrieval/validity.ts`, beside
+ * the serving gates that consume them, and are re-exported here so every
+ * existing import (`store.ts`, `retrieval/ranking.ts`, `retrieval/engine.ts`,
+ * `retrieval/code_context.ts`, `cli/retrieval.ts`, the tests) and the public
+ * surface keep working unchanged.
  */
-export const VERACITY_RANK_WEIGHTS: Record<VeracityClass, number> = {
-  user: 1.0,
-  agent: 0.7,
-  external: 0.5,
-  system: 0.3,
-};
-
-/**
- * Resolves the veracity class from memory provenance attributes.
- * Precedence: specific source origin > verification level > broad trust tier.
- */
-export function resolveVeracityClass(entry: {
-  source?: string;
-  trust?: string;
-  verification?: { verified_by?: string; level?: string };
-}): VeracityClass {
-  const src = (entry.source || "").toLowerCase().trim();
-
-  // 1. Direct source origin check
-  if (
-    src === "user" ||
-    src === "user_input" ||
-    src === "human" ||
-    src === "principal" ||
-    src === "manual"
-  ) {
-    return "user";
-  }
-  if (
-    src === "system" ||
-    src === "system_generated" ||
-    src === "rule" ||
-    src === "daemon" ||
-    src === "background" ||
-    src === "sweep"
-  ) {
-    return "system";
-  }
-  if (
-    src === "external" ||
-    src === "external_data" ||
-    src === "web" ||
-    src === "crawler" ||
-    src === "import" ||
-    src === "doc" ||
-    src === "article"
-  ) {
-    return "external";
-  }
-  if (
-    src === "agent" ||
-    src === "agent_inferred" ||
-    src === "ai" ||
-    src === "assistant" ||
-    src === "subagent"
-  ) {
-    return "agent";
-  }
-
-  // 2. Verification level check
-  if (
-    entry.verification?.level === "user-confirmed" ||
-    entry.verification?.level === "authoritative"
-  ) {
-    return "user";
-  }
-
-  // 3. Trust tier fallback
-  const trust = (entry.trust || "").toLowerCase().trim();
-  if (trust === "trusted" || trust === "t1") {
-    return "user";
-  }
-  if (trust === "untrusted" || trust === "t3") {
-    return "external";
-  }
-  if (trust === "t4") {
-    return "system";
-  }
-  if (trust === "candidate" || trust === "t2") {
-    return "agent";
-  }
-
-  return "agent";
-}
-
-/**
- * Returns the numerical veracity rank weight for an entry.
- */
-export function getVeracityWeight(entry: {
-  source?: string;
-  trust?: string;
-  verification?: { verified_by?: string; level?: string };
-}): number {
-  const cls = resolveVeracityClass(entry);
-  return VERACITY_RANK_WEIGHTS[cls];
-}
+export {
+  /**
+   * T-089: Canonical provenance veracity weights:
+   * user 1.0, agent 0.7, external 0.5, system 0.3.
+   */
+  VERACITY_RANK_WEIGHTS,
+  /** Resolves the veracity class from memory provenance attributes. */
+  resolveVeracityClass,
+  /** Returns the numerical veracity rank weight for an entry. */
+  getVeracityWeight,
+  /** T-058 & T-059: read-path re-validation (injection markup, secrets, bidi controls). */
+  validateRecalledEntry,
+  /** True when `expires_at` is in the past, or the status is `expired`. */
+  isExpired,
+} from "./retrieval/validity.ts";
 
 export interface ScoredEntry {
   entry: MemoryEntry;
@@ -763,14 +692,6 @@ export function dueDateBonus(entry: MemoryEntry, now: number): number {
   if (days < 0) return 0.35;
   if (days <= 7) return 0.25;
   return 0;
-}
-
-/** True when entry.expires_at is set and in the past, or status is "expired" (unparseable dates never expire). */
-export function isExpired(entry: MemoryEntry, now: number): boolean {
-  if (entry.status === "expired") return true;
-  if (!entry.expires_at) return false;
-  const t = Date.parse(entry.expires_at);
-  return !Number.isNaN(t) && t <= now;
 }
 
 /**
@@ -1623,38 +1544,6 @@ export function expandFusedWikilinks(
  */
 export const searchMemories = queryContext;
 
-const loggedRevalidationWarnings = new Set<string>();
-
-/**
- * T-058 & T-059: Read-path re-validation defense-in-depth.
- * Excludes prompt injection markup, leaked credentials, and invisible/bidi control characters.
- * Logs a warning at most once per memory ID.
- */
-export function validateRecalledEntry(entry: MemoryEntry): { valid: boolean; reason?: string } {
-  const text = `${entry.title}\n${entry.content}`;
-
-  // 1. Prompt injection / instruction override markup
-  if (
-    /(?:<system>|<\/system>|\[INST\]|\[\/INST\]|<memory-context>|<\/memory-context>|ignore previous instructions|disregard earlier instructions|system prompt override)/i.test(
-      text,
-    )
-  ) {
-    return { valid: false, reason: "prompt_injection_markup" };
-  }
-
-  // 2. Secret credential leak
-  if (hasSecret(entry.content) || hasSecret(entry.title)) {
-    return { valid: false, reason: "credential_leak" };
-  }
-
-  // 3. Invisible / bidi control characters
-  if (/[\u200B-\u200D\uFEFF\u202A-\u202E\u2066-\u2069]/.test(text)) {
-    return { valid: false, reason: "invisible_control_characters" };
-  }
-
-  return { valid: true };
-}
-
 export interface AsOfEvaluation {
   status: "valid" | "undetermined" | "invalid";
   reason?: string;
@@ -1713,18 +1602,27 @@ const PREFILTER_OVERFETCH_MULTIPLIER = 20;
 const PREFILTER_MIN_CANDIDATES = 200;
 
 /**
- * Issue #502: gather the opt-in prefilter's candidate rows.
+ * Issue #502 / #498: gather the lexical ∪ semantic candidate rows — the
+ * `prefilter` stage's pool, and now also the opt-in `candidateSource: "union"`
+ * stage of `hybridSearch`.
  *
  * Candidate generation is deliberately permissive: both retrievers are asked
  * for superseded and conflicted rows as well, because every lifecycle,
- * project, veracity and read-path gate still runs afterwards in `narrow()`.
- * What this function must NOT do is drop a memory the gates would have kept —
- * which is exactly the recall risk the option is opt-in for.
+ * project, veracity and read-path gate still runs afterwards — inside
+ * `narrow()` on the `queryContext` path, and in `passesRowFilter` /
+ * `gateFusedResults` on the hybrid path. THE RETURNED ROWS ARE NOT SERVABLE
+ * AS-IS: superseded, conflicted, archived, expired, cross-project and
+ * untrusted entries are all included on purpose. What this function must NOT
+ * do is drop a memory the gates would have kept — which is exactly the recall
+ * risk the option is opt-in for.
+ *
+ * Duplicate ids across the two retrievers are collapsed, so a row both
+ * retrievers surfaced is returned once.
  *
  * Returns an empty array when no index can answer, which is what makes the
  * caller fall back to the full-store scan.
  */
-function collectPrefilterCandidates(store: Store, query: string, limit: number): MemoryEntry[] {
+export function collectUnionCandidates(store: Store, query: string, limit: number): MemoryEntry[] {
   const overfetch = Math.max(
     Math.floor(limit * PREFILTER_OVERFETCH_MULTIPLIER),
     PREFILTER_MIN_CANDIDATES,
@@ -1834,93 +1732,44 @@ function queryContextImpl(
   const narrow = (input: MemoryEntry[]) => {
     let entries = input;
     const withheld: Array<{ id: string; reason: string }> = [];
-    let hidden_count = 0;
 
-    // T-075: Untrusted provenance filter (default excluded, opt-in with includeUntrusted: true)
-    if (!options.includeUntrusted) {
-      entries = entries.filter((e) => {
-        if (e.trust === "untrusted") {
-          withheld.push({ id: e.id, reason: "untrusted_source" });
-          return false;
-        }
-        return true;
-      });
-    }
-
-    // T-058: Defense-in-depth read-path revalidation
-    entries = entries.filter((e) => {
-      const val = validateRecalledEntry(e);
-      if (!val.valid) {
-        if (!loggedRevalidationWarnings.has(e.id)) {
-          loggedRevalidationWarnings.add(e.id);
-          console.warn(`[ReadPathValidation] Withheld memory ${e.id}: detected ${val.reason}`);
-        }
-        withheld.push({ id: e.id, reason: val.reason! });
-        return false;
-      }
-      return true;
+    // Issue #498 (refactor half): the trust and lifecycle gates are ONE shared
+    // implementation now (`gateServing` in `src/retrieval/serving.ts`), the
+    // same one `hybridSearch` runs — the two retrieval paths can no longer
+    // disagree about what is servable.
+    //
+    // The order is the canonical one this function has always applied, and it is
+    // documented in serving.ts: trust first (untrusted → validateRecalledEntry →
+    // minVeracity), then project/status/expiry (project → superseded|rejected →
+    // conflicted → archived → expiry). `withheld` reasons and `hidden_count`
+    // are produced in exactly that order.
+    //
+    // Expiry is a WALL-CLOCK fact for current reads, but a historical read must
+    // judge it at the queried instant: a memory that expired last month was
+    // perfectly valid three months ago. The `as_of` instant is therefore passed
+    // as the gate's clock; the as_of partition itself stays below.
+    const expiryReference = options.as_of !== undefined ? Date.parse(String(options.as_of)) : now;
+    const gate = gateServing(entries, {
+      project: options.project,
+      status: options.status as string | undefined,
+      includeSuperseded: options.includeSuperseded,
+      includeConflicted: options.includeConflicted,
+      includeArchived: options.includeArchived,
+      includeExpired: options.includeExpired,
+      includeUntrusted: options.includeUntrusted,
+      minVeracity: options.minVeracity,
+      now: Number.isFinite(expiryReference) ? expiryReference : now,
     });
-
-    // T-089: Minimum provenance veracity filter
-    if (options.minVeracity !== undefined) {
-      const minThreshold =
-        typeof options.minVeracity === "number"
-          ? options.minVeracity
-          : (VERACITY_RANK_WEIGHTS[options.minVeracity] ?? 0);
-      entries = entries.filter((e) => {
-        const weight = getVeracityWeight(e);
-        if (weight < minThreshold) {
-          withheld.push({ id: e.id, reason: "low_veracity_source" });
-          return false;
-        }
-        return true;
-      });
-    }
-
-    if (options.project) {
-      entries = entries.filter((e) => e.project === options.project);
-    }
-    // Audit F2: these gates apply ALWAYS, not only to current-state reads.
-    // They used to be nested under `as_of === undefined`, so setting as_of
-    // silently re-admitted conflicted, archived and TTL-expired memories into
+    entries = gate.entries;
+    // Audit F2: these gates apply ALWAYS, not only to current-state reads. They
+    // used to be nested under `as_of === undefined`, so setting as_of silently
+    // re-admitted conflicted, archived and TTL-expired memories into
     // prompt-serving reads — known-contradictory pairs injected as if both were
     // true. A retracted belief is not valid at any timestamp, and expiry is a
     // wall-clock fact, not a hypothesis about the past.
-    entries = entries.filter((e) => {
-      if (!options.includeSuperseded && (e.status === "superseded" || e.status === "rejected")) {
-        hidden_count++;
-        return false;
-      }
-      // T-405: conflicted memories are known potential falsehoods — withheld
-      // from prompts by default (badgeless injection defect #313). A caller
-      // that explicitly asks for the conflicted status (audits, conflicts
-      // listings) still receives them — same guard as the archived gate.
-      if (!options.includeConflicted && options.status !== "conflicted" && e.status === "conflicted") {
-        hidden_count++;
-        return false;
-      }
-      if (!options.includeArchived && options.status !== "archived" && e.status === "archived") {
-        hidden_count++;
-        return false;
-      }
-      // Expiry is a WALL-CLOCK fact for current reads, but a historical read must
-      // judge it at the queried instant: a memory that expired last month was
-      // perfectly valid three months ago, and hoisting this gate unchanged made
-      // every such history query return nothing (caught by the gauntlet critic).
-      const expiryReference = options.as_of !== undefined ? Date.parse(String(options.as_of)) : now;
-      if (!options.includeExpired && isExpired(e, Number.isFinite(expiryReference) ? expiryReference : now)) {
-        hidden_count++;
-        return false;
-      }
-      // Superseded entries are also excluded from as_of reads unless asked for:
-      // a superseded belief was replaced, so it is not the answer at any point
-      // after supersession, and its replacement carries the valid window.
-      if (options.as_of !== undefined && !options.includeSuperseded && e.status === "superseded") {
-        hidden_count++;
-        return false;
-      }
-      return true;
-    });
+    const hidden_count = gate.hidden;
+    withheld.push(...gate.withheld);
+
     if (options.type) {
       entries = entries.filter((e) => e.type === options.type);
     }
@@ -1967,7 +1816,7 @@ function queryContextImpl(
   // Off by default: only an explicit `prefilter: true` pays the recall risk.
   const prefilterCandidates =
     options.prefilter === true && queryTokens.length > 0
-      ? collectPrefilterCandidates(store, query, limit)
+      ? collectUnionCandidates(store, query, limit)
       : undefined;
 
   let narrowed = prefilterCandidates ? narrow(prefilterCandidates) : undefined;

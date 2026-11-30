@@ -136,6 +136,19 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
         return usageError("--min-veracity must be one of user|agent|external|system or a number");
       }
     }
+    // Issue #498: `--candidates union` draws candidate rows from the FTS5 ∪ vec0
+    // union instead of the vector index alone, so a lexically-matched memory the
+    // vector index never received can still be served. `vec` — the default, and
+    // the unchanged path — is the only other accepted value; anything else is a
+    // usage error rather than a silent no-op.
+    const candidatesFlag = flags["candidates"];
+    let candidateSource: "vec" | "union" | undefined;
+    if (candidatesFlag !== undefined) {
+      if (candidatesFlag !== "vec" && candidatesFlag !== "union") {
+        return usageError("--candidates must be one of vec|union");
+      }
+      candidateSource = candidatesFlag;
+    }
     const hybrid = hybridSearch(ctx.store, ctx.memoryDir, positional[0], {
       limit,
       project: flags["project"],
@@ -143,6 +156,7 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
       includeDrifted: flags["include-drifted"] === "true",
       includeUntrusted: flags["include-untrusted"] === "true",
       minVeracity,
+      candidateSource,
     });
     if (!hybrid) {
       console.error("no vector index found — run 'memory reindex' first; falling back to live scoring");
