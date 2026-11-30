@@ -9,6 +9,13 @@ export interface SqliteDatabase {
   query<T = unknown>(sql: string): {
     all(params?: unknown[] | Record<string, unknown>): T[];
     get(params?: unknown[] | Record<string, unknown>): T | null | undefined;
+    /**
+     * Issue #595: execute a write through the already-compiled handle, so a
+     * bulk path can reuse one prepared statement per statement text instead of
+     * re-preparing it per row. Optional — a driver that cannot reuse a
+     * statement simply omits it and the caller falls back to `run(sql, …)`.
+     */
+    run?(params?: unknown[] | Record<string, unknown>): void;
   };
   close(): void;
   /**
@@ -84,6 +91,16 @@ export function openDatabase(dbPath: string): SqliteDatabase {
           get(params?: unknown[] | Record<string, unknown>): T | null | undefined {
             return params ? (stmt.get(params as any) as T) : (stmt.get() as T);
           },
+          // Issue #595: reuse the compiled handle for a write (bulk hydration).
+          run(params?: unknown[] | Record<string, unknown>): void {
+            if (params && Array.isArray(params)) {
+              stmt.run(...params);
+            } else if (params && typeof params === "object") {
+              stmt.run(params);
+            } else {
+              stmt.run();
+            }
+          },
         };
       },
       // Issue #497: sqlite-vec is loaded per connection. bun:sqlite exposes
@@ -139,6 +156,16 @@ export function openDatabase(dbPath: string): SqliteDatabase {
             if (params && Array.isArray(params)) return stmt.get(...params) as T;
             if (params && typeof params === "object") return stmt.get(params) as T;
             return stmt.get() as T;
+          },
+          // Issue #595: reuse the compiled handle for a write (bulk hydration).
+          run(params?: unknown[] | Record<string, unknown>): void {
+            if (params && Array.isArray(params)) {
+              stmt.run(...params);
+            } else if (params && typeof params === "object") {
+              stmt.run(params);
+            } else {
+              stmt.run();
+            }
           },
         };
       },
@@ -401,6 +428,86 @@ export function rowToMemoryEntry(row: DbMemoryRow): MemoryEntry {
   };
 }
 
+/**
+ * Issue #595: the `memories` insert shape — column list, placeholders and the
+ * positional parameter mapping — lives in exactly one place. The normal write
+ * path (`insertOrReplaceMemory`) and the empty-database hydration path
+ * (`insertMemoriesBulk`) both build their SQL from these, so a column added to
+ * one cannot silently go missing from the other.
+ */
+const MEMORY_INSERT_COLUMNS = [
+  "id", "title", "content", "project", "type", "status", "salience", "reinforcement",
+  "session_id", "due_at", "expires_at", "valid_from", "valid_to", "valid_to_exact", "src_ts", "linked_memory_ids",
+  "supersedes_id", "conflicts_with_id",
+  "mem_path", "last_accessed_at", "access_count", "decay_score", "idempotency_key", "content_hash", "data",
+  "created_at", "updated_at",
+] as const;
+
+const MEMORY_INSERT_COLUMN_SQL = MEMORY_INSERT_COLUMNS.join(", ");
+const MEMORY_INSERT_PLACEHOLDER_SQL = MEMORY_INSERT_COLUMNS.map(() => "?").join(", ");
+
+/** One FTS row per memory. Statement text shared by both write paths. */
+const MEMORY_FTS_INSERT_SQL = `INSERT INTO memories_fts (id, title, content, tags) VALUES (?, ?, ?, ?)`;
+
+/** Positional bindings for {@link MEMORY_INSERT_COLUMNS}, in that exact order. */
+function memoryInsertParams(entry: MemoryEntry): unknown[] {
+  const supersedesId =
+    entry.supersedes_id ??
+    (typeof entry.supersedes === "string" ? entry.supersedes : Array.isArray(entry.supersedes) ? (entry.supersedes[0] ?? null) : null);
+  const conflictsWithId =
+    entry.conflicts_with_id ??
+    (Array.isArray(entry.conflict_ids) ? (entry.conflict_ids[0] ?? null) : null);
+
+  return [
+    entry.id,
+    entry.title,
+    entry.content,
+    entry.project,
+    entry.type || "discovery",
+    entry.status,
+    typeof entry.salience === "number" ? entry.salience : null,
+    typeof entry.reinforcement === "number" ? entry.reinforcement : null,
+    entry.session_id ?? null,
+    entry.due_at ?? null,
+    entry.expires_at ?? null,
+    entry.valid_from ?? null,
+    entry.valid_to ?? null,
+    entry.valid_to_exact ? 1 : 0,
+    entry.src_ts ?? null,
+    entry.linked_memory_ids ? JSON.stringify(entry.linked_memory_ids) : null,
+    supersedesId,
+    conflictsWithId,
+    entry.mem_path ?? null,
+    entry.last_accessed_at ?? null,
+    typeof entry.access_count === "number" ? entry.access_count : null,
+    typeof entry.decay_score === "number" ? entry.decay_score : 1.0,
+    entry.idempotency_key ?? null,
+    entry.content_hash ?? null,
+    JSON.stringify(entry),
+    entry.created_at,
+    entry.updated_at,
+  ];
+}
+
+/** Positional bindings for {@link MEMORY_FTS_INSERT_SQL} — index-time credential redaction (T-103). */
+function memoryFtsInsertParams(entry: MemoryEntry): unknown[] {
+  return [entry.id, redactSecrets(entry.title), redactSecrets(entry.content), (entry.tags ?? []).join(" ")];
+}
+
+/**
+ * Compile a statement text once and hand back a repeating executor. The
+ * `memories` insert and the FTS insert are executed thousands of times during a
+ * cold open; re-running `db.run(sql, …)` per row re-parses and re-plans the
+ * same SQL (and, on the `node:sqlite` driver, re-prepares it). Drivers that can
+ * reuse a prepared handle expose `run()` on the `query()` result; the rest fall
+ * back to `db.run`, which is still correct, just not free.
+ */
+function preparedWriter(db: SqliteDatabase, sql: string): (params: unknown[]) => void {
+  const stmt = db.query(sql);
+  if (stmt.run) return (params) => stmt.run!(params);
+  return (params) => db.run(sql, params);
+}
+
 export function insertOrReplaceMemory(db: SqliteDatabase, entry: MemoryEntry): void {
   // Audit F1: SQLite's OR REPLACE resolves a UNIQUE conflict by DELETING the
   // conflicting row. With the unique index on idempotency_key, an unrelated
@@ -439,70 +546,108 @@ export function insertOrReplaceMemory(db: SqliteDatabase, entry: MemoryEntry): v
   // on the databases the fallback existed for — so it could never succeed and only
   // masked the real SQLite error. openStore() migrates before any write, so no
   // supported shape needs it: let the original error propagate.
-  const sql = `
-    INSERT OR REPLACE INTO memories (
-      id, title, content, project, type, status, salience, reinforcement,
-      session_id, due_at, expires_at, valid_from, valid_to, valid_to_exact, src_ts, linked_memory_ids,
-      supersedes_id, conflicts_with_id,
-      mem_path, last_accessed_at, access_count, decay_score, idempotency_key, content_hash, data,
-      created_at, updated_at
-    ) VALUES (
-      ?, ?, ?, ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?, ?, ?, ?,
-      ?, ?,
-      ?, ?, ?, ?, ?, ?, ?,
-      ?, ?
-    )
-  `;
-
-  const supersedesId =
-    entry.supersedes_id ??
-    (typeof entry.supersedes === "string" ? entry.supersedes : Array.isArray(entry.supersedes) ? (entry.supersedes[0] ?? null) : null);
-  const conflictsWithId =
-    entry.conflicts_with_id ??
-    (Array.isArray(entry.conflict_ids) ? (entry.conflict_ids[0] ?? null) : null);
-
-  db.run(sql, [
-    entry.id,
-    entry.title,
-    entry.content,
-    entry.project,
-    entry.type || "discovery",
-    entry.status,
-    typeof entry.salience === "number" ? entry.salience : null,
-    typeof entry.reinforcement === "number" ? entry.reinforcement : null,
-    entry.session_id ?? null,
-    entry.due_at ?? null,
-    entry.expires_at ?? null,
-    entry.valid_from ?? null,
-    entry.valid_to ?? null,
-    entry.valid_to_exact ? 1 : 0,
-    entry.src_ts ?? null,
-    entry.linked_memory_ids ? JSON.stringify(entry.linked_memory_ids) : null,
-    supersedesId,
-    conflictsWithId,
-    entry.mem_path ?? null,
-    entry.last_accessed_at ?? null,
-    typeof entry.access_count === "number" ? entry.access_count : null,
-    typeof entry.decay_score === "number" ? entry.decay_score : 1.0,
-    entry.idempotency_key ?? null,
-    entry.content_hash ?? null,
-    JSON.stringify(entry),
-    entry.created_at,
-    entry.updated_at,
-  ]);
+  //
+  // Issue #595: statement text and bindings now come from the shared insert shape
+  // above, so this path and the bulk hydration path cannot drift.
+  db.run(
+    `INSERT OR REPLACE INTO memories (${MEMORY_INSERT_COLUMN_SQL}) VALUES (${MEMORY_INSERT_PLACEHOLDER_SQL})`,
+    memoryInsertParams(entry),
+  );
 
   // Synchronize FTS5 virtual table with index-time credential redaction (T-103)
   try {
     db.run(`DELETE FROM memories_fts WHERE id = ?`, [entry.id]);
-    db.run(
-      `INSERT INTO memories_fts (id, title, content, tags) VALUES (?, ?, ?, ?)`,
-      [entry.id, redactSecrets(entry.title), redactSecrets(entry.content), (entry.tags ?? []).join(" ")],
-    );
+    db.run(MEMORY_FTS_INSERT_SQL, memoryFtsInsertParams(entry));
   } catch {}
 
   // T-020 (revised): move the read-cache generation on CONTENT writes only.
   bumpContentGeneration(db);
+}
+
+/**
+ * Issue #595 — hydrate an **empty** database from its YAML mirror in bulk.
+ *
+ * Cold open for 2,000 entries spent 785 ms of its ~1.1 s in
+ * `insertOrReplaceMemory` × 2,000. Every one of those calls paid for work an
+ * empty database cannot need:
+ *
+ * - **no tombstone SELECT** — the caller has already established
+ *   `SELECT count(*) FROM memories = 0`, so no row, and therefore no
+ *   `deleted_at` marker, can exist for any id in the batch;
+ * - **no per-row `DELETE FROM memories_fts`** — that delete exists only to
+ *   replace an FTS row that is already there; here the FTS table is empty too;
+ * - **plain `INSERT` instead of `INSERT OR REPLACE`** — the row cannot already
+ *   exist, so there is nothing to replace and no REPLACE-to-DELETE churn across
+ *   the table's indexes.
+ *
+ * What it deliberately keeps:
+ * - the exact column list, placeholder list and positional bindings of
+ *   `insertOrReplaceMemory` (shared constants/helpers above), so the two paths
+ *   cannot drift;
+ * - `redactSecrets` on FTS title/content (T-103) — the mirror is re-indexed with
+ *   the same index-time redaction as a live write;
+ * - ONE prepared statement per statement text: base rows are inserted first,
+ *   then the FTS rows, both through `preparedWriter`;
+ * - the FTS schema and tokenizer are untouched.
+ *
+ * **The caller owns the transaction.** This function never begins, commits or
+ * rolls back — hydrate inside the caller's single `withTransaction`, so a
+ * partially written mirror cannot leave half a database behind.
+ *
+ * **`idempotency_key` fallback.** An entry that carries a key goes through
+ * `insertOrReplaceMemory` instead of the bulk statement. The unique index on
+ * `idempotency_key` makes `INSERT OR REPLACE` resolve a key collision by
+ * DELETING the row that holds the key (audit F1), and the normal path first
+ * releases it (`UPDATE … SET idempotency_key = NULL WHERE idempotency_key = ?
+ * AND id <> ?`) so the colliding row is never destroyed. Reimplementing that
+ * release in bulk would duplicate the semantics that made it correct; keys are
+ * rare in a mirror, so the handful of them can afford the normal path. The
+ * caller is already in its transaction, so it is still one commit.
+ *
+ * @returns the number of entries written (base rows inserted).
+ */
+export function insertMemoriesBulk(db: SqliteDatabase, entries: MemoryEntry[]): number {
+  if (entries.length === 0) return 0;
+
+  // INSERT OR REPLACE was last-write-wins on a repeated id; a plain INSERT would
+  // abort the hydration transaction instead. Collapse duplicates up front (last
+  // occurrence wins) so a mirror whose files disagree about an id reaches the
+  // same end state the per-row path did.
+  const byId = new Map<string, MemoryEntry>();
+  for (const entry of entries) {
+    if (!entry || typeof entry.id !== "string" || entry.id.length === 0) continue;
+    byId.set(entry.id, entry);
+  }
+
+  const plain: MemoryEntry[] = [];
+  const keyed: MemoryEntry[] = [];
+  for (const entry of byId.values()) {
+    (entry.idempotency_key ? keyed : plain).push(entry);
+  }
+
+  if (plain.length > 0) {
+    const insertBase = preparedWriter(
+      db,
+      `INSERT INTO memories (${MEMORY_INSERT_COLUMN_SQL}) VALUES (${MEMORY_INSERT_PLACEHOLDER_SQL})`,
+    );
+    for (const entry of plain) insertBase(memoryInsertParams(entry));
+
+    // Base rows first, then their FTS rows (issue #595's ordering requirement).
+    // Best-effort, exactly like the per-row path: a broken FTS table must not
+    // lose the rows it already indexed.
+    try {
+      const insertFts = preparedWriter(db, MEMORY_FTS_INSERT_SQL);
+      for (const entry of plain) insertFts(memoryFtsInsertParams(entry));
+    } catch {}
+  }
+
+  for (const entry of keyed) insertOrReplaceMemory(db, entry);
+
+  // One content-write bump for the whole batch: the generation exists to
+  // invalidate list/read caches, and a hydration is a single content event.
+  bumpContentGeneration(db);
+
+  return byId.size;
 }
 
 /**
