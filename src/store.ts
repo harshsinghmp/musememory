@@ -18,6 +18,7 @@ import { loadSources } from "./provenance.ts";
 import {
   openDatabase,
   insertOrReplaceMemory,
+  insertMemoriesBulk,
   getMemoryById,
   getMemoryByIdempotencyKey,
   getMemoryByContentHash,
@@ -491,18 +492,26 @@ export function openStore(memoryDir: string, options?: StoreOptions): Store {
       const memCountRow = db.query<{ count: number }>(`SELECT count(*) as count FROM memories`).get();
       const memCount = memCountRow?.count ?? 0;
       if (memCount === 0) {
-        const yamlFiles = readdirSync(layout.memoriesDir).filter((f) => f.endsWith(".yaml"));
-        // T-025: one commit for the whole rehydrate, not three per entry.
+        // Issue #595: rehydrate through the bulk path. The database is provably
+        // empty here, so the per-row write path's tombstone SELECT, per-row FTS
+        // DELETE and INSERT OR REPLACE index churn buy nothing — they cost ~785 ms
+        // of a ~1.1 s cold open for 2,000 entries. The file is read directly by
+        // its known path instead of `getFromYaml` re-deriving the name from the
+        // id (which skipped any file whose stem did not slugify back to itself).
+        const entries: MemoryEntry[] = [];
+        for (const f of readdirSync(layout.memoriesDir)) {
+          if (!f.endsWith(".yaml")) continue;
+          const entry = readYamlMirrorEntry(layout.memoriesDir, f);
+          if (entry) entries.push(entry);
+        }
+        // T-025: one commit for the whole rehydrate. `insertMemoriesBulk` does not
+        // open its own transaction — this one owns it.
         withTransaction(db, () => {
-          for (const f of yamlFiles) {
-            const yId = f.slice(0, -5);
-            const entry = getFromYaml(store, yId);
-            if (entry) {
-              insertOrReplaceMemory(db!, entry);
-              cache.setEntry(entry);
-            }
-          }
+          insertMemoriesBulk(db!, entries);
         });
+        // The cache is populated only after the transaction committed: an entry
+        // that never reached the database must not be served from memory.
+        for (const entry of entries) cache.setEntry(entry);
       }
     } catch {}
   }
@@ -607,6 +616,34 @@ function getFromYaml(store: Store, id: string): MemoryEntry | null {
     const parsed = yaml.load(raw, { schema: yaml.JSON_SCHEMA });
     if (!parsed || typeof parsed !== "object") return null;
     return parsed as MemoryEntry;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Issue #595: read one YAML mirror file by the path the directory listing already
+ * gave us. The hydration path used to call `getFromYaml(store, stem)`, which
+ * re-derived the filename as `slugifyId(stem) + ".yaml"` — a second stat plus a
+ * path-mapping round trip per file, and a silent skip for any file whose stem did
+ * not slugify back to itself.
+ *
+ * The validity contract is unchanged: unreadable file, invalid YAML, a non-object
+ * (or array) document, or a document missing a field the `memories` schema
+ * declares `NOT NULL` is skipped, never inserted. Those entries could not have
+ * been written by the old path either — a NOT NULL violation threw and rolled
+ * back the whole rehydrate — so skipping one keeps the rest of the mirror.
+ */
+function readYamlMirrorEntry(memoriesDir: string, file: string): MemoryEntry | null {
+  try {
+    const parsed = yaml.load(readFileSync(join(memoriesDir, file), "utf8"), { schema: yaml.JSON_SCHEMA });
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const entry = parsed as MemoryEntry;
+    if (typeof entry.id !== "string" || entry.id.length === 0) return null;
+    if (typeof entry.title !== "string" || typeof entry.content !== "string") return null;
+    if (typeof entry.project !== "string" || typeof entry.status !== "string") return null;
+    if (typeof entry.created_at !== "string" || typeof entry.updated_at !== "string") return null;
+    return entry;
   } catch {
     return null;
   }
