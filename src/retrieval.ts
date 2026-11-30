@@ -1602,18 +1602,27 @@ const PREFILTER_OVERFETCH_MULTIPLIER = 20;
 const PREFILTER_MIN_CANDIDATES = 200;
 
 /**
- * Issue #502: gather the opt-in prefilter's candidate rows.
+ * Issue #502 / #498: gather the lexical ∪ semantic candidate rows — the
+ * `prefilter` stage's pool, and now also the opt-in `candidateSource: "union"`
+ * stage of `hybridSearch`.
  *
  * Candidate generation is deliberately permissive: both retrievers are asked
  * for superseded and conflicted rows as well, because every lifecycle,
- * project, veracity and read-path gate still runs afterwards in `narrow()`.
- * What this function must NOT do is drop a memory the gates would have kept —
- * which is exactly the recall risk the option is opt-in for.
+ * project, veracity and read-path gate still runs afterwards — inside
+ * `narrow()` on the `queryContext` path, and in `passesRowFilter` /
+ * `gateFusedResults` on the hybrid path. THE RETURNED ROWS ARE NOT SERVABLE
+ * AS-IS: superseded, conflicted, archived, expired, cross-project and
+ * untrusted entries are all included on purpose. What this function must NOT
+ * do is drop a memory the gates would have kept — which is exactly the recall
+ * risk the option is opt-in for.
+ *
+ * Duplicate ids across the two retrievers are collapsed, so a row both
+ * retrievers surfaced is returned once.
  *
  * Returns an empty array when no index can answer, which is what makes the
  * caller fall back to the full-store scan.
  */
-function collectPrefilterCandidates(store: Store, query: string, limit: number): MemoryEntry[] {
+export function collectUnionCandidates(store: Store, query: string, limit: number): MemoryEntry[] {
   const overfetch = Math.max(
     Math.floor(limit * PREFILTER_OVERFETCH_MULTIPLIER),
     PREFILTER_MIN_CANDIDATES,
@@ -1807,7 +1816,7 @@ function queryContextImpl(
   // Off by default: only an explicit `prefilter: true` pays the recall risk.
   const prefilterCandidates =
     options.prefilter === true && queryTokens.length > 0
-      ? collectPrefilterCandidates(store, query, limit)
+      ? collectUnionCandidates(store, query, limit)
       : undefined;
 
   let narrowed = prefilterCandidates ? narrow(prefilterCandidates) : undefined;

@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import type { Store } from "./store.ts";
 import { list } from "./store.ts";
 import { gateCandidates } from "./orchestrator/freshness.ts";
-import { tokenize, safeMax } from "./retrieval.ts";
+import { collectUnionCandidates, tokenize, safeMax } from "./retrieval.ts";
 import { rowGateVerdict, trustGateVerdict } from "./retrieval/serving.ts";
 import { softOrFusion } from "./retrieval/ranking.ts";
 import { startSpan } from "./observability/trace.ts";
@@ -317,6 +317,23 @@ export interface HybridSearchOptions {
    * as `queryContext` treats it.
    */
   minVeracity?: number | VeracityClass;
+  /**
+   * Issue #498: where candidate ROWS come from before scoring.
+   *
+   * - `"vec"` (default, unchanged behaviour): the vec0 KNN query when the
+   *   extension is live, else the whole `index.json`/cosine scan. A memory the
+   *   vector index never received — no index.json row, no `memory_vec` row —
+   *   simply cannot be a candidate.
+   * - `"union"`: the lexical ∪ semantic union gathered by
+   *   `collectUnionCandidates` (FTS5/BM25 hits plus vec0 KNN hits), scored with
+   *   the same cosine + BM25 inputs the index path uses. A row a lexical match
+   *   reaches but the vector index never saw now competes for a slot.
+   *
+   * Opt-in because the union narrows the corpus to an over-fetch window
+   * instead of scanning it: on a store where neither index surfaces a memory
+   * the full scan would have ranked, the union cannot either.
+   */
+  candidateSource?: "vec" | "union";
 }
 
 /**
@@ -455,6 +472,54 @@ function scoreVecCandidates(
   return scored;
 }
 
+/**
+ * Issue #498: the opt-in `candidateSource: "union"` scorer.
+ *
+ * The rows come from `collectUnionCandidates` — FTS5/BM25 hits unioned with the
+ * vec0 KNN hits, widened by the same `max(limit*20, 200)` over-fetch `queryContext`
+ * uses for its prefilter. That pool deliberately still contains superseded,
+ * conflicted, cross-project and expired rows; the row gate below is what makes
+ * the pool servable, and it runs BEFORE scoring so a gated row never reaches
+ * `maxBm25` — exactly the placement `scoreVecCandidates` uses.
+ *
+ * The two signals use the SAME inputs the shipped index path uses, so the two
+ * candidate sources are comparable:
+ * - cosine: `embed(indexedText(entry))` — the text `rebuildIndex` embeds for
+ *   index.json and `ensureVecBackfill` embeds for `memory_vec` (`indexedText`
+ *   is title + content + tags). A union row with no vector row is therefore
+ *   embedded here rather than read.
+ * - bm25: `corpusStatistics` for idf/avgLen/tf, the same corpus statistics
+ *   `scoreVecCandidates` uses, so term weighting does not depend on which
+ *   retriever surfaced the row.
+ */
+function scoreUnionCandidates(
+  store: Store,
+  query: string,
+  entries: MemoryEntry[],
+  qVec: number[],
+  qTf: Record<string, number>,
+  options: HybridSearchOptions,
+  now: number,
+  limit: number,
+): { candidates: MemoryEntry[]; scored: ScoredCandidate[] } {
+  const candidates = collectUnionCandidates(store, query, limit);
+  const { idf, avgLen, byId } = corpusStatistics(store, entries);
+  const scored: ScoredCandidate[] = [];
+  for (const entry of candidates) {
+    if (!passesRowFilter(entry, options, now)) continue;
+    // The corpus cache is built from `list(store)`; a row the candidate gatherer
+    // can see but `list()` cannot would otherwise vanish, so derive its own term
+    // frequencies with the shared idf/avgLen instead of dropping it.
+    const stats = byId.get(entry.id) ?? termFrequencies(indexedText(entry));
+    scored.push({
+      entry,
+      cosine: cosineSimilarity(qVec, embed(indexedText(entry))),
+      bm25: bm25Score(qTf, stats, idf, avgLen),
+    });
+  }
+  return { candidates, scored };
+}
+
 /** Shared fusion: linear (default), soft-or (T-114) or RRF (T-120). Returns the full fused ranking — paging happens after the freshness gate. */
 function fuseCandidates(scored: ScoredCandidate[], options: HybridSearchOptions): HybridResult[] {
   if (scored.length === 0) return [];
@@ -588,7 +653,7 @@ function gateFusedResults(
  * #505: what the hybrid call actually did, reported on its span.
  */
 interface HybridSpanStats {
-  mode: "vec0" | "index_json" | "none";
+  mode: "vec0" | "index_json" | "none" | "union";
   candidates: number;
   withheld: number;
 }
@@ -637,6 +702,25 @@ function runHybridSearch(
   const limit = options.limit ?? 10;
   const qVec = embed(query);
   const { tf: qTf } = termFrequencies(query);
+
+  // 0. Issue #498: the opt-in lexical ∪ semantic candidate union. Checked first
+  // because it can answer without any vector index at all (FTS5 alone is enough),
+  // which is the point: a memory the vector index never received is still a
+  // candidate when a lexical match reaches it. An empty union — no FTS5 table, no
+  // vec0 rows, or a query with nothing to match — falls through to the unchanged
+  // paths below rather than returning an empty page.
+  if (options.candidateSource === "union") {
+    const entries = list(store);
+    const { candidates, scored } = scoreUnionCandidates(store, query, entries, qVec, qTf, options, now, limit);
+    if (candidates.length > 0) {
+      stats.mode = "union";
+      stats.candidates = candidates.length;
+      const fused = fuseCandidates(scored, options);
+      const gated = gateFusedResults(fused, store, memoryDir, options);
+      stats.withheld = Math.max(0, fused.length - gated.length);
+      return gated;
+    }
+  }
 
   // 1. vec0: one indexed KNN query instead of reading and parsing index.json.
   const vec = getVecIndex(store.db ?? null, DIMS);
