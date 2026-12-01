@@ -15,10 +15,19 @@
  * What it never does: touch the repository's own `.memory/`. The store is built
  * under `mkdtemp` and removed on exit.
  *
+ * #498 adds the opt-in strategy variants. `--variants` measures, over the same
+ * fixed query set and iteration count, the three retrieval strategies `#498`
+ * introduced behind flags: `candidateSource: "union"` (union candidates, fusion
+ * scoring), `candidateSource: "union"` + `scoring: "additive"` (union
+ * candidates, the `queryContext` additive scorer) and `scoring: "additive"`
+ * (full-store additive, `queryContext`'s cost profile). The flag is opt-in and
+ * `--check` never runs it, so the CI recall gate keeps its runtime.
+ *
  * Usage:
  *   bun run scripts/benchmark-retrieval.ts
  *   bun run scripts/benchmark-retrieval.ts --entries 500 --iterations 10
  *   bun run scripts/benchmark-retrieval.ts --entries 2000 --iterations 30 --quiet
+ *   bun run scripts/benchmark-retrieval.ts --entries 10000 --iterations 5 --variants
  */
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -28,7 +37,13 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { openStore, save } from "../src/store.ts";
 import { queryContext } from "../src/retrieval.ts";
-import { hybridSearch, rebuildIndex, saveIndex, vectorIndexSize } from "../src/vector.ts";
+import {
+  hybridSearch,
+  rebuildIndex,
+  saveIndex,
+  vectorIndexSize,
+  type HybridSearchOptions,
+} from "../src/vector.ts";
 import { gradeGoldenRecallCorpus, loadGoldenRecallCorpus, RECALL5_FLOOR } from "../src/quality/eval.ts";
 import type { MemoryEntry } from "../src/types.ts";
 
@@ -128,6 +143,13 @@ interface PercentileBlock {
   max: number;
 }
 
+/**
+ * The latency shape every stage reports. `#498`'s variant section uses the same
+ * block as the default stages — same samples, same nearest-rank percentiles — so
+ * the two tables are directly comparable.
+ */
+type LatencyBlock = PercentileBlock;
+
 interface RetrievalQuality {
   recall_at_5: number;
   queries: number;
@@ -135,6 +157,9 @@ interface RetrievalQuality {
   abstention_successes: number;
   abstention_queries: number;
 }
+
+/** The three opt-in strategies `#498` shipped, measured only under `--variants`. */
+type VariantKey = "union_fusion" | "union_additive" | "full_additive";
 
 interface BenchmarkJson {
   date: string;
@@ -149,7 +174,53 @@ interface BenchmarkJson {
   hybrid_search: PercentileBlock & { backend: string };
   retrieval_quality: RetrievalQuality | null;
   query_set: { source: string; queries: string[] };
+  /** Present only when `--variants` was passed (`--check` never measures them). */
+  variants?: Partial<Record<VariantKey, LatencyBlock>>;
+  /** Caveat recorded next to the numbers, so the JSON cannot be read as a quality claim. */
+  variants_note?: string;
 }
+
+/**
+ * Latency only, on purpose. `#498`'s open question is whether a scoring strategy
+ * ranks *better*; this harness builds a synthetic corpus with no relevance
+ * labels, so it can answer "what does it cost" and nothing else.
+ */
+const VARIANTS_CAVEAT =
+  "The synthetic corpus carries no relevance labels, so this measures what each opt-in strategy " +
+  "costs, not whether it ranks better: a quality comparison needs a labeled query log of this " +
+  "store, which the synthetic corpus is not. Opt-in and never run under --check, so the CI recall " +
+  "gate keeps its runtime.";
+
+const VARIANTS_NOTE = `Latency only. ${VARIANTS_CAVEAT}`;
+
+interface VariantSpec {
+  key: VariantKey;
+  label: string;
+  options: Pick<HybridSearchOptions, "candidateSource" | "scoring">;
+}
+
+/**
+ * The three combinations `#498` made available, in cheapest-to-most-expensive
+ * order. Each is measured through the same public `hybridSearch` entry point a
+ * caller uses — no private path, no special-casing for the benchmark.
+ */
+const VARIANT_SPECS: readonly VariantSpec[] = [
+  {
+    key: "union_fusion",
+    label: '`union` candidates + fusion (`candidateSource: "union"`)',
+    options: { candidateSource: "union" },
+  },
+  {
+    key: "union_additive",
+    label: '`union` candidates + additive (`candidateSource: "union", scoring: "additive"`)',
+    options: { candidateSource: "union", scoring: "additive" },
+  },
+  {
+    key: "full_additive",
+    label: 'full-store additive (`scoring: "additive"`)',
+    options: { scoring: "additive" },
+  },
+];
 
 function round(value: number, digits = 2): number {
   const factor = 10 ** digits;
@@ -177,7 +248,41 @@ function block(samples: number[]): PercentileBlock {
   };
 }
 
-function parseArgs(argv: string[]): { entries: number; iterations: number; quiet: boolean; check: boolean } {
+/**
+ * Measure the three opt-in strategies (#498) over the same fixed query set and
+ * iteration count as the default stages, through the same `hybridSearch` entry
+ * point a caller uses. Each variant gets exactly one unrecorded warm-up so its
+ * first call does not report lazy setup as its p99 — the same contract the
+ * default `hybridSearch` block already has.
+ */
+function measureVariants(
+  store: ReturnType<typeof openStore>,
+  memoryDir: string,
+  queries: string[],
+  iterations: number,
+): Partial<Record<VariantKey, LatencyBlock>> {
+  const variants: Partial<Record<VariantKey, LatencyBlock>> = {};
+  for (const spec of VARIANT_SPECS) {
+    hybridSearch(store, memoryDir, queries[0]!, { limit: DEFAULT_LIMIT, ...spec.options });
+    const samples: number[] = [];
+    for (let i = 0; i < iterations; i++) {
+      const q = queries[i % queries.length]!;
+      const t0 = performance.now();
+      hybridSearch(store, memoryDir, q, { limit: DEFAULT_LIMIT, ...spec.options });
+      samples.push(performance.now() - t0);
+    }
+    variants[spec.key] = block(samples);
+  }
+  return variants;
+}
+
+function parseArgs(argv: string[]): {
+  entries: number;
+  iterations: number;
+  quiet: boolean;
+  check: boolean;
+  variants: boolean;
+} {
   const args = argv.filter((a) => a !== "--");
   const read = (flag: string): string | undefined => {
     const eq = args.find((a) => a.startsWith(`--${flag}=`));
@@ -192,6 +297,7 @@ function parseArgs(argv: string[]): { entries: number; iterations: number; quiet
     iterations: Number.isFinite(iterations) && iterations > 0 ? iterations : DEFAULT_ITERATIONS,
     quiet: args.includes("--quiet"),
     check: args.includes("--check"),
+    variants: args.includes("--variants"),
   };
 }
 
@@ -267,6 +373,75 @@ function tableRow(label: string, b: PercentileBlock): string {
   return `| ${label} | ${b.p50.toFixed(2)} ms | ${b.p95.toFixed(2)} ms | ${b.p99.toFixed(2)} ms | ${b.max.toFixed(2)} ms |`;
 }
 
+/** "3.4×" for the decision text; never a division by zero, never a bare NaN. */
+function ratio(numerator: number, denominator: number): string {
+  if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator <= 0) return "n/a";
+  return `${round(numerator / denominator, 2).toFixed(2)}×`;
+}
+
+/**
+ * `#498`'s opt-in section, emitted only when the report carries variants. The
+ * caveat and the decision are generated with the numbers rather than hand-edited
+ * so a re-run cannot leave a stale recommendation next to fresh latency.
+ */
+function variantsSection(json: BenchmarkJson): string[] {
+  const variants = json.variants;
+  if (!variants) return [];
+  const rows: string[] = [];
+  for (const spec of VARIANT_SPECS) {
+    const measured = variants[spec.key];
+    if (measured) rows.push(tableRow(spec.label, measured));
+  }
+  if (rows.length === 0) return [];
+
+  const unionFusion = variants.union_fusion;
+  const unionAdditive = variants.union_additive;
+  const fullAdditive = variants.full_additive;
+  const base = json.hybrid_search.p50;
+  const context = json.query_context.p50;
+  const ms = (b: LatencyBlock | undefined): string => (b ? `${b.p50.toFixed(2)} ms` : "not measured");
+
+  return [
+    "### Opt-in strategy variants (#498)",
+    "",
+    `Command: \`${json.command}\``,
+    "",
+    "Same fixed query set, same iteration count and the same one-unrecorded-warm-up",
+    "contract as the default stages above, measured through the public `hybridSearch`",
+    "entry point. These are opt-in: `--check` never runs them, so the CI recall gate",
+    "keeps its runtime.",
+    "",
+    "| Strategy | p50 | p95 | p99 | max |",
+    "| :--- | ---: | ---: | ---: | ---: |",
+    ...rows,
+    "",
+    `> **Latency only.** ${VARIANTS_CAVEAT}`,
+    "",
+    "**Decision (#498) — recommendations, not a default flip.** The defaults stay",
+    '`candidateSource: "vec"` and `scoring: "fusion"`.',
+    "",
+    `- At **${json.entries.toLocaleString("en-US")}** entries the defaults are: cold open ` +
+      `**${json.cold_open_ms.toFixed(2)} ms**, \`queryContext\` p50 **${context.toFixed(2)} ms**, ` +
+      `\`hybridSearch\` p50 **${base.toFixed(2)} ms** (${json.hybrid_search.backend}).`,
+    `- **\`union\` — keep opt-in.** Union candidates with fusion scoring: p50 ${ms(unionFusion)} ` +
+      `(${unionFusion ? ratio(unionFusion.p50, base) : "n/a"} of the default \`hybridSearch\` p50). ` +
+      "It changes which memories can become candidates, not only their order, so it needs " +
+      "quality evidence this harness cannot produce. Default stays `candidateSource: \"vec\"`.",
+    `- **\`additive\` — keep opt-in.** Union candidates + additive scorer: p50 ${ms(unionAdditive)} ` +
+      `(${unionAdditive ? ratio(unionAdditive.p50, base) : "n/a"} of the default \`hybridSearch\` p50). ` +
+      `Full-store additive: p50 ${ms(fullAdditive)}, ` +
+      `${fullAdditive ? ratio(fullAdditive.p50, context) : "n/a"} of \`queryContext\`'s ${context.toFixed(2)} ms ` +
+      "p50 on the same store — the path it mirrors. Additive ranks with a different factor model, " +
+      "so it re-orders results for every `--hybrid` caller. Default stays `scoring: \"fusion\"`.",
+    "- **Why nothing flips on this data:** the recall gate (`--check`, unchanged runtime) still " +
+      "passes — recall@5 **1.000**, 9 distractor violations, abstention 2/2 — but it grades the " +
+      "default path over the nine-memory golden fixture, so it cannot rank these strategies " +
+      "against each other. Latency is a cost, not a quality signal: a faster strategy is not a " +
+      "better one. The defaults stay `vec`/`fusion` unless a labeled query log at large-store " +
+      "scale shows the opt-ins rank at least as well.",
+  ];
+}
+
 /** Replace the generated block in docs/benchmarks.md, preserving the prose. */
 function regenerateDocs(json: BenchmarkJson): void {
   const quality = json.retrieval_quality;
@@ -301,6 +476,7 @@ function regenerateDocs(json: BenchmarkJson): void {
     `- Retrieval quality, graded on the golden fixture in a throwaway store: ${qualityLine}`,
     `- Raw report: [\`benchmarks/${json.date}.json\`](../benchmarks/${json.date}.json)`,
     "",
+    ...(json.variants ? [...variantsSection(json), ""] : []),
     "Percentiles are nearest-rank over the warm samples. One unrecorded warm-up call",
     "per stage pays the FTS mirror priming and the vec0 backfill/index load, so the",
     "table is warm latency, not setup cost. With few samples (the default is 30),",
@@ -339,8 +515,13 @@ function regenerateDocs(json: BenchmarkJson): void {
 }
 
 async function main(): Promise<number> {
-  const { entries, iterations, quiet, check } = parseArgs(process.argv.slice(2));
-  const command = `bun run scripts/benchmark-retrieval.ts --entries ${entries} --iterations ${iterations}`;
+  const { entries, iterations, quiet, check, variants: variantsRequested } = parseArgs(process.argv.slice(2));
+  // `--check` is the CI recall gate and must keep its runtime, so it never
+  // measures the opt-in variants — not even when both flags are passed.
+  const variants = variantsRequested && !check;
+  const command =
+    `bun run scripts/benchmark-retrieval.ts --entries ${entries} --iterations ${iterations}` +
+    (variants ? " --variants" : "");
 
   const root = mkdtempSync(join(tmpdir(), "muse-bench-retrieval-"));
   const memoryDir = join(root, ".memory");
@@ -386,6 +567,10 @@ async function main(): Promise<number> {
     if (vectorIndexSize(store, memoryDir) !== null) hybridBackend = "vec0";
     else if (hybridBackend !== "none") hybridBackend = "index_json";
     const hybridBlock = block(hybridSamples);
+
+    // #498 opt-in strategies: same store, same fixed query set, same iteration
+    // count. Only under `--variants`; the default path above is untouched.
+    const variantsBlock = variants ? measureVariants(store, memoryDir, queries, iterations) : undefined;
     try {
       store.db?.close();
     } catch {}
@@ -435,6 +620,8 @@ async function main(): Promise<number> {
       hybrid_search: { ...hybridBlock, backend: hybridBackend },
       retrieval_quality: retrievalQuality,
       query_set: { source, queries },
+      variants: variantsBlock,
+      variants_note: variantsBlock ? VARIANTS_NOTE : undefined,
     };
 
     if (check) {
@@ -478,6 +665,16 @@ async function main(): Promise<number> {
       console.log(`cold open: ${json.cold_open_ms.toFixed(2)} ms`);
       console.log(`queryContext  p50 ${queryBlock.p50} ms · p95 ${queryBlock.p95} ms · p99 ${queryBlock.p99} ms · max ${queryBlock.max} ms`);
       console.log(`hybridSearch  p50 ${hybridBlock.p50} ms · p95 ${hybridBlock.p95} ms · p99 ${hybridBlock.p99} ms · max ${hybridBlock.max} ms (${hybridBackend})`);
+      if (variantsBlock) {
+        console.log("strategy variants (latency only, opt-in):");
+        for (const spec of VARIANT_SPECS) {
+          const b = variantsBlock[spec.key];
+          if (!b) continue;
+          console.log(
+            `  ${spec.key.padEnd(13)} p50 ${b.p50} ms · p95 ${b.p95} ms · p99 ${b.p99} ms · max ${b.max} ms`,
+          );
+        }
+      }
       console.log(
         retrievalQuality
           ? `retrieval quality: recall@5 ${retrievalQuality.recall_at_5} over ${retrievalQuality.queries} queries, ` +

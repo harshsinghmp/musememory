@@ -19,6 +19,27 @@ const h = bench.hybrid_search;
 const rq = bench.retrieval_quality;
 const fmt = (n: number) => n.toFixed(2);
 const machine = `${bench.machine.os} · ${bench.machine.cpu} · ${bench.machine.cores} cores · bun ${bench.machine.bun}`;
+
+/**
+ * Opt-in strategy variants (#498). Absent unless the committed run used
+ * `--variants`, so the table is conditional rather than zero-filled: an
+ * unmeasured strategy must never render as `0.00 ms`.
+ */
+type LatencyBlock = { samples: number; min: number; p50: number; p95: number; p99: number; max: number };
+const variants = (
+  bench as {
+    variants?: Partial<Record<"union_fusion" | "union_additive" | "full_additive", LatencyBlock>>;
+  }
+).variants;
+const variantRows = [
+  { key: "union_fusion", label: 'union candidates + fusion', flag: 'candidateSource: "union"' },
+  { key: "union_additive", label: "union candidates + additive", flag: 'candidateSource: "union" + scoring: "additive"' },
+  { key: "full_additive", label: "full-store additive", flag: 'scoring: "additive" (no union)' },
+] as const;
+type MeasuredVariant = (typeof variantRows)[number] & { block: LatencyBlock };
+const measuredVariants = variantRows
+  .map((row) => ({ ...row, block: variants?.[row.key] }))
+  .filter((row): row is MeasuredVariant => Boolean(row.block));
 ---
 
 <Base
@@ -74,6 +95,44 @@ const machine = `${bench.machine.os} · ${bench.machine.cpu} · ${bench.machine.
           Cold open — fresh YAML rehydration into an empty SQLite database — took
           <strong>{fmt(bench.cold_open_ms)} ms</strong> for {bench.entries.toLocaleString("en-US")} entries.
         </p>
+
+        {measuredVariants.length > 0 && (
+          <>
+            <h2>Opt-in strategy variants</h2>
+            <p class="bench-note">
+              The three strategies <a href={`${repo}/issues/498`}>#498</a> added behind flags, measured in
+              the same run as the table above: same {bench.query_set.queries.length} fixed queries,
+              {bench.iterations} iterations each, one unrecorded warm-up per variant. Reproduce with{" "}
+              <code>{bench.command}</code>. They are opt-in and never run in the CI gate.
+            </p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Strategy</th><th>p50</th><th>p95</th><th>p99</th><th>max</th></tr>
+                </thead>
+                <tbody>
+                  {measuredVariants.map((row) => (
+                    <tr>
+                      <td><code>{row.flag}</code></td>
+                      <td>{fmt(row.block.p50)} ms</td>
+                      <td>{fmt(row.block.p95)} ms</td>
+                      <td>{fmt(row.block.p99)} ms</td>
+                      <td>{fmt(row.block.max)} ms</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p class="bench-note">
+              <strong>Latency only.</strong> The synthetic corpus carries no relevance labels, so this
+              measures what each opt-in costs, not whether it ranks better: a quality comparison needs a
+              labeled query log of this store. The defaults therefore stay <code>vec</code> candidates with
+              <code>fusion</code> scoring — the recall gate that guards ranking passes on the default path
+              over a nine-memory golden fixture and cannot rank these strategies against each other.
+              Nothing here flips a default; it publishes the cost of the alternatives.
+            </p>
+          </>
+        )}
 
         <h2>How this is measured</h2>
         <ul>
