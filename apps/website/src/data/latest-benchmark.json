@@ -1,9 +1,9 @@
 {
-  "date": "2026-11-30",
-  "timestamp": "2026-11-30T09:40:41.586Z",
-  "command": "bun run scripts/benchmark-retrieval.ts --entries 2000 --iterations 30",
-  "entries": 2000,
-  "iterations": 30,
+  "date": "2026-12-01",
+  "timestamp": "2026-12-01T11:36:40.797Z",
+  "command": "bun run scripts/benchmark-retrieval.ts --entries 10000 --iterations 5 --variants",
+  "entries": 10000,
+  "iterations": 5,
   "limit": 10,
   "machine": {
     "os": "linux 7.0.14-23-pve",
@@ -12,22 +12,22 @@
     "arch": "x64",
     "bun": "1.4.3"
   },
-  "cold_open_ms": 348.24,
+  "cold_open_ms": 1505.18,
   "query_context": {
-    "samples": 30,
-    "min": 16.15,
-    "p50": 20.48,
-    "p95": 54.48,
-    "p99": 65.51,
-    "max": 65.51
+    "samples": 5,
+    "min": 96.52,
+    "p50": 104.23,
+    "p95": 137.16,
+    "p99": 137.16,
+    "max": 137.16
   },
   "hybrid_search": {
-    "samples": 30,
-    "min": 5.56,
-    "p50": 6.66,
-    "p95": 11.55,
-    "p99": 15,
-    "max": 15,
+    "samples": 5,
+    "min": 19.92,
+    "p50": 20.19,
+    "p95": 21.8,
+    "p99": 21.8,
+    "max": 21.8,
     "backend": "vec0"
   },
   "retrieval_quality": {
@@ -61,5 +61,32 @@
       "what approach was rejected for messaging",
       "queue based idea that was dropped"
     ]
-  }
+  },
+  "variants": {
+    "union_fusion": {
+      "samples": 5,
+      "min": 48.04,
+      "p50": 62.39,
+      "p95": 81.68,
+      "p99": 81.68,
+      "max": 81.68
+    },
+    "union_additive": {
+      "samples": 5,
+      "min": 38.62,
+      "p50": 43.89,
+      "p95": 64.31,
+      "p99": 64.31,
+      "max": 64.31
+    },
+    "full_additive": {
+      "samples": 5,
+      "min": 372.36,
+      "p50": 488.31,
+      "p95": 560.47,
+      "p99": 560.47,
+      "max": 560.47
+    }
+  },
+  "variants_note": "Latency only. The synthetic corpus carries no relevance labels, so this measures what each opt-in strategy costs, not whether it ranks better: a quality comparison needs a labeled query log of this store, which the synthetic corpus is not. Opt-in and never run under --check, so the CI recall gate keeps its runtime."
 }
