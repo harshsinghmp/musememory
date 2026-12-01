@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import type { Store } from "./store.ts";
 import { list } from "./store.ts";
 import { gateCandidates } from "./orchestrator/freshness.ts";
-import { collectUnionCandidates, tokenize, safeMax } from "./retrieval.ts";
+import { collectUnionCandidates, sortCandidates, tokenize, safeMax } from "./retrieval.ts";
 import { rowGateVerdict, trustGateVerdict } from "./retrieval/serving.ts";
 import { softOrFusion } from "./retrieval/ranking.ts";
 import { startSpan } from "./observability/trace.ts";
@@ -334,6 +334,29 @@ export interface HybridSearchOptions {
    * the full scan would have ranked, the union cannot either.
    */
   candidateSource?: "vec" | "union";
+  /**
+   * Issue #498: which scorer ranks the candidate rows.
+   *
+   * - `"fusion"` (default, unchanged behaviour): this module's own fusion of two
+   *   signals — cosine similarity and BM25 — via `fuseCandidates` (linear,
+   *   soft-OR or RRF).
+   * - `"additive"`: `sortCandidates` from `src/retrieval.ts` — the ONE additive
+   *   multi-factor scorer `queryContext` uses (recency, lexical overlap,
+   *   project/type/tag affinity, veracity, access history, … assembled by
+   *   `computeFactors`), including its `conditionalRerank` tie-break pass. No
+   *   factor math is duplicated here; this path only supplies rows and maps the
+   *   result back to `HybridResult`.
+   *
+   * Opt-in because the two modes trade cost against quality in opposite
+   * directions. `"fusion"` is index-bounded: it only scores what `vec0` (or the
+   * `index.json` scan) produced. `"additive"` mirrors `queryContext`'s cost
+   * profile — it is a FULL-STORE path, scoring every row `list(store)` returns —
+   * unless `candidateSource: "union"` narrows the pool to the FTS5 ∪ vec0
+   * over-fetch window. Neither mode changes the servability gates: the row gate
+   * still runs before scoring and `gateFusedResults` (trust + freshness) still
+   * runs before the page is cut.
+   */
+  scoring?: "fusion" | "additive";
 }
 
 /**
@@ -650,12 +673,23 @@ function gateFusedResults(
  * `get_context` applies through `gateCandidates`, so `memory search --hybrid`
  * can no longer serve a memory whose code citations drifted.
  *
+ * Issue #498 (scoring-strategy half): `scoring: "additive"` opts into the same
+ * scorer `queryContext` uses (`sortCandidates`) instead of this module's fusion,
+ * behind the same row and servability gates. Default `"fusion"` is unchanged.
+ *
  * #505: what the hybrid call actually did, reported on its span.
  */
 interface HybridSpanStats {
-  mode: "vec0" | "index_json" | "none" | "union";
+  mode: "vec0" | "index_json" | "none" | "union" | "additive";
   candidates: number;
   withheld: number;
+  /**
+   * Issue #498: only set by the additive scorer — which pool its rows came from.
+   * `"union"` is the FTS5 ∪ vec0 over-fetch window (`candidateSource: "union"`),
+   * `"full"` the `list(store)` scan `queryContext` also pays. Emitted on the span
+   * only when set, so the default `"fusion"` span shape is unchanged.
+   */
+  pool?: "union" | "full";
 }
 
 /**
@@ -683,12 +717,84 @@ export function hybridSearch(
       returned: results?.length ?? 0,
       withheld: stats.withheld,
       mode: stats.mode,
+      // Issue #498: additive-only, so the shipped fusion span is byte-identical.
+      ...(stats.pool ? { candidate_pool: stats.pool } : {}),
     });
     return results;
   } catch (err: unknown) {
     span.fail(err);
     throw err;
   }
+}
+
+/**
+ * Issue #498 (scoring-strategy half): the opt-in additive scorer.
+ *
+ * `hybridSearch` ranks with its own fusion model (cosine + BM25 → linear,
+ * soft-OR or RRF). `queryContext` ranks with `sortCandidates` — a different
+ * scorer entirely, additive over ~20 factors `computeFactors` assembles. This
+ * function lets the hybrid path opt into the SECOND one without duplicating a
+ * single line of factor math: rows in, `sortCandidates` out, `HybridResult`
+ * mapped back.
+ *
+ * Shape, in order:
+ * 1. ROWS. `collectUnionCandidates` (the FTS5 ∪ vec0 over-fetch window, the same
+ *    gatherer `queryContext`'s `prefilter` uses) when `candidateSource: "union"`,
+ *    otherwise `list(store)`. The full-store case is deliberate and documented on
+ *    the option: additive scoring is a full-store path unless union is requested
+ *    — the same cost profile as `queryContext`, which also scores every servable
+ *    row. An empty pool returns `[]` (not `null`): additive mode never needs a
+ *    vector index, so "no rows" is an answer, not an "index missing" signal.
+ * 2. ROW GATE. `passesRowFilter` before scoring, exactly as the fusion paths and
+ *    `queryContext`'s `narrow()` do, so a superseded/conflicted/cross-project/
+ *    expired row can never influence a factor (nor reach the page).
+ * 3. SCORE. `sortCandidates(rows, tokenize(query), now, undefined, workspaceRoot)`
+ *    — no semantic scores, because this scorer's own factors are the ranking; the
+ *    workspace root is the same one the freshness gate resolves cited paths
+ *    against, so `computeFactors`' file-verification factor sees the same tree.
+ * 4. GATES. The scored list is mapped to `HybridResult` (`cosine`/`bm25` are 0 —
+ *    they are fusion inputs and mean nothing here) and handed to the existing
+ *    `gateFusedResults`, so additive mode obeys exactly the same trust /
+ *    veracity / revalidation / freshness gates, still before the page is cut,
+ *    and a withheld memory still cannot shorten the page.
+ */
+function scoreAdditively(
+  store: Store,
+  memoryDir: string,
+  query: string,
+  options: HybridSearchOptions,
+  now: number,
+  limit: number,
+  stats: HybridSpanStats,
+): HybridResult[] {
+  const unionPool = options.candidateSource === "union";
+  const pool = unionPool ? collectUnionCandidates(store, query, limit) : list(store);
+  stats.mode = "additive";
+  stats.pool = unionPool ? "union" : "full";
+  stats.candidates = pool.length;
+  if (pool.length === 0) return [];
+
+  const rows: MemoryEntry[] = [];
+  for (const entry of pool) {
+    if (!passesRowFilter(entry, options, now)) continue;
+    rows.push(entry);
+  }
+  if (rows.length === 0) return [];
+
+  const workspaceRoot = options.workspaceRoot ?? dirname(store.memoryDir ?? memoryDir);
+  const scored = sortCandidates(rows, tokenize(query), now, undefined, workspaceRoot);
+  const mapped: HybridResult[] = scored.map((s) => ({
+    entry: s.entry,
+    score: s.score,
+    // Fusion inputs, not additive ones: zeroed rather than invented so a caller
+    // can never mistake them for a cosine/BM25 signal this mode never computed.
+    cosine: 0,
+    bm25: 0,
+  }));
+
+  const gated = gateFusedResults(mapped, store, memoryDir, options);
+  stats.withheld = Math.max(0, mapped.length - gated.length);
+  return gated;
 }
 
 function runHybridSearch(
@@ -700,13 +806,24 @@ function runHybridSearch(
 ): HybridResult[] | null {
   const now = options.now ?? Date.now();
   const limit = options.limit ?? 10;
+
+  // 0. Issue #498: the opt-in additive scorer. Checked first because it is a
+  // SCORING strategy, not a candidate source: with `candidateSource: "union"` it
+  // must narrow the pool via the union rather than run the fusion branch below,
+  // and with the default `"vec"` it deliberately scans the store instead of the
+  // index (see `HybridSearchOptions.scoring`). `"fusion"` — absent or explicit —
+  // falls straight through to the unchanged paths.
+  if (options.scoring === "additive") {
+    return scoreAdditively(store, memoryDir, query, options, now, limit, stats);
+  }
+
   const qVec = embed(query);
   const { tf: qTf } = termFrequencies(query);
 
-  // 0. Issue #498: the opt-in lexical ∪ semantic candidate union. Checked first
-  // because it can answer without any vector index at all (FTS5 alone is enough),
-  // which is the point: a memory the vector index never received is still a
-  // candidate when a lexical match reaches it. An empty union — no FTS5 table, no
+  // 1. Issue #498: the opt-in lexical ∪ semantic candidate union, fused. Checked
+  // here because it can answer without any vector index at all (FTS5 alone is
+  // enough), which is the point: a memory the vector index never received is still
+  // a candidate when a lexical match reaches it. An empty union — no FTS5 table, no
   // vec0 rows, or a query with nothing to match — falls through to the unchanged
   // paths below rather than returning an empty page.
   if (options.candidateSource === "union") {
@@ -722,7 +839,7 @@ function runHybridSearch(
     }
   }
 
-  // 1. vec0: one indexed KNN query instead of reading and parsing index.json.
+  // 2. vec0: one indexed KNN query instead of reading and parsing index.json.
   const vec = getVecIndex(store.db ?? null, DIMS);
   if (vec) {
     const entries = list(store);
@@ -738,7 +855,7 @@ function runHybridSearch(
     }
   }
 
-  // 2. Fallback: the shipped JSON/cosine scan, unchanged.
+  // 3. Fallback: the shipped JSON/cosine scan, unchanged.
   const index = loadIndex(memoryDir);
   if (!index) return null;
 
