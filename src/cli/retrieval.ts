@@ -149,6 +149,21 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
       }
       candidateSource = candidatesFlag;
     }
+    // Issue #498: `--scoring additive` ranks the candidate rows with the same
+    // additive multi-factor scorer `get_context` uses (`sortCandidates`) instead
+    // of hybrid search's own cosine/BM25 fusion. `fusion` — the default, and the
+    // unchanged path — is the only other accepted value; anything else is a usage
+    // error rather than a silent no-op. Additive is a full-store scoring path
+    // unless `--candidates union` narrows the pool, so it costs what a
+    // `get_context` recall costs.
+    const scoringFlag = flags["scoring"];
+    let scoring: "fusion" | "additive" | undefined;
+    if (scoringFlag !== undefined) {
+      if (scoringFlag !== "fusion" && scoringFlag !== "additive") {
+        return usageError("--scoring must be one of fusion|additive");
+      }
+      scoring = scoringFlag;
+    }
     const hybrid = hybridSearch(ctx.store, ctx.memoryDir, positional[0], {
       limit,
       project: flags["project"],
@@ -157,6 +172,7 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
       includeUntrusted: flags["include-untrusted"] === "true",
       minVeracity,
       candidateSource,
+      scoring,
     });
     if (!hybrid) {
       console.error("no vector index found — run 'memory reindex' first; falling back to live scoring");
