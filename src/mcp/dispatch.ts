@@ -9,8 +9,11 @@
  *
  * This file is being split by tool domain behind a router. The `muse_*` cases
  * were the first domain to move: they now live in `./handlers/muse.ts` and are
- * claimed by `handleMuseTool` before the switch below, so the switch only sees
- * names no domain has taken. The remaining domains follow the same seam.
+ * claimed by `handleMuseTool` before the switch below. The audit / knowledge
+ * cases were the second: they live in `./handlers/audit.ts` and are claimed by
+ * an explicit name set (`AUDIT_TOOL_NAMES`), because those eight names share no
+ * prefix. Either way the switch below only sees names no domain has taken, and
+ * the remaining domains follow the same seam.
  */
 import { basename } from "node:path";
 import { getGlobalMemoryDir } from "../root.ts";
@@ -55,7 +58,6 @@ import { exportSnapshot, importSnapshot } from "../snapshot.ts";
 import { searchTranscriptWithBookends } from "../transcript.ts";
 import { getUserProfile, setUserProfile } from "../user.ts";
 import { CORE_TIERS, readCore, setCore, removeCore, type CoreTier } from "../core.ts";
-import { getAuditTrail } from "../audit.ts";
 import { detectProviders, runMigration } from "../migrator/index.ts";
 import { detectAgents } from "../agents/detect.ts";
 import { connectAgent } from "../connect.ts";
@@ -93,15 +95,7 @@ import {
   stagePendingPromotion,
   flushPendingPromotions,
 } from "../promotion/index.ts";
-import {
-  createCodeAnchor,
-  verifyCodeAnchor,
-  attachAnchorToMemory,
-  auditMemoryAnchors,
-} from "../anchors/index.ts";
-import { recordAdr, listAdrs, detectDocumentationCodeDrift } from "../adrs/index.ts";
 import { runDistillRouter } from "../cognition/index.ts";
-import { resolveProjectName, formatAvailable } from "../health/index.ts";
 import { listPrompts, getPrompt, renderPrompt } from "../prompts.ts";
 import { rollupTemporal } from "../compounding/temporal.ts";
 import { recordIteration, detectIterationStatus } from "../iterations.ts";
@@ -110,6 +104,7 @@ import { queryTieredContext, type RetrievalTier, rankAndRetrieveMemories } from 
 import type { MemoryEntry, MemoryType, TrustTier } from "../types.ts";
 import { toolResult, toolResultStructured, toolError, type ToolResultLike } from "./tool-result.ts";
 import { handleMuseTool } from "./handlers/muse.ts";
+import { handleAuditTool, AUDIT_TOOL_NAMES } from "./handlers/audit.ts";
 import type { DispatchContext } from "./handlers/context.ts";
 
 export type { ToolResultLike };
@@ -126,6 +121,11 @@ export async function dispatchToolCall(
   // `muse_*` name is claimed there, including the `unknown tool` rejection,
   // so this switch never sees one. Further domains move behind the same seam.
   if (name.startsWith("muse_")) return handleMuseTool(name, a, ctx);
+  // Audit / knowledge cases live in `./handlers/audit.ts`. They share no
+  // prefix, so they are claimed by an explicit name set rather than a
+  // `startsWith` test; the set is pinned to the catalog by
+  // `test/dispatch_audit_split.test.ts`.
+  if (AUDIT_TOOL_NAMES.has(name)) return handleAuditTool(name, a, ctx);
 
   switch (name) {
     case "memory_read": {
@@ -588,15 +588,6 @@ export async function dispatchToolCall(
     }
     return toolResult({ success: true, restored_id: id, entry: out.entry });
   }
-  case "memory_audit": {
-    const trail = getAuditTrail(activeMemoryDir, {
-      operation: a.operation ? String(a.operation) : undefined,
-      entryId: a.entry_id ? String(a.entry_id) : undefined,
-      limit: clampLimit(a.limit, 50, 500, 1),
-    });
-    // #495: same object, both channels.
-    return toolResultStructured({ total: trail.length, entries: trail });
-  }
   case "memory_export": {
     const snapshot = exportSnapshot(activeStore);
     return toolResult(snapshot);
@@ -889,11 +880,6 @@ export async function dispatchToolCall(
     } catch (err: unknown) {
       return toolError(err instanceof Error ? err.message : String(err));
     }
-  }
-  case "memory_drift": {
-    const { scanCodeDrift } = await import("../drift.ts");
-    const report = scanCodeDrift({ workspaceRoot: activeRoot, memoryDir: activeMemoryDir });
-    return toolResult(report);
   }
   case "memory_compress": {
     const { compressPromptContext } = await import("../compress.ts");
@@ -1235,111 +1221,6 @@ export async function dispatchToolCall(
       stats,
       sweep: sweepResult,
     });
-  }
-  case "memory_anchor_create": {
-    const kind = (a.kind ? String(a.kind) : (a.symbol_name ? "symbol" : "file")) as any;
-    const anchor = createCodeAnchor(activeRoot, {
-      kind,
-      filePath: String(a.file_path),
-      basePath: a.base_path ? String(a.base_path) : undefined,
-      symbolName: a.symbol_name ? String(a.symbol_name) : undefined,
-      qualifiedName: a.qualified_name ? String(a.qualified_name) : undefined,
-      providerMetadata: (a.provider_metadata && typeof a.provider_metadata === "object") ? a.provider_metadata as Record<string, any> : undefined,
-    });
-    // Kage-pattern trust gate: a hallucinated citation (orphaned anchor) is
-    // refused with an explicit error so it can never enter storage.
-    if (anchor.status === "orphaned") {
-      return toolError(
-        `Hallucinated citation rejected: ${anchor.file_path}${anchor.symbol_name ? `#${anchor.symbol_name}` : ""} does not exist in the workspace. Verify the file/symbol exists, then retry.`,
-      );
-    }
-    const updatedEntry = attachAnchorToMemory(activeStore, String(a.memory_id), anchor, a.agent ? String(a.agent) : undefined);
-    return toolResult({
-      anchor,
-      entry_id: updatedEntry.id,
-      total_anchors: updatedEntry.anchors?.length || 0,
-      verification: anchor.status === "drifted" ? "drifted: code body changed since memory was recorded" : "valid",
-    });
-  }
-  case "memory_anchor_verify": {
-    const entry = get(activeStore, String(a.memory_id));
-    if (!entry) return toolError(`entry '${a.memory_id}' not found`);
-    const anchors = entry.anchors || [];
-    const results = anchors.map((anc) => verifyCodeAnchor(activeRoot, anc));
-    return toolResult({
-      entry_id: entry.id,
-      anchors_count: anchors.length,
-      verification: results,
-    });
-  }
-  case "memory_anchor_audit": {
-    // T-321: optional project scope filter.
-    // T-406 fan-out: the requested name resolves case-insensitively to the
-    // canonical store spelling; an unknown project is a loud tool error
-    // naming what IS available — not a silent empty report.
-    const requestedProject = a.project ? String(a.project).trim() || undefined : undefined;
-    const canonicalProject = resolveProjectName(activeStore, requestedProject);
-    if (requestedProject && canonicalProject === undefined) {
-      return toolError(
-        `no memories for project "${requestedProject}" — available: ${formatAvailable(activeStore)}`,
-      );
-    }
-    const report = auditMemoryAnchors(activeStore, activeRoot, {
-      project: canonicalProject,
-    });
-    return toolResult(report);
-  }
-  case "memory_adr_record": {
-    const adrEntry = recordAdr(activeStore, activeRoot, {
-      title: String(a.title),
-      context_and_drivers: Array.isArray(a.context_and_drivers) ? a.context_and_drivers.map(String) : [],
-      decision: String(a.decision),
-      consequences: (a.consequences && typeof a.consequences === "object") ? a.consequences as any : {},
-      options_considered: Array.isArray(a.options_considered) ? a.options_considered as any : undefined,
-      affected_files: Array.isArray(a.affected_files) ? a.affected_files.map(String) : undefined,
-      affected_symbols: Array.isArray(a.affected_symbols) ? a.affected_symbols.map(String) : undefined,
-      supersedes: a.supersedes ? String(a.supersedes) : undefined,
-      status: a.status as any,
-      project: a.project ? String(a.project) : "architecture",
-      tags: Array.isArray(a.tags) ? a.tags.map(String) : undefined,
-      actor: a.agent ? String(a.agent) : undefined,
-    });
-    return toolResult({
-      adr: adrEntry,
-      adr_number: adrEntry.adr?.adr_number,
-      id: adrEntry.id,
-    });
-  }
-  case "memory_adr_list": {
-    const adrs = listAdrs(activeStore, a.status as any);
-    return toolResult({
-      total: adrs.length,
-      adrs: adrs.map((e) => ({
-        id: e.id,
-        adr_number: e.adr?.adr_number,
-        title: e.title,
-        status: e.adr?.status,
-        decision: e.adr?.decision,
-        updated_at: e.updated_at,
-      })),
-    });
-  }
-  case "memory_drift_audit": {
-    // T-321: optional project scope filter.
-    // T-406 fan-out: the requested name resolves case-insensitively to the
-    // canonical store spelling; an unknown project is a loud tool error
-    // naming what IS available — not a silent empty report.
-    const requestedProject = a.project ? String(a.project).trim() || undefined : undefined;
-    const canonicalProject = resolveProjectName(activeStore, requestedProject);
-    if (requestedProject && canonicalProject === undefined) {
-      return toolError(
-        `no memories for project "${requestedProject}" — available: ${formatAvailable(activeStore)}`,
-      );
-    }
-    const report = detectDocumentationCodeDrift(activeStore, activeRoot, {
-      project: canonicalProject,
-    });
-    return toolResult(report);
   }
   case "memory_test_feedback": {
     // T-440: bind a real test run to the memories applied during the work.
