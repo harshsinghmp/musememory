@@ -66,18 +66,20 @@ musememory/
 │   ├── intelligence/       # Pluggable code intelligence providers (CodeGraph, Graphify, LSP, AST)
 │   ├── learning/           # Observation, candidate distillation, negative anti-patterns
 │   ├── mcp.ts              # Model Context Protocol stdio server (126 tools with profiles)
-│   ├── mcp/                # Tool catalog, dispatch, HTTP transport, safety annotations, output schemas
+│   ├── mcp/                # Tool catalog, dispatch router, HTTP transport, annotations, output schemas
+│   ├── mcp/handlers/       # Per-domain tool handlers (muse, audit) behind the dispatch router
 │   ├── mesh/               # Multi-repo & monorepo workspace discovery, query resolver, contracts
 │   ├── orchestrator/       # Flagship muse_context fusion, bidirectional lookups, MCP profiles
 │   ├── paths.ts            # Strict path containment (resolveWithin) & intentional-external opt-out (resolveExternal)
 │   ├── promotion/          # 3-tier promotion ladder, 5x success rule, archival lifecycle
 │   ├── quality/            # Deduplication, semantic contradiction engine, utility & ROI
-│   ├── retrieval/          # 11-dimension multi-factor scoring & token knapsack packing
+│   ├── retrieval/          # Candidate/scoring strategies, shared serving gates, token knapsack
 │   ├── root.ts             # Hierarchical root detection & auto-bootstrap
 │   ├── schema.ts           # JSON Schema & store referential validator
 │   ├── secrets.ts          # Vibeguard zero-leakage secret scanner & redactor
 │   ├── security/           # Output fencing, instruction classifier, constant-time token compare
 │   ├── store.ts            # Dual-scope storage layout & lifecycle state machine
+│   ├── storage/            # One write contract for memory rows (put / putMany)
 │   ├── sync/               # Cross-agent knowledge sync, P2P gossip protocol, shared pool
 │   ├── transcript.ts       # Universal JSONL parser, dialogue windowing & search
 │   ├── types.ts            # Core TypeScript interfaces & enums
@@ -85,12 +87,12 @@ musememory/
 │   ├── user.ts             # Persona & working preference engine
 │   ├── agents/             # Workstation coding agents detection & registry (52 platforms)
 │   └── migrator/           # Multi-provider auto-detection & migration engine (30 providers)
-├── test/                   # Automated Bun test suites (1867 tests across 280 suites)
-├── package.json            # Package metadata & dependencies (v3.4.6)
+├── test/                   # Automated Bun test suites (2034 tests across 298 suites)
+├── package.json            # Package metadata & dependencies (v3.6.0)
 └── dist/                   # Compiled Node/Bun bundle
 ```
 
-**Runtime security boundaries (v3.4.6).** The HTTP transport refuses any request carrying an
+**Runtime security boundaries (v3.6.0).** The HTTP transport refuses any request carrying an
 `Origin` header unless that origin is in `--allowed-origins`; native clients send no `Origin`
 and are unaffected. A request-supplied `dir` must resolve inside the configured workspace root
 (`MUSE_MCP_ALLOW_EXTERNAL_DIR=1` is the explicit opt-out). Stores are created `0700` and

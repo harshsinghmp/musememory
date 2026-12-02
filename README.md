@@ -808,7 +808,7 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md) for the branch/PR model, the per-commit
 
 ## 🔐 Security
 
-Security fixes land on **3.4.x**; 3.3 and older are unsupported. The full policy —
+Security fixes land on **3.6.x**; 3.5 and older are unsupported. The full policy —
 supported versions, scope, response targets, coordinated disclosure and safe
 harbour — is in [**SECURITY.md**](./SECURITY.md).
 

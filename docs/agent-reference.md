@@ -145,6 +145,23 @@ Full matrix: [`cli-reference.md`](./cli-reference.md).
 | `--dry-run` | Required default for destructive operations; nothing is written. |
 | `--harness <name>` | Opt-in for harness-specific config paths (e.g. `claude` → `~/.claude*`). Without it, those paths are reported as skipped and nothing is written. |
 
+### Hybrid retrieval options
+
+`memory search --hybrid` exposes the strategy seams from #498. **Every switch defaults to the
+shipped behaviour**; none changes the result unless passed (ADR-014):
+
+| Flag | Default | Effect |
+| --- | --- | --- |
+| `--candidates vec\|union` | `vec` | `union` gathers FTS5/BM25 ∪ vec0 KNN candidates (deduped, prefilter over-fetch) and scores them with the same cosine/BM25 inputs. A lexical match the vector index never saw can compete. |
+| `--scoring fusion\|additive` | `fusion` | `additive` ranks the candidates with the same `sortCandidates`/`computeFactors` scorer `queryContext` uses; `fusion` keeps linear/soft-OR/RRF. |
+| `--include-untrusted` | off | Serve memories whose provenance is `untrusted`. |
+| `--min-veracity <class\|weight>` | unset | Withhold sources below the threshold (`user`, `agent`, `external`, `system`, or a numeric weight). |
+| `--include-drifted` | off | Serve memories whose code anchors have drifted; the freshness gate stamps a provenance warning. |
+
+The 10,000-entry latency comparison and the labeled synthetic quality check are in
+[`docs/benchmarks.md`](./benchmarks.md); the defaults stay `vec`/`fusion` until a labeled large-store
+query log shows the alternatives rank at least as well.
+
 ## 5. MCP
 
 The server speaks MCP over stdio. Protocol versions accepted:
