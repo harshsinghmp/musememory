@@ -40,6 +40,31 @@ type MeasuredVariant = (typeof variantRows)[number] & { block: LatencyBlock };
 const measuredVariants = variantRows
   .map((row) => ({ ...row, block: variants?.[row.key] }))
   .filter((row): row is MeasuredVariant => Boolean(row.block));
+
+/**
+ * Labeled synthetic quality set (#498). Absent unless the committed run used
+ * `--quality`, so the section is conditional rather than zero-filled: an
+ * unmeasured recall must never render as `0.000`, which would read as a
+ * catastrophic ranking result.
+ */
+type QualityBlock = {
+  queries: number;
+  scoring: string;
+  default_hybrid: number;
+  union_fusion: number;
+  union_additive: number;
+  full_additive: number;
+  query_context: number;
+};
+const quality = (bench as { quality_variants?: QualityBlock }).quality_variants;
+const qualityRows = [
+  { key: "default_hybrid", label: "default hybridSearch (vec candidates + fusion)" },
+  { key: "union_fusion", label: "union candidates + fusion" },
+  { key: "union_additive", label: "union candidates + additive" },
+  { key: "full_additive", label: "full-store additive" },
+  { key: "query_context", label: "queryContext (reference additive path)" },
+] as const;
+const qualityBelow = quality ? qualityRows.filter((row) => quality[row.key] < 1) : [];
 ---
 
 <Base
@@ -130,6 +155,48 @@ const measuredVariants = variantRows
               <code>fusion</code> scoring — the recall gate that guards ranking passes on the default path
               over a nine-memory golden fixture and cannot rank these strategies against each other.
               Nothing here flips a default; it publishes the cost of the alternatives.
+            </p>
+          </>
+        )}
+
+        {quality && (
+          <>
+            <h2>Retrieval quality on a labeled synthetic set</h2>
+            <p class="bench-note">
+              <code>recall@5</code> — the fraction of <strong>{quality.queries}</strong> queries whose expected
+              target id is in the top five. The set is built deterministically from the seeded corpus: every
+              20th entry contributes its title as the query and its id as the label (labels recorded as{" "}
+              <code>scoring: "{quality.scoring}"</code>). Same run, same store, same{" "}
+              <code>{bench.command}</code>.
+            </p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Strategy</th><th>recall@5</th></tr>
+                </thead>
+                <tbody>
+                  {qualityRows.map((row) => (
+                    <tr>
+                      <td>{row.label}</td>
+                      <td>{quality[row.key].toFixed(3)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p class="bench-note">
+              <strong>A sanity/regression check, not a ranking benchmark.</strong> Synthetic titles make the
+              target lexically unique, so this shows whether a variant keeps an obvious target in its top
+              five — a regression signal, but it does <strong>not</strong> prove real-world ranking quality or
+              justify a default flip. The defaults stay <code>vec</code> candidates with <code>fusion</code>
+              scoring; the real unblock remains a labeled query log of a real, large store.
+              {qualityBelow.length > 0 && (
+                <>
+                  {" "}
+                  Not every path scored 1.000 — {qualityBelow.map((row) => row.label).join(", ")} fell
+                  short, reported as measured rather than normalised.
+                </>
+              )}
             </p>
           </>
         )}

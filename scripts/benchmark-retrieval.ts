@@ -23,11 +23,22 @@
  * (full-store additive, `queryContext`'s cost profile). The flag is opt-in and
  * `--check` never runs it, so the CI recall gate keeps its runtime.
  *
+ * `--quality` is `#498`'s quality half. It grades the same five paths on a
+ * **labeled synthetic set** built from the seeded corpus: for `N` sampled
+ * entries (at most 100, otherwise one per 20 entries) the entry's title is the
+ * query and its id is the expected target, and `recall@5` is the fraction of
+ * queries whose target appears in the top five. The labels are lexical by
+ * construction — every title carries `(note <index>)`, so a target is unique
+ * and string-matchable — which makes this a sanity/regression check, not a
+ * human-labeled ranking benchmark. It runs only under `--quality`, only against
+ * the seeded corpus, and never under `--check`.
+ *
  * Usage:
  *   bun run scripts/benchmark-retrieval.ts
  *   bun run scripts/benchmark-retrieval.ts --entries 500 --iterations 10
  *   bun run scripts/benchmark-retrieval.ts --entries 2000 --iterations 30 --quiet
  *   bun run scripts/benchmark-retrieval.ts --entries 10000 --iterations 5 --variants
+ *   bun run scripts/benchmark-retrieval.ts --entries 2000 --iterations 3 --variants --quality --quiet
  */
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -178,6 +189,16 @@ interface BenchmarkJson {
   variants?: Partial<Record<VariantKey, LatencyBlock>>;
   /** Caveat recorded next to the numbers, so the JSON cannot be read as a quality claim. */
   variants_note?: string;
+  /**
+   * Present only when `--quality` was passed (`--check` never runs it). recall@5
+   * on the labeled synthetic set — lexical labels by construction, so this is a
+   * regression signal, not a ranking benchmark.
+   */
+  quality_variants?: QualityVariants;
+  /** Target ids a strategy left outside the top five; present only if any missed. */
+  quality_misses?: Partial<Record<QualityVariantKey, string[]>>;
+  /** Caveat recorded next to the recalls, for the same reason as `variants_note`. */
+  quality_note?: string;
 }
 
 /**
@@ -221,6 +242,81 @@ const VARIANT_SPECS: readonly VariantSpec[] = [
     options: { scoring: "additive" },
   },
 ];
+
+/**
+ * Labeled synthetic quality set: one query per sampled entry, the entry's own
+ * title as the query and its id as the expected target. `syntheticEntry` stamps
+ * every title with `(note <index>)`, so every target is unique by construction
+ * and the label is string-matchable — the strongest form of a *lexical* label
+ * and the weakest form of a *relevance* label.
+ */
+interface QualityQuery {
+  query: string;
+  expectedId: string;
+}
+
+/** The five paths `#498` asks a quality question about, plus the default. */
+type QualityVariantKey =
+  | "default_hybrid"
+  | "union_fusion"
+  | "union_additive"
+  | "full_additive"
+  | "query_context";
+
+/**
+ * Recorded next to `quality_variants`. `scoring: "synthetic-title"` names the
+ * label source in the JSON itself, so nobody can read these recalls as a
+ * human-labeled ranking score.
+ */
+interface QualityVariants {
+  queries: number;
+  scoring: "synthetic-title";
+  default_hybrid: number;
+  union_fusion: number;
+  union_additive: number;
+  full_additive: number;
+  query_context: number;
+}
+
+/** recall@k cut, and the deterministic sampling rule for the labeled set. */
+const QUALITY_LIMIT = 5;
+const QUALITY_MAX_QUERIES = 100;
+const QUALITY_STRIDE = 20;
+
+const QUALITY_CAVEAT =
+  "Synthetic titles make the target lexically unique, so recall@5 shows whether each strategy keeps an " +
+  "obvious target in its top five — a regression signal, and one that is reported rather than smoothed " +
+  "when it fails. It does not prove real-world ranking quality and does not justify a default flip: a " +
+  "labeled query log of a real large store remains the unblock. Opt-in: --check never runs it.";
+
+const QUALITY_NOTE = `Labeled synthetic set (query = entry title, label = entry id). ${QUALITY_CAVEAT}`;
+
+interface QualityStrategy {
+  key: QualityVariantKey;
+  label: string;
+  /** `hybridSearch` options, or `null` to grade `queryContext` (the reference path). */
+  hybrid: Pick<HybridSearchOptions, "candidateSource" | "scoring"> | null;
+}
+
+/** Same five paths as the latency section, plus the reference `queryContext`. */
+const QUALITY_STRATEGIES: readonly QualityStrategy[] = [
+  {
+    key: "default_hybrid",
+    label: 'default `hybridSearch` (`vec` candidates, fusion)',
+    hybrid: {},
+  },
+  ...VARIANT_SPECS.map((spec) => ({ key: spec.key, label: spec.label, hybrid: spec.options })),
+  {
+    key: "query_context",
+    label: "`queryContext` (reference additive full-store path)",
+    hybrid: null,
+  },
+];
+
+interface QualityGrade {
+  recall: number;
+  misses: string[];
+}
 
 function round(value: number, digits = 2): number {
   const factor = 10 ** digits;
@@ -276,12 +372,78 @@ function measureVariants(
   return variants;
 }
 
+/**
+ * Deterministic labeled set: sample every `QUALITY_STRIDE`-th seeded entry, up
+ * to `QUALITY_MAX_QUERIES` queries, and use the entry's title as the query and
+ * its id as the expected target. `N = min(100, entries / 20)`, so a small
+ * `--entries` still produces a set and a large one does not turn a sanity check
+ * into a benchmark run.
+ */
+function buildQualitySet(entries: number): QualityQuery[] {
+  const count = Math.max(1, Math.min(QUALITY_MAX_QUERIES, Math.floor(entries / QUALITY_STRIDE)));
+  const queries: QualityQuery[] = [];
+  for (let i = 0; i < count; i++) {
+    const entry = syntheticEntry(i * QUALITY_STRIDE);
+    queries.push({ query: entry.title, expectedId: entry.id });
+  }
+  return queries;
+}
+
+/** recall@5 for one strategy: fraction of queries whose target is in the top 5. */
+function gradeQuality(set: readonly QualityQuery[], retrieve: (query: string) => string[]): QualityGrade {
+  const misses: string[] = [];
+  let hits = 0;
+  for (const item of set) {
+    const ids = retrieve(item.query).slice(0, QUALITY_LIMIT);
+    if (ids.includes(item.expectedId)) hits++;
+    else misses.push(item.expectedId);
+  }
+  return { recall: set.length === 0 ? 0 : round(hits / set.length, 3), misses };
+}
+
+/**
+ * Grade the five paths on the labeled synthetic set. Every strategy goes
+ * through the same public entry point a caller uses, with the same `limit`, in
+ * the same warm store the latency stages used. The misses are returned so a
+ * sub-1.0 score can be reported as a finding instead of being smoothed away.
+ */
+function measureQuality(
+  store: ReturnType<typeof openStore>,
+  memoryDir: string,
+  entries: number,
+): { block: QualityVariants; set: QualityQuery[]; misses: Partial<Record<QualityVariantKey, string[]>> } {
+  const set = buildQualitySet(entries);
+  const block: QualityVariants = {
+    queries: set.length,
+    scoring: "synthetic-title",
+    default_hybrid: 0,
+    union_fusion: 0,
+    union_additive: 0,
+    full_additive: 0,
+    query_context: 0,
+  };
+  const misses: Partial<Record<QualityVariantKey, string[]>> = {};
+  for (const strategy of QUALITY_STRATEGIES) {
+    const graded = gradeQuality(set, (query) => {
+      if (strategy.hybrid === null) {
+        return queryContext(store, query, { limit: QUALITY_LIMIT }).results.map((r) => r.entry.id);
+      }
+      const results = hybridSearch(store, memoryDir, query, { limit: QUALITY_LIMIT, ...strategy.hybrid });
+      return (results ?? []).map((r) => r.entry.id);
+    });
+    block[strategy.key] = graded.recall;
+    if (graded.misses.length > 0) misses[strategy.key] = graded.misses;
+  }
+  return { block, set, misses };
+}
+
 function parseArgs(argv: string[]): {
   entries: number;
   iterations: number;
   quiet: boolean;
   check: boolean;
   variants: boolean;
+  quality: boolean;
 } {
   const args = argv.filter((a) => a !== "--");
   const read = (flag: string): string | undefined => {
@@ -298,6 +460,7 @@ function parseArgs(argv: string[]): {
     quiet: args.includes("--quiet"),
     check: args.includes("--check"),
     variants: args.includes("--variants"),
+    quality: args.includes("--quality"),
   };
 }
 
@@ -442,6 +605,100 @@ function variantsSection(json: BenchmarkJson): string[] {
   ];
 }
 
+/**
+ * `#498`'s quality section, emitted only when the report carries
+ * `quality_variants`. The decision text is generated from the recorded recalls
+ * so a re-run can neither leave a stale "all 1.000" claim next to fresh numbers
+ * nor quietly drop a sub-1.0 result.
+ */
+function qualitySection(json: BenchmarkJson): string[] {
+  const quality = json.quality_variants;
+  if (!quality) return [];
+
+  const rows = QUALITY_STRATEGIES.map(
+    (strategy) => `| ${strategy.label} | ${(quality[strategy.key] ?? 0).toFixed(3)} |`,
+  );
+  const below = QUALITY_STRATEGIES.filter((strategy) => (quality[strategy.key] ?? 0) < 1);
+  const missIds = (key: QualityVariantKey): string => {
+    const ids = json.quality_misses?.[key] ?? [];
+    if (ids.length === 0) return "";
+    const shown = ids.slice(0, 5).join(", ");
+    return ids.length > 5 ? `${shown}, … (${ids.length} of ${quality.queries})` : shown;
+  };
+
+  const decision: string[] =
+    below.length === 0
+      ? [
+          `**Decision (#498) — defaults still do not flip.** Every path scored recall@5 **1.000** ` +
+            `over all ${quality.queries} queries, and that is exactly what was measured — not a reason ` +
+            "to change a default.",
+          "",
+          "- **Why 1.000 is not sufficient.** The query *is* the memory's title and the title ends in " +
+            '`(note <index>)`, a token that occurs in exactly one entry. A strategy that returns the ' +
+            "right row proves it did not lose an obvious target on a lexical lookup; it proves nothing " +
+            "about ranking two plausible memories of each other, which is the question a default flip " +
+            'turns on. `union` changes *which* memories can become candidates, and `additive` re-orders ' +
+            "results for every `--hybrid` caller — neither can be judged by a target no other entry " +
+            "could match.",
+          "- **What is still missing:** a labeled query log of a real, large store — queries real " +
+            "callers typed, with the memory a human judged relevant. That set can produce a sub-1.0 " +
+            "recall with a distribution, tie-breaks and near misses. This one cannot.",
+        ]
+      : [
+          `**Decision (#498) — defaults still do not flip, and not every path scored 1.000.** ` +
+            `Below full recall, reported as measured rather than normalised: ` +
+            below.map((s) => `${s.label} **${(quality[s.key] ?? 0).toFixed(3)}**`).join(", ") +
+            ".",
+          "",
+          ...below.map(
+            (s) =>
+              `- **${s.label} — recall@5 ${(quality[s.key] ?? 0).toFixed(3)}**, targets outside the ` +
+              `top five: ${missIds(s.key) || "ids not recorded"}.`,
+          ),
+          ...((quality.query_context ?? 0) < 1
+            ? [
+                "- **Why `queryContext` is the outlier, as far as this set can tell.** It pre-filters " +
+                  "into a bounded candidate window (`max(limit * 20, 200)` rows) before the additive " +
+                  "scorer runs, and the seeded corpus gives 200 entries the same topic title, so the " +
+                  "window fills with the newest same-topic rows and an older target never reaches " +
+                  "scoring. The full-store additive paths score every row and keep the unique note " +
+                  "token, so they miss only the oldest targets. Both are properties of a deliberately " +
+                  "redundant synthetic corpus.",
+              ]
+            : []),
+          "- **Not normalised, and not a reason to flip.** A sub-1.0 score here means a strategy left a " +
+            "lexically unique target outside its top five on this corpus — a regression signal worth " +
+            "watching, not evidence about how the strategy ranks real queries. The defaults stay " +
+            '`candidateSource: "vec"` and `scoring: "fusion"`; a labeled query log of a real, large ' +
+            "store remains the unblock.",
+        ];
+
+  return [
+    "### Retrieval quality on a labeled synthetic set (#498)",
+    "",
+    `Command: \`${json.command}\``,
+    "",
+    `\`recall@5\` — the fraction of **${quality.queries}** queries whose expected target id is in the ` +
+      "top five. The set is built deterministically from the seeded corpus: every " +
+      `${QUALITY_STRIDE}th entry contributes one query (its title) and one label (its id), up to ` +
+      `${QUALITY_MAX_QUERIES} queries (\`N = min(${QUALITY_MAX_QUERIES}, entries / ${QUALITY_STRIDE})\`, here ` +
+      `**${quality.queries}**). Labels are recorded as \`scoring: "${quality.scoring}"\`.`,
+    "",
+    "| Strategy | recall@5 |",
+    "| :--- | ---: |",
+    ...rows,
+    "",
+    "> **Caveat — a sanity/regression check, not a ranking benchmark.** Synthetic",
+    "> titles make the target lexically unique, so this is designed to show whether a",
+    "> strategy keeps an obvious target — and to report it when one does not. That is",
+    "> a regression signal, but it does **not** prove real-world ranking quality or",
+    "> justify a default flip. `--check` never runs the quality pass, so the CI recall",
+    "> gate keeps its runtime.",
+    "",
+    ...decision,
+  ];
+}
+
 /** Replace the generated block in docs/benchmarks.md, preserving the prose. */
 function regenerateDocs(json: BenchmarkJson): void {
   const quality = json.retrieval_quality;
@@ -477,6 +734,7 @@ function regenerateDocs(json: BenchmarkJson): void {
     `- Raw report: [\`benchmarks/${json.date}.json\`](../benchmarks/${json.date}.json)`,
     "",
     ...(json.variants ? [...variantsSection(json), ""] : []),
+    ...(json.quality_variants ? [...qualitySection(json), ""] : []),
     "Percentiles are nearest-rank over the warm samples. One unrecorded warm-up call",
     "per stage pays the FTS mirror priming and the vec0 backfill/index load, so the",
     "table is warm latency, not setup cost. With few samples (the default is 30),",
@@ -515,13 +773,25 @@ function regenerateDocs(json: BenchmarkJson): void {
 }
 
 async function main(): Promise<number> {
-  const { entries, iterations, quiet, check, variants: variantsRequested } = parseArgs(process.argv.slice(2));
+  const {
+    entries,
+    iterations,
+    quiet,
+    check,
+    variants: variantsRequested,
+    quality: qualityRequested,
+  } = parseArgs(process.argv.slice(2));
   // `--check` is the CI recall gate and must keep its runtime, so it never
-  // measures the opt-in variants — not even when both flags are passed.
+  // measures the opt-in variants or the quality pass — not even when the flags
+  // are passed together.
   const variants = variantsRequested && !check;
+  // The labels are ids of `syntheticEntry`, so `--quality` is only meaningful
+  // against this harness's seeded corpus — never a real store.
+  const quality = qualityRequested && !check;
   const command =
     `bun run scripts/benchmark-retrieval.ts --entries ${entries} --iterations ${iterations}` +
-    (variants ? " --variants" : "");
+    (variants ? " --variants" : "") +
+    (quality ? " --quality" : "");
 
   const root = mkdtempSync(join(tmpdir(), "muse-bench-retrieval-"));
   const memoryDir = join(root, ".memory");
@@ -571,6 +841,10 @@ async function main(): Promise<number> {
     // #498 opt-in strategies: same store, same fixed query set, same iteration
     // count. Only under `--variants`; the default path above is untouched.
     const variantsBlock = variants ? measureVariants(store, memoryDir, queries, iterations) : undefined;
+
+    // #498 quality: the same store, graded on a labeled synthetic set. Opt-in,
+    // never under `--check`, and it never touches the latency samples above.
+    const qualityResult = quality ? measureQuality(store, memoryDir, entries) : undefined;
     try {
       store.db?.close();
     } catch {}
@@ -622,6 +896,10 @@ async function main(): Promise<number> {
       query_set: { source, queries },
       variants: variantsBlock,
       variants_note: variantsBlock ? VARIANTS_NOTE : undefined,
+      quality_variants: qualityResult?.block,
+      quality_misses:
+        qualityResult && Object.keys(qualityResult.misses).length > 0 ? qualityResult.misses : undefined,
+      quality_note: qualityResult ? QUALITY_NOTE : undefined,
     };
 
     if (check) {
@@ -672,6 +950,16 @@ async function main(): Promise<number> {
           if (!b) continue;
           console.log(
             `  ${spec.key.padEnd(13)} p50 ${b.p50} ms · p95 ${b.p95} ms · p99 ${b.p99} ms · max ${b.max} ms`,
+          );
+        }
+      }
+      if (qualityResult) {
+        console.log(`quality — synthetic-title labels, ${qualityResult.block.queries} queries, recall@5:`);
+        for (const strategy of QUALITY_STRATEGIES) {
+          const missed = qualityResult.misses[strategy.key]?.length ?? 0;
+          console.log(
+            `  ${strategy.key.padEnd(14)} ${qualityResult.block[strategy.key].toFixed(3)}` +
+              (missed > 0 ? ` (${missed} target${missed === 1 ? "" : "s"} outside the top ${QUALITY_LIMIT})` : ""),
           );
         }
       }
