@@ -285,9 +285,11 @@ const QUALITY_STRIDE = 20;
 
 const QUALITY_CAVEAT =
   "Synthetic titles make the target lexically unique, so recall@5 shows whether each strategy keeps an " +
-  "obvious target in its top five — a regression signal, and one that is reported rather than smoothed " +
-  "when it fails. It does not prove real-world ranking quality and does not justify a default flip: a " +
-  "labeled query log of a real large store remains the unblock. Opt-in: --check never runs it.";
+  "obvious target in its top five — a regression signal, not real-world ranking quality. The set is " +
+  "graded on a fresh store (the cold-open copy), not the warm store the latency stages used, so access " +
+  "telemetry from those runs cannot bias the ranking. A sub-1.0 result is reported with its missed ids " +
+  "rather than smoothed away, and it still does not justify a default flip: a labeled query log of a " +
+  "real large store remains the unblock. Opt-in: --check never runs it.";
 
 const QUALITY_NOTE = `Labeled synthetic set (query = entry title, label = entry id). ${QUALITY_CAVEAT}`;
 
@@ -842,9 +844,10 @@ async function main(): Promise<number> {
     // count. Only under `--variants`; the default path above is untouched.
     const variantsBlock = variants ? measureVariants(store, memoryDir, queries, iterations) : undefined;
 
-    // #498 quality: the same store, graded on a labeled synthetic set. Opt-in,
-    // never under `--check`, and it never touches the latency samples above.
-    const qualityResult = quality ? measureQuality(store, memoryDir, entries) : undefined;
+    // #498 quality runs on the fresh cold-open store below, not this warm one:
+    // the latency stages record access counts, and those scores would bias the
+    // ranking before a single labeled query was graded.
+    let qualityResult: ReturnType<typeof measureQuality> | undefined;
     try {
       store.db?.close();
     } catch {}
@@ -860,6 +863,9 @@ async function main(): Promise<number> {
       const t0 = performance.now();
       const coldStore = openStore(coldMemoryDir);
       coldOpenMs = round(performance.now() - t0);
+      // Grade the labeled set on this fresh store before the handle closes.
+      // Zero access counts, no latency-run caches — the ranking is the model's.
+      if (quality) qualityResult = measureQuality(coldStore, coldMemoryDir, entries);
       try {
         coldStore.db?.close();
       } catch {}
