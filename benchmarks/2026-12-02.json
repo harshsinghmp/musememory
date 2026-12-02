@@ -1,0 +1,116 @@
+{
+  "date": "2026-12-02",
+  "timestamp": "2026-12-02T08:57:58.560Z",
+  "command": "bun run scripts/benchmark-retrieval.ts --entries 2000 --iterations 3 --variants --quality",
+  "entries": 2000,
+  "iterations": 3,
+  "limit": 10,
+  "machine": {
+    "os": "linux 7.0.14-23-pve",
+    "cpu": "Intel(R) Core(TM) i5-6500T CPU @ 2.50GHz",
+    "cores": 4,
+    "arch": "x64",
+    "bun": "1.4.3"
+  },
+  "cold_open_ms": 310.38,
+  "query_context": {
+    "samples": 3,
+    "min": 22.05,
+    "p50": 24.02,
+    "p95": 24.03,
+    "p99": 24.03,
+    "max": 24.03
+  },
+  "hybrid_search": {
+    "samples": 3,
+    "min": 6.47,
+    "p50": 7.63,
+    "p95": 7.7,
+    "p99": 7.7,
+    "max": 7.7,
+    "backend": "vec0"
+  },
+  "retrieval_quality": {
+    "recall_at_5": 1,
+    "queries": 20,
+    "distractor_violations": 9,
+    "abstention_successes": 2,
+    "abstention_queries": 2
+  },
+  "query_set": {
+    "source": "golden fixture (test/fixtures/recall-golden.json) + synthetic set",
+    "queries": [
+      "how many database connections does the pool allow",
+      "what is the postgres connection limit",
+      "connection limit for postgres",
+      "when do auth tokens expire",
+      "session duration for api tokens",
+      "token expiry limit",
+      "what constraints apply to auth",
+      "what deploy method is current",
+      "how do I ship code to staging",
+      "shipping code to staging",
+      "what is the release process",
+      "current deployment approach",
+      "is dark mode the default theme",
+      "what color scheme does kameli use",
+      "what fixed the login redirect bug",
+      "why were login redirects broken",
+      "nightly worker schedule note",
+      "when does the worker run",
+      "what approach was rejected for messaging",
+      "queue based idea that was dropped"
+    ]
+  },
+  "variants": {
+    "union_fusion": {
+      "samples": 3,
+      "min": 22.06,
+      "p50": 24.44,
+      "p95": 26.57,
+      "p99": 26.57,
+      "max": 26.57
+    },
+    "union_additive": {
+      "samples": 3,
+      "min": 14.32,
+      "p50": 21.37,
+      "p95": 21.43,
+      "p99": 21.43,
+      "max": 21.43
+    },
+    "full_additive": {
+      "samples": 3,
+      "min": 60.15,
+      "p50": 63.22,
+      "p95": 67.78,
+      "p99": 67.78,
+      "max": 67.78
+    }
+  },
+  "variants_note": "Latency only. The synthetic corpus carries no relevance labels, so this measures what each opt-in strategy costs, not whether it ranks better: a quality comparison needs a labeled query log of this store, which the synthetic corpus is not. Opt-in and never run under --check, so the CI recall gate keeps its runtime.",
+  "quality_variants": {
+    "queries": 100,
+    "scoring": "synthetic-title",
+    "default_hybrid": 1,
+    "union_fusion": 1,
+    "union_additive": 0.98,
+    "full_additive": 0.98,
+    "query_context": 0.98
+  },
+  "quality_misses": {
+    "union_additive": [
+      "m_bench_00000",
+      "m_bench_00040"
+    ],
+    "full_additive": [
+      "m_bench_00000",
+      "m_bench_00040"
+    ],
+    "query_context": [
+      "m_bench_00000",
+      "m_bench_00040"
+    ]
+  },
+  "quality_note": "Labeled synthetic set (query = entry title, label = entry id). Synthetic titles make the target lexically unique, so recall@5 shows whether each strategy keeps an obvious target in its top five — a regression signal, not real-world ranking quality. The set is graded on a fresh store (the cold-open copy), not the warm store the latency stages used, so access telemetry from those runs cannot bias the ranking. A sub-1.0 result is reported with its missed ids rather than smoothed away, and it still does not justify a default flip: a labeled query log of a real large store remains the unblock. Opt-in: --check never runs it."
+}
