@@ -28,7 +28,7 @@ across sessions — without an external database daemon, an account, or a cloud 
 - **Credential rule families**: `claims.json → credentialRuleFamilies`
 - **Background daemons**: `claims.json → backgroundDaemons`
 
-### Security posture (v3.4.6)
+### Security posture (v3.6.0)
 
 - **Browser origins are denied by default** on the loopback HTTP transport; `--allowed-origins`
   is the explicit allowlist, and native clients (no `Origin` header) are unaffected.
@@ -43,6 +43,10 @@ across sessions — without an external database daemon, an account, or a cloud 
   alongside the unchanged text channel.
 - **Releases are signed**: CycloneDX 1.7 SBOM (including the native `sqlite-vec` binary's
   hash), `SHA256SUMS`, keyless cosign bundles, verified in-job before upload.
+- **Retrieval is strategy-seamed**: both search paths share one serving-gate chain, and hybrid
+  search can opt into a lexical ∪ semantic candidate union (`--candidates union`) or the additive
+  scorer (`--scoring additive`). Defaults stay `vec`/`fusion` until a labeled large-store query log
+  proves a better ranking (ADR-014).
 
 ---
 

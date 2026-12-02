@@ -1,8 +1,46 @@
 # 📍 Current Shipped State & Active Invariants
 
-> **Version**: `v3.4.6` (npm `latest`, signed release assets)  
-> **Status**: Security hardening + release supply chain shipped; `dev` carries the post-release fixes.  
+> **Version**: `v3.6.0` (npm `latest`; `dev` carries the post-release retrieval/architecture work)  
+> **Status**: Retrieval strategy seams + dispatch/storage extraction landed. Defaults unchanged.  
 > **Product**: **musememory** (short for AI Memory) — the package, binaries, `.memory/`, `muse_*` tools and `MUSE_*` env vars keep their historical names. Canonical naming rules: [`docs/brand.md`](../../docs/brand.md).
+
+---
+
+## 🧾 Session — v3.6.0, Retrieval Seams & the Module Split (2026-12-02)
+
+**v3.6.0 shipped.** Tag, signed assets and npm `latest` = 3.6.0, confirmed by the publish workflow's
+registry verifier (it polls the exact version, checks the payload and downloads the tarball).
+The release contains the #498 strategy seams; none changes a default.
+
+**#498, three opt-in seams.**
+1. *Shared serving gates* (#602): one `retrieval/serving.ts` chain — untrusted → revalidation →
+   veracity → project → superseded/rejected → conflicted → archived → expiry — used by both
+   `queryContext` and `hybridSearch`, with row gates pre-fusion and trust gates post-fusion so
+   `maxBm25` is preserved. 20 parity tests.
+2. *Candidate union* (#603, 3.5.9): `--candidates union` gathers FTS5/BM25 ∪ vec0 KNN with the
+   prefilter's over-fetch, scores with the same cosine/BM25 inputs, and still runs the shared gates.
+3. *Additive scoring* (#606, 3.6.0): `--scoring additive` ranks hybrid candidates with the same
+   `sortCandidates`/`computeFactors` scorer `queryContext` uses — no duplicated factor math.
+
+**Evidence and the no-flip decision.** 10,000 entries: default hybrid p50 **20.19 ms**, union
+**62.39 ms**, union+additive **43.89 ms**, full-store additive **488.31 ms**; cold open **1,505 ms**.
+A labeled synthetic quality set, graded on a **fresh** store, gives hybrid **1.000**, additive
+**0.980**, `queryContext` **0.980**. Defaults stay `vec`/`fusion`; a labeled large-store query log
+remains the unblock. The first quality run was contaminated by access telemetry from the latency
+stages in the same store and read `queryContext` 0.05 — fixed by grading the cold-open copy.
+
+**Move 2, module split.** `mcp/dispatch.ts` **1,894 → 1,257 lines** after extracting the `muse_*`
+(#611) and audit/ADR/anchor/drift (#615) domains into `mcp/handlers/` behind a router; #610 tracks
+the remaining domains (91 `memory_*` cases are the bulk). The memory write contract moved to
+`storage/memory-writes.ts`, taking `sqlite.ts` **1,331 → 1,100 lines** and single-sourcing the
+tombstone/idempotency/FTS rules; #612 tracks the remaining direct-SQL modules.
+
+**Also shipped.** Cold open **1,145 → 348 ms** for 2,000 entries via bulk hydration (#595/#599);
+`memory adr list|create|record` (#576); TypeScript 7.0.2 with a three-OS types matrix (#573); the
+published `/benchmarks` page with latency, variants and quality (#586/#609/#614).
+
+Gate: **2,034 tests / 0 fail / 11,538 assertions / 298 files**, `tsc` 7.0.2 clean, `build`,
+`site:qa` 20/20, `claims:check`, `cli:check`, `changelog:check`, `docs:check` green.
 
 ---
 

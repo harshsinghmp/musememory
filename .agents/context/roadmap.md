@@ -163,12 +163,13 @@
 
 ---
 
-## 📊 Current Status (as of v3.4.6)
+## 📊 Current Status (as of v3.6.0)
 
 | Area | Status | Next Milestone |
 |---|---|---|
-| **Speed & Observability** | ✅ Shipped (sub-2ms, <50µs hot cache, 1867 tests) | R25 (--include-abstract, --scope) |
-| **Security & release integrity** | ✅ Origin gate, dir confinement, output fencing, instruction classification, signed SBOM assets | #495 residual read tools; 3.4.7 README patch |
+| **Speed & Observability** | ✅ Shipped (sub-2ms, <50µs hot cache, 2,034 tests) | R25 (--include-abstract, --scope) |
+| **Retrieval pipeline** | ✅ Shared serving gates; opt-in union + additive (v3.6.0) | One candidate pipeline + labeled query log for the default decision |
+| **Security & release integrity** | ✅ Origin gate, dir confinement, output fencing, instruction classification, signed SBOM assets, registry-verified publishes | #498 labeled log; #610/#612 remaining domains |
 | **Hands-free hooks** | ✅ 3/6 events shipped (GAP-2) | R24 (full plugin registry) |
 | **Trust gates** | ✅ Write-time verify + recall-time freshness gate (GAP-1, GAP-3) + calibrated contradiction engine (T-320) | R23 (extend to multi-repo) |
 | **Version control** | ✅ `memory branch/checkout/blame` (R23) + branch-isolated overlays (T-436) | R23 extend (merge/blame depth) |

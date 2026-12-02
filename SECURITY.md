@@ -8,8 +8,8 @@ versions get fixes, how to report a problem privately, and what is in scope.
 
 | Version | Supported |
 | --- | --- |
-| **3.4.x** | ✅ Security fixes land here. |
-| **≤ 3.3** | ❌ Unsupported. Please upgrade to the latest 3.4.x before reporting — a fix will not be backported to a pre-3.4 line. |
+| **3.6.x** | ✅ Security fixes land here. |
+| **≤ 3.5** | ❌ Unsupported. Please upgrade to the latest 3.6.x before reporting — a fix will not be backported to a pre-3.6 line. |
 
 The current release is published on npm as [`musememory`](https://www.npmjs.com/package/musememory).
 Run `memory --version` (or `npx musememory@latest --version`) to check what you
