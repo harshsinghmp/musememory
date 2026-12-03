@@ -67,7 +67,7 @@ musememory/
 │   ├── learning/           # Observation, candidate distillation, negative anti-patterns
 │   ├── mcp.ts              # Model Context Protocol stdio server (126 tools with profiles)
 │   ├── mcp/                # Tool catalog, dispatch router, HTTP transport, annotations, output schemas
-│   ├── mcp/handlers/       # Per-domain tool handlers (muse, audit, lifecycle) behind the router
+│   ├── mcp/handlers/       # Six domain handlers (muse, audit, lifecycle, retrieval, ingest, insight)
 │   ├── mesh/               # Multi-repo & monorepo workspace discovery, query resolver, contracts
 │   ├── orchestrator/       # Flagship muse_context fusion, bidirectional lookups, MCP profiles
 │   ├── paths.ts            # Strict path containment (resolveWithin) & intentional-external opt-out (resolveExternal)
@@ -78,7 +78,8 @@ musememory/
 │   ├── schema.ts           # JSON Schema & store referential validator
 │   ├── secrets.ts          # Vibeguard zero-leakage secret scanner & redactor
 │   ├── security/           # Output fencing, instruction classifier, constant-time token compare
-│   ├── store.ts            # Dual-scope storage layout & lifecycle state machine
+│   ├── store.ts            # Dual-scope storage layout & lifecycle state machine (facade)
+│   ├── store/              # lifecycle, mirror, propose, query-cache behind the facade
 │   ├── storage/            # One write contract for memory rows (put / putMany)
 │   ├── sync/               # Cross-agent knowledge sync, P2P gossip protocol, shared pool
 │   ├── transcript.ts       # Universal JSONL parser, dialogue windowing & search
@@ -87,7 +88,7 @@ musememory/
 │   ├── user.ts             # Persona & working preference engine
 │   ├── agents/             # Workstation coding agents detection & registry (52 platforms)
 │   └── migrator/           # Multi-provider auto-detection & migration engine (30 providers)
-├── test/                   # Automated Bun test suites (2,039 tests across 299 suites)
+├── test/                   # Automated Bun test suites (2,069 tests across 304 suites)
 ├── package.json            # Package metadata & dependencies (v3.6.0)
 └── dist/                   # Compiled Node/Bun bundle
 ```

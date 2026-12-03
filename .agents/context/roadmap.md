@@ -176,12 +176,13 @@
 | **Compounding** | ✅ 7-state lifecycle + archival ladder | R23 (access-weighted retention, half-life decay) |
 | **Team/SaaS** | ⚠️ Not yet built | R26 (pricing page, Plausible, SaaS prototype) |
 
-**Backlog triage (2026-12-02).** Closed with a decision: #39, #40, #41, #43, #44 (speculative,
-duplicate, or daemon-dependent), #500 (no consumer), #502 (candidate stage of #498), #503 (needs a
-local model), #612 (the memory-row contract is the boundary; other tables keep their own SQL).
-Active and tracked: **#494** (SDK-blocked), **#496/#497/#499** (4.0), **#498** (labeled query log),
-**#506**, **#610**. The historical 64-item ticket plan is closed; unchecked lines there are not
-active work.
+**Backlog closed (2026-12-02).** There are **no open issues**. #610 (dispatch 1,894 → 77),
+#506 (store 2,916 → 1,981, retrieval 2,568 → 1,103), #498 (shared gates + candidate module;
+defaults held), #613/#612 (one memory-row write contract) shipped or closed with receipts.
+#39/#40/#41/#43/#44, #500, #502 and #503 were closed as speculative, duplicate or
+dependency-conflicting. The **4.0 shelf** — #496 verb core, #497 local embedder, #499 HLC/Merkle
+sync, #494 `server/discover` and temporal rollups — is recorded in ADR-016 with a reopen
+precondition for each; none is scheduled.
 
 ---
 

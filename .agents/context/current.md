@@ -1,7 +1,7 @@
 # 📍 Current Shipped State & Active Invariants
 
 > **Version**: `v3.6.0` (npm `latest`; `dev` carries the post-release retrieval/architecture work)  
-> **Status**: Retrieval strategy seams + dispatch/storage extraction landed. Defaults unchanged.  
+> **Status**: Architecture target complete — dispatch/store/retrieval facades, one write contract; backlog zero.  
 > **Product**: **musememory** (short for AI Memory) — the package, binaries, `.memory/`, `muse_*` tools and `MUSE_*` env vars keep their historical names. Canonical naming rules: [`docs/brand.md`](../../docs/brand.md).
 
 ---
@@ -29,19 +29,19 @@ A labeled synthetic quality set, graded on a **fresh** store, gives hybrid **1.0
 remains the unblock. The first quality run was contaminated by access telemetry from the latency
 stages in the same store and read `queryContext` 0.05 — fixed by grading the cold-open copy.
 
-**Move 2, module split.** `mcp/dispatch.ts` **1,894 → 1,037 lines** after extracting the `muse_*`
-(#611), audit/ADR/anchor/drift (#615) and memory write-lifecycle (#617) domains into
-`mcp/handlers/` behind a router; #610 tracks the remaining domains. The memory write contract moved
-to `storage/memory-writes.ts`, taking `sqlite.ts` **1,331 → 1,100 lines** and single-sourcing the
-tombstone/idempotency/FTS rules for memory rows. #612 was **closed with a decision**: other tables
-(optimize/outbox/sidecars/vec/migrate) have different invariants and keep their own SQL rather than
-being forced through a generic contract.
+**Move 2, module split — complete.** `mcp/dispatch.ts` **1,894 → 77 lines** after six domain
+modules (`muse` #611, `audit` #615, `lifecycle` #617, `retrieval` #620, `ingest` #621, `insight`
+#622) behind a router; zero `case` lines remain. `store.ts` **2,916 → 1,981** across
+`store/{lifecycle,mirror,propose,query-cache,kernel}` (#623); `retrieval.ts` **2,568 → 1,103**
+across `retrieval/{scoring,wikilinks,format,candidates,contracts,kernel}` (#624). Public exports are
+identity-checked and unchanged. The memory write contract is `storage/memory-writes.ts`
+(`sqlite.ts` 1,331 → 1,100); other tables keep their own SQL by decision (#612).
 
 **Also shipped.** Cold open **1,145 → 348 ms** for 2,000 entries via bulk hydration (#595/#599);
 `memory adr list|create|record` (#576); TypeScript 7.0.2 with a three-OS types matrix (#573); the
 published `/benchmarks` page with latency, variants and quality (#586/#609/#614).
 
-Gate: **2,039 tests / 0 fail / 11,570 assertions / 299 files**, `tsc` 7.0.2 clean, `build`,
+Gate: **2,069 tests / 0 fail / 11,985 assertions / 304 files**, `tsc` 7.0.2 clean, `build`,
 `site:qa` 20/20, `claims:check`, `cli:check`, `changelog:check`, `docs:check` green.
 
 ---
