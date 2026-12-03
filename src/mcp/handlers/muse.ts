@@ -7,8 +7,8 @@
  * identical, including the `unknown tool <name>` error an unclaimed `muse_*`
  * name still produces.
  *
- * Everything else (the non-`muse_*` cases and the domains still to be
- * extracted) stays in `src/mcp/dispatch.ts`.
+ * Everything else (the non-`muse_*` cases) moved on to its own domain module in
+ * the rest of the #610 split; `src/mcp/dispatch.ts` is a router with no cases.
  */
 import { basename } from "node:path";
 import { resolveExternal } from "../../paths.ts";

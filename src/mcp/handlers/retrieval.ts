@@ -17,8 +17,8 @@
  * shared body: `memory_current` / `memory_get_constraints` /
  * `memory_set_constraints`, and `memory_recall` / `search`.
  *
- * Everything else (the non-retrieval cases and the domains still to be
- * extracted) stays in `src/mcp/dispatch.ts`.
+ * Everything else (the non-retrieval cases) moved on to its own domain module in
+ * the rest of the #610 split; `src/mcp/dispatch.ts` is a router with no cases.
  */
 import { basename } from "node:path";
 import { getGlobalMemoryDir } from "../../root.ts";

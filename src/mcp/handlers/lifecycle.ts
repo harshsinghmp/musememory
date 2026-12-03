@@ -15,8 +15,8 @@
  * `memory_capture` and stays a fall-through label on the same body, exactly as
  * it was in the switch.
  *
- * Everything else (the non-lifecycle cases and the domains still to be
- * extracted) stays in `src/mcp/dispatch.ts`.
+ * Everything else (the non-lifecycle cases) moved on to its own domain module in
+ * the rest of the #610 split; `src/mcp/dispatch.ts` is a router with no cases.
  */
 import { basename } from "node:path";
 import {
