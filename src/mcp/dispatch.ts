@@ -16,31 +16,14 @@
  * `./handlers/lifecycle.ts` and are claimed by their own name set
  * (`LIFECYCLE_TOOL_NAMES`) for the same reason. The retrieval / context /
  * knowledge-read cases were the fourth: they live in `./handlers/retrieval.ts`
- * and are claimed by `RETRIEVAL_TOOL_NAMES`, again an explicit set. Either way
- * the switch below only sees names no domain has taken, and the remaining
- * domains follow the same seam.
+ * and are claimed by `RETRIEVAL_TOOL_NAMES`, again an explicit set. The ingest /
+ * import / export / lifecycle-alias cases were the fifth: they live in
+ * `./handlers/ingest.ts` and are claimed by `INGEST_TOOL_NAMES`. Either way the
+ * switch below only sees names no domain has taken, and the remaining domains
+ * follow the same seam.
  */
-import {
-  get,
-  save,
-  confirm,
-  harvestMemories,
-  change,
-  end,
-  correct,
-  revert,
-  forget,
-} from "../store.ts";
+import { get } from "../store.ts";
 import { clampLimit } from "../retrieval.ts";
-import { traceGraph } from "../trace.ts";
-import { collectLoops } from "../loops.ts";
-import { distillSkills } from "../distill.ts";
-import { verifyEntry } from "../verify.ts";
-import { recordSessionStart } from "../sessions.ts";
-import { validateStore } from "../schema.ts";
-import { importTranscript } from "../harvest.ts";
-import { exportSnapshot, importSnapshot } from "../snapshot.ts";
-import { CORE_TIERS, readCore, setCore, removeCore, type CoreTier } from "../core.ts";
 import { getSettings, setSettings, getProjectSettings, setProjectSettings } from "../settings.ts";
 import { addSource, listSources } from "../provenance.ts";
 import { recordClaim, listClaims } from "../claims.ts";
@@ -58,25 +41,24 @@ import {
   distillObservationsToCandidates,
 } from "../learning/index.ts";
 import { defaultRegistry, enrichMemoryWithCodeIntel } from "../intelligence/index.ts";
-import { evaluateContextUsage, generateSessionHandoff, harvestSessionMemories } from "../compaction/index.ts";
+import { evaluateContextUsage, generateSessionHandoff } from "../compaction/index.ts";
 import {
   evaluatePromotion,
   appendEvidence,
   getLifecycleStats,
   flushPendingPromotions,
 } from "../promotion/index.ts";
-import { runDistillRouter } from "../cognition/index.ts";
 import { listPrompts, getPrompt, renderPrompt } from "../prompts.ts";
 import { rollupTemporal } from "../compounding/temporal.ts";
 import { recordIteration, detectIterationStatus } from "../iterations.ts";
 import { verifyStrictIntegrity } from "../verify.ts";
 import { rankAndRetrieveMemories } from "../retrieval/index.ts";
-import type { MemoryEntry } from "../types.ts";
 import { toolResult, toolResultStructured, toolError, type ToolResultLike } from "./tool-result.ts";
 import { handleMuseTool } from "./handlers/muse.ts";
 import { handleAuditTool, AUDIT_TOOL_NAMES } from "./handlers/audit.ts";
 import { handleLifecycleTool, LIFECYCLE_TOOL_NAMES } from "./handlers/lifecycle.ts";
 import { handleRetrievalTool, RETRIEVAL_TOOL_NAMES } from "./handlers/retrieval.ts";
+import { handleIngestTool, INGEST_TOOL_NAMES } from "./handlers/ingest.ts";
 import type { DispatchContext } from "./handlers/context.ts";
 
 export type { ToolResultLike };
@@ -108,182 +90,13 @@ export async function dispatchToolCall(
   // those twenty-seven names share no prefix. The set is pinned to the catalog
   // by `test/dispatch_retrieval_split.test.ts`.
   if (RETRIEVAL_TOOL_NAMES.has(name)) return handleRetrievalTool(name, a, ctx);
+  // Ingest / import / export / lifecycle-alias cases live in
+  // `./handlers/ingest.ts`. Same explicit-set claim, for the same reason: those
+  // fifteen names share no prefix. The set is pinned to the catalog by
+  // `test/dispatch_ingest_split.test.ts`.
+  if (INGEST_TOOL_NAMES.has(name)) return handleIngestTool(name, a, ctx);
 
   switch (name) {
-  case "memory_harvest": {
-    const isAll = a.all === true;
-    const isAuto = a.auto === true;
-
-    if (isAll || isAuto) {
-      const { harvestAllAgentTranscripts } = await import("../harvester.ts");
-      const harvestRes = harvestAllAgentTranscripts(activeStore, {
-        memoryDir: activeMemoryDir,
-        confirmed: a.confirmed === true,
-        project: a.project ? String(a.project) : undefined,
-      });
-      return toolResult(harvestRes);
-    }
-
-    if (a.text === undefined || a.text === null || typeof a.text !== "string" || !a.text.trim()) {
-      return toolError("memory_harvest requires 'text' parameter (or 'all'/'auto' flag to harvest agent transcripts)");
-    }
-
-    const created = harvestMemories(activeStore, {
-      text: String(a.text),
-      project: String(a.project || "default"),
-      confirmed: a.confirmed === true,
-    });
-    return toolResult({ harvested_count: created.length, entries: created });
-  }
-  case "memory_import_transcript": {
-    const transcript = String(a.transcript);
-    const project = a.project ? String(a.project) : undefined;
-    const isConfirmed = a.confirmed === true;
-    const res = importTranscript(activeStore, transcript, { project, confirmed: isConfirmed });
-    return toolResult(res);
-  }
-  case "memory_lifecycle": {
-    const verb = String(a.verb).toLowerCase();
-    const id = String(a.id);
-    switch (verb) {
-      case "change": {
-        const replacement = a.replacement ?? a.new_id ?? a.with;
-        if (!replacement) return toolError("memory_lifecycle verb='change' requires 'replacement' or 'new_id'");
-        const changed = change(activeStore, id, replacement as any, {
-          reason: a.reason ? String(a.reason) : undefined,
-          valid_from: a.valid_to ? String(a.valid_to) : undefined,
-          valid_to_exact: typeof a.valid_to_exact === "boolean" ? a.valid_to_exact : undefined,
-        });
-        if (!changed) return toolError(`Failed to change memory ${id}: not found or invalid replacement`);
-        return toolResult({ success: true, verb: "change", old: changed.old, next: changed.next });
-      }
-      case "end": {
-        const ended = end(activeStore, id, {
-          reason: a.reason ? String(a.reason) : undefined,
-          valid_to: a.valid_to ? String(a.valid_to) : undefined,
-          valid_to_exact: typeof a.valid_to_exact === "boolean" ? a.valid_to_exact : undefined,
-        });
-        if (!ended) return toolError(`Failed to end memory ${id}: entry not found`);
-        return toolResult({ success: true, verb: "end", entry: ended });
-      }
-      case "correct": {
-        const correction = a.correction ?? a.content;
-        if (!correction) return toolError("memory_lifecycle verb='correct' requires 'correction' content or payload");
-        const corrected = correct(activeStore, id, correction as any, {
-          reason: a.reason ? String(a.reason) : undefined,
-        });
-        if (!corrected) return toolError(`Failed to correct memory ${id}: entry not found`);
-        return toolResult({ success: true, verb: "correct", entry: corrected });
-      }
-      case "revert": {
-        const reverted = revert(activeStore, id, {
-          reason: a.reason ? String(a.reason) : undefined,
-        });
-        if (!reverted) return toolError(`Failed to revert memory ${id}: entry not found`);
-        return toolResult({ success: true, verb: "revert", entry: reverted });
-      }
-      case "forget": {
-        const ok = forget(activeStore, id, {
-          reason: a.reason ? String(a.reason) : undefined,
-          hard: a.hard === true,
-        });
-        if (!ok) return toolError(`Failed to forget memory ${id}: entry not found`);
-        return toolResult({ success: true, verb: "forget", id, hard: a.hard === true });
-      }
-      default:
-        return toolError(`Unknown lifecycle verb '${verb}'. Supported verbs: change, end, correct, revert, forget`);
-    }
-  }
-  case "memory_export": {
-    const snapshot = exportSnapshot(activeStore);
-    return toolResult(snapshot);
-  }
-  case "memory_import": {
-    const entries = (a.entries ?? []) as MemoryEntry[];
-    const res = importSnapshot(activeStore, { entries }, { overwrite: a.overwrite === true });
-    return toolResult(res);
-  }
-  case "confirm_fix": {
-    const entry = get(activeStore, String(a.id));
-    if (!entry) return toolError(`no entry with id ${a.id}`);
-    if (entry.status !== "disputed") return toolError(`entry ${a.id} is not disputed`);
-    const updated = confirm(activeStore, entry.id);
-    if (!updated) return toolError(`no entry with id ${a.id}`);
-    if (a.resolution) {
-      updated.content = `${updated.content}\n\nResolution: ${String(a.resolution)}`;
-      save(activeStore, updated);
-    }
-    return toolResult(updated);
-  }
-  case "record_session": {
-    const { entry, sessionId } = recordSessionStart(activeStore, String(a.project), a.note ? String(a.note) : undefined);
-    return toolResult({ ...entry, sessionId });
-  }
-  case "memory_validate": {
-    const report = validateStore(activeStore);
-    return toolResult(report);
-  }
-  case "memory_core": {
-    const tier = a.tier ? (String(a.tier) as CoreTier) : undefined;
-    if (tier && !(CORE_TIERS as readonly string[]).includes(tier)) {
-      return toolError(`unknown core tier "${tier}" (expected: ${CORE_TIERS.join("|")})`);
-    }
-    try {
-      if (tier && a.set !== undefined) {
-        const tiers = setCore(activeMemoryDir, tier, String(a.set));
-        return toolResult({ tier, lines: tiers[tier] });
-      }
-      if (tier && a.remove === true) {
-        const tiers = removeCore(activeMemoryDir, tier);
-        return toolResult({ tier, lines: tiers[tier] });
-      }
-      if (tier) {
-        return toolResult({ tier, lines: readCore(activeMemoryDir)[tier] });
-      }
-      return toolResult(readCore(activeMemoryDir));
-    } catch (err: unknown) {
-      return toolError(err instanceof Error ? err.message : String(err));
-    }
-  }
-  case "memory_trace": {
-    const node = traceGraph(activeStore, String(a.id), typeof a.depth === "number" ? a.depth : 5);
-    if (!node) return toolError(`no entry with id ${a.id}`);
-    return toolResult(node);
-  }
-  case "memory_loops": {
-    const report = collectLoops(activeStore, activeRoot, activeMemoryDir);
-    return toolResult(report);
-  }
-  case "memory_distill": {
-    try {
-      const report = distillSkills(activeStore, activeRoot, {
-        minCount: typeof a.min_count === "number" ? a.min_count : undefined,
-        dryRun: a.dry_run === true,
-      });
-      return toolResult(report);
-    } catch (err: unknown) {
-      return toolError(err instanceof Error ? err.message : String(err));
-    }
-  }
-  case "memory_distill_route": {
-    try {
-      const res = runDistillRouter(activeStore, {
-        workspaceRoot: activeRoot,
-        force: a.force === true,
-        dryRun: a.dry_run === true,
-      });
-      return toolResult(res);
-    } catch (err: unknown) {
-      return toolError(err instanceof Error ? err.message : String(err));
-    }
-  }
-  case "memory_verify": {
-    const result = await verifyEntry(activeStore, activeRoot, activeMemoryDir, String(a.id), {
-      timeout: typeof a.timeout === "number" ? a.timeout : undefined,
-    });
-    if (!result.ok) return toolError(result.message);
-    return toolResult(result);
-  }
   case "memory_settings_get": {
     // Text-only on purpose (#495): the payload is a user-authored settings.json
     // shallow-merged over the defaults, so a section can be partial and an
@@ -540,20 +353,6 @@ export async function dispatchToolCall(
       },
     );
     return toolResult(result);
-  }
-  case "memory_harvest_turn": {
-    const harvested = harvestSessionMemories(
-      activeStore,
-      String(a.text),
-      {
-        project: String(a.project),
-        actor: a.agent ? String(a.agent) : undefined,
-      },
-    );
-    return toolResult({
-      harvestedCount: harvested.length,
-      memories: harvested,
-    });
   }
   case "memory_evaluate_promotion": {
     const entry = get(activeStore, String(a.id));
