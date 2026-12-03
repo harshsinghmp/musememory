@@ -29,7 +29,7 @@
 Incoming proposals and the real remaining work, in priority order. Speculative items that
 conflict with a locked decision are not carried here.
 
-- [ ] **#610** — finish the dispatch split: context/retrieval, quality/cognition, sync/mesh and the long tail. Three domains landed (muse, audit, lifecycle); `dispatch.ts` 1,894 → 1,037 lines.
+- [ ] **#610** — finish the dispatch split: quality/cognition, sync/mesh and the long tail. Four domains landed (muse, audit, lifecycle, retrieval); `dispatch.ts` 1,894 → 640 lines.
 - [ ] **#506** — split `store.ts` and `retrieval.ts` behind facades; the remaining half of the module work.
 - [ ] **#498** — one candidate pipeline; the default decision needs a labeled large-store query log.
 - [ ] Multi-agent consensus verification protocol — research only; no protocol commitment yet.
