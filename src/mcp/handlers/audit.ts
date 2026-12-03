@@ -13,8 +13,8 @@
  * unclaimed name still produces, and the two dynamic `await import(...)`s
  * inside the case bodies stay dynamic so module load order is unchanged.
  *
- * Everything else (the non-audit cases and the domains still to be extracted)
- * stays in `src/mcp/dispatch.ts`.
+ * Everything else (the non-audit cases) moved on to its own domain module in
+ * the rest of the #610 split; `src/mcp/dispatch.ts` is a router with no cases.
  */
 import { get } from "../../store.ts";
 import { clampLimit } from "../../retrieval.ts";

@@ -29,8 +29,8 @@
  * unclaimed name still produces. `memory_harvest`'s `await import("../../harvester.ts")`
  * stays dynamic so module load order is unchanged.
  *
- * Everything else (the non-ingest cases and the domains still to be extracted)
- * stays in `src/mcp/dispatch.ts`.
+ * Everything else (the non-ingest cases) moved on to its own domain module in
+ * the rest of the #610 split; `src/mcp/dispatch.ts` is a router with no cases.
  */
 import {
   get,

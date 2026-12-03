@@ -3,62 +3,31 @@
  *
  * Every `CallTool` request resolves its store and profile in `createServer()`
  * (see `src/mcp.ts`), which then hands the validated arguments and the
- * per-request context to `dispatchToolCall`. The cases below are the single
- * source of truth for tool behaviour; they must stay behaviourally identical
- * to the previously inlined switch.
+ * per-request context to `dispatchToolCall`. This file is now a thin router:
+ * the 132-case switch it used to hold was split by tool domain (#610) and every
+ * case lives in `./handlers/`, claimed here in extraction order.
  *
- * This file is being split by tool domain behind a router. The `muse_*` cases
- * were the first domain to move: they now live in `./handlers/muse.ts` and are
- * claimed by `handleMuseTool` before the switch below. The audit / knowledge
- * cases were the second: they live in `./handlers/audit.ts` and are claimed by
- * an explicit name set (`AUDIT_TOOL_NAMES`), because those eight names share no
- * prefix. The memory write-lifecycle cases were the third: they live in
- * `./handlers/lifecycle.ts` and are claimed by their own name set
- * (`LIFECYCLE_TOOL_NAMES`) for the same reason. The retrieval / context /
- * knowledge-read cases were the fourth: they live in `./handlers/retrieval.ts`
- * and are claimed by `RETRIEVAL_TOOL_NAMES`, again an explicit set. The ingest /
- * import / export / lifecycle-alias cases were the fifth: they live in
- * `./handlers/ingest.ts` and are claimed by `INGEST_TOOL_NAMES`. Either way the
- * switch below only sees names no domain has taken, and the remaining domains
- * follow the same seam.
+ *   1. `muse_*`                        -> `./handlers/muse.ts`        (29 cases, prefix)
+ *   2. audit / knowledge               -> `./handlers/audit.ts`       (8 cases, set)
+ *   3. memory write lifecycle          -> `./handlers/lifecycle.ts`   (14 cases, set)
+ *   4. retrieval / context / reads     -> `./handlers/retrieval.ts`   (27 cases, set)
+ *   5. ingest / import / export        -> `./handlers/ingest.ts`      (15 cases, set)
+ *   6. insight / operations            -> `./handlers/insight.ts`     (34 cases, set)
+ *
+ * The claims are ordered and disjoint, and each domain module carries its own
+ * `default: return toolError(...)` for an unknown name, so a name only reaches
+ * the rejection below when no module claims it. The name sets are pinned to the
+ * catalog by `test/dispatch_*_split.test.ts`; the last of them also asserts
+ * that this file holds no switch cases and stays under 100 lines, so the switch
+ * cannot creep back in.
  */
-import { get } from "../store.ts";
-import { clampLimit } from "../retrieval.ts";
-import { getSettings, setSettings, getProjectSettings, setProjectSettings } from "../settings.ts";
-import { addSource, listSources } from "../provenance.ts";
-import { recordClaim, listClaims } from "../claims.ts";
-import { freezeExecutionSnapshot, listExecutionSnapshots } from "../snapshot.ts";
-import {
-  recordApplicationOutcome,
-  resolveConflict,
-  computeMemoryRoi,
-  recordTestFeedback,
-} from "../quality/index.ts";
-import { runRegressionSentry } from "../cognition/sentry.ts";
-import {
-  recordObservation,
-  recordNegativeLesson,
-  distillObservationsToCandidates,
-} from "../learning/index.ts";
-import { defaultRegistry, enrichMemoryWithCodeIntel } from "../intelligence/index.ts";
-import { evaluateContextUsage, generateSessionHandoff } from "../compaction/index.ts";
-import {
-  evaluatePromotion,
-  appendEvidence,
-  getLifecycleStats,
-  flushPendingPromotions,
-} from "../promotion/index.ts";
-import { listPrompts, getPrompt, renderPrompt } from "../prompts.ts";
-import { rollupTemporal } from "../compounding/temporal.ts";
-import { recordIteration, detectIterationStatus } from "../iterations.ts";
-import { verifyStrictIntegrity } from "../verify.ts";
-import { rankAndRetrieveMemories } from "../retrieval/index.ts";
-import { toolResult, toolResultStructured, toolError, type ToolResultLike } from "./tool-result.ts";
+import { toolError, type ToolResultLike } from "./tool-result.ts";
 import { handleMuseTool } from "./handlers/muse.ts";
 import { handleAuditTool, AUDIT_TOOL_NAMES } from "./handlers/audit.ts";
 import { handleLifecycleTool, LIFECYCLE_TOOL_NAMES } from "./handlers/lifecycle.ts";
 import { handleRetrievalTool, RETRIEVAL_TOOL_NAMES } from "./handlers/retrieval.ts";
 import { handleIngestTool, INGEST_TOOL_NAMES } from "./handlers/ingest.ts";
+import { handleInsightTool, INSIGHT_TOOL_NAMES } from "./handlers/insight.ts";
 import type { DispatchContext } from "./handlers/context.ts";
 
 export type { ToolResultLike };
@@ -68,12 +37,12 @@ export async function dispatchToolCall(
   args: Record<string, unknown>,
   ctx: DispatchContext,
 ): Promise<ToolResultLike> {
-  const { name, activeStore, activeMemoryDir, activeRoot } = ctx;
+  const { name } = ctx;
   const a = args;
 
   // Domain router: the `muse_*` cases live in `./handlers/muse.ts`. Every
   // `muse_*` name is claimed there, including the `unknown tool` rejection,
-  // so this switch never sees one. Further domains move behind the same seam.
+  // so they never reach the next line.
   if (name.startsWith("muse_")) return handleMuseTool(name, a, ctx);
   // Audit / knowledge cases live in `./handlers/audit.ts`. They share no
   // prefix, so they are claimed by an explicit name set rather than a
@@ -95,345 +64,14 @@ export async function dispatchToolCall(
   // fifteen names share no prefix. The set is pinned to the catalog by
   // `test/dispatch_ingest_split.test.ts`.
   if (INGEST_TOOL_NAMES.has(name)) return handleIngestTool(name, a, ctx);
+  // Insight / operations cases live in `./handlers/insight.ts` — the sixth and
+  // final domain. Same explicit-set claim, for the same reason: those
+  // thirty-four names share no prefix. The set is pinned to the catalog by
+  // `test/dispatch_insight_split.test.ts`.
+  if (INSIGHT_TOOL_NAMES.has(name)) return handleInsightTool(name, a, ctx);
 
-  switch (name) {
-  case "memory_settings_get": {
-    // Text-only on purpose (#495): the payload is a user-authored settings.json
-    // shallow-merged over the defaults, so a section can be partial and an
-    // unknown top-level key survives the merge. A closed schema would reject a
-    // real file; an open one would describe nothing. See output-schemas.ts.
-    const settings = a.project
-      ? getProjectSettings(activeMemoryDir, String(a.project))
-      : getSettings(activeMemoryDir);
-    return toolResult(settings);
-  }
-  case "memory_settings_set": {
-    try {
-      if (a.project) {
-        const updated = setProjectSettings(activeMemoryDir, String(a.project), a.settings as any);
-        return toolResult(updated);
-      } else {
-        const updated = setSettings(activeMemoryDir, a.settings as any);
-        return toolResult(updated);
-      }
-    } catch (err: unknown) {
-      return toolError(err instanceof Error ? err.message : String(err));
-    }
-  }
-  case "memory_compress": {
-    const { compressPromptContext } = await import("../compress.ts");
-    const text = String(a.text ?? "");
-    const level = a.level === "aggressive" ? "aggressive" : "light";
-    const result = compressPromptContext(text, { level });
-    return toolResult(result);
-  }
-  case "memory_source_add": {
-    const source = addSource(activeMemoryDir, {
-      url: String(a.url),
-      title: String(a.title),
-      source_type: a.source_type ? String(a.source_type) : undefined,
-      excerpt: a.excerpt ? String(a.excerpt) : undefined,
-      author: a.author ? String(a.author) : undefined,
-    });
-    return toolResult(source);
-  }
-  case "memory_source_list": {
-    const sources = listSources(activeMemoryDir, {
-      query: a.query ? String(a.query) : undefined,
-      source_type: a.source_type ? String(a.source_type) : undefined,
-    });
-    return toolResult(sources);
-  }
-  case "memory_claim_record": {
-    const claim = recordClaim(activeMemoryDir, {
-      claim: String(a.claim),
-      confidence_tag: a.confidence_tag as any,
-      source_ids: Array.isArray(a.source_ids) ? a.source_ids.map(String) : undefined,
-      memory_ids: Array.isArray(a.memory_ids) ? a.memory_ids.map(String) : undefined,
-      notes: a.notes ? String(a.notes) : undefined,
-      verified: a.verified === true,
-    });
-    return toolResult(claim);
-  }
-  case "memory_claim_list": {
-    const claims = listClaims(activeMemoryDir, {
-      confidence_tag: a.confidence_tag ? String(a.confidence_tag) : undefined,
-      query: a.query ? String(a.query) : undefined,
-      verified: typeof a.verified === "boolean" ? a.verified : undefined,
-    });
-    return toolResult(claims);
-  }
-  case "memory_freeze_run": {
-    const snapshot = freezeExecutionSnapshot({
-      workspaceRoot: activeRoot,
-      memoryDir: activeMemoryDir,
-      task: String(a.task),
-      taskFile: a.task_file ? String(a.task_file) : undefined,
-      runId: a.run_id ? String(a.run_id) : undefined,
-      store: activeStore,
-    });
-    return toolResult(snapshot);
-  }
-  case "memory_freeze_list": {
-    const snapshots = listExecutionSnapshots(activeMemoryDir);
-    return toolResult(snapshots);
-  }
-  case "memory_prompt_list": {
-    const prompts = listPrompts(activeMemoryDir);
-    return toolResult(prompts);
-  }
-  case "memory_prompt_get": {
-    const prompt = getPrompt(activeMemoryDir, String(a.name));
-    if (!prompt) return toolError(`Prompt template "${a.name}" not found`);
-    return toolResult(prompt);
-  }
-  case "memory_prompt_run": {
-    const rendered = renderPrompt(activeMemoryDir, String(a.name), (a.args as any) ?? {});
-    return toolResult({ rendered });
-  }
-  case "memory_rollup": {
-    const res = rollupTemporal(activeStore, {
-      memoryDir: activeMemoryDir,
-      period: (a.period as any) ?? "week",
-      date: a.date ? String(a.date) : undefined,
-      project: a.project ? String(a.project) : undefined,
-    });
-    return toolResult(res);
-  }
-  case "memory_loop_record": {
-    const entry = recordIteration(activeMemoryDir, {
-      iteration_index: Number(a.iteration_index) || 1,
-      critic_verdict: String(a.critic_verdict) as any,
-      largest_fix_identified: String(a.largest_fix_identified),
-      test_results: String(a.test_results),
-      diff_hash: a.diff_hash ? String(a.diff_hash) : undefined,
-    });
-    return toolResult(entry);
-  }
-  case "memory_loop_status": {
-    const status = detectIterationStatus(activeMemoryDir);
-    return toolResult(status);
-  }
-  case "memory_verify_strict": {
-    const report = verifyStrictIntegrity(activeStore, activeMemoryDir, activeRoot, {
-      maxCandidateDays: typeof a.max_candidate_days === "number" ? a.max_candidate_days : undefined,
-    });
-    return toolResult(report);
-  }
-  case "memory_feedback": {
-    const updated = recordApplicationOutcome(activeStore, {
-      memoryId: String(a.memory_id),
-      success: Boolean(a.success),
-      regression: a.regression === true,
-      notes: a.notes ? String(a.notes) : undefined,
-      actor: a.agent ? String(a.agent) : "agent",
-    });
-    return toolResult(updated);
-  }
-  case "memory_resolve_conflict": {
-    const result = resolveConflict(activeStore, {
-      winningId: String(a.winning_id),
-      losingId: String(a.losing_id),
-      strategy: a.strategy as "supersede" | "historical" | "reject" | "keep_both",
-      reason: String(a.reason),
-      actor: a.agent ? String(a.agent) : "user",
-    });
-    return toolResult(result);
-  }
-  case "memory_roi": {
-    const report = computeMemoryRoi(activeStore, {
-      project: a.project ? String(a.project) : undefined,
-    });
-    // #495: same object, both channels.
-    return toolResultStructured(report);
-  }
-  case "memory_observe": {
-    const obs = recordObservation(activeStore, {
-      source: String(a.source) as any,
-      project: String(a.project),
-      raw: String(a.raw),
-      summary: a.summary ? String(a.summary) : undefined,
-      metadata: a.metadata ? (a.metadata as Record<string, any>) : undefined,
-    });
-    return toolResult(obs);
-  }
-  case "memory_distill_observations": {
-    const result = distillObservationsToCandidates(activeStore, String(a.project));
-    return toolResult(result);
-  }
-  case "memory_negative_capture": {
-    const entry = recordNegativeLesson(activeStore, {
-      project: String(a.project),
-      title: String(a.title),
-      failed_approach: String(a.failed_approach),
-      failure_reason: String(a.failure_reason),
-      alternative_recommended: a.alternative_recommended ? String(a.alternative_recommended) : undefined,
-      reproduction_command: a.reproduction_command ? String(a.reproduction_command) : undefined,
-      severity: a.severity as any,
-      tags: Array.isArray(a.tags) ? a.tags.map(String) : undefined,
-      source: a.agent ? String(a.agent) : "agent",
-    });
-    return toolResult(entry);
-  }
-  case "memory_code_intel_status": {
-    const workspaceDir = a.dir ? String(a.dir) : activeRoot;
-    const available = await defaultRegistry.getAvailableProviders(workspaceDir);
-    return toolResult({
-      workspaceDir,
-      availableProviders: available.map((p) => ({
-        name: p.name,
-        capabilities: p.getCapabilities(),
-      })),
-    });
-  }
-  case "memory_code_intel_symbols": {
-    const workspaceDir = a.dir ? String(a.dir) : activeRoot;
-    const symbols = await defaultRegistry.resolveSymbolsWithFallback(String(a.query), workspaceDir);
-    return toolResult({ query: a.query, count: symbols.length, symbols });
-  }
-  case "memory_code_intel_blast_radius": {
-    const workspaceDir = a.dir ? String(a.dir) : activeRoot;
-    const blast = await defaultRegistry.getBlastRadiusWithFallback(String(a.target), workspaceDir);
-    return toolResult(blast);
-  }
-  case "memory_enrich": {
-    const entry = get(activeStore, String(a.id));
-    if (!entry) return toolError(`memory ${a.id} not found`);
-    const workspaceDir = a.dir ? String(a.dir) : activeRoot;
-    const enriched = await enrichMemoryWithCodeIntel(activeStore, entry, workspaceDir);
-    return toolResult(enriched);
-  }
-  case "memory_ranked_retrieval": {
-    const results = await rankAndRetrieveMemories(activeStore, String(a.query), {
-      project: a.project ? String(a.project) : undefined,
-      tokenBudget: a.token_budget ? Number(a.token_budget) : undefined,
-      activeFilePath: a.active_file_path ? String(a.active_file_path) : undefined,
-      targetSymbol: a.target_symbol ? String(a.target_symbol) : undefined,
-      limit: clampLimit(a.limit, 10, 100, 1),
-    });
-    return toolResult({
-      query: a.query,
-      count: results.length,
-      results: results.map((r) => ({
-        id: r.entry.id,
-        title: r.entry.title,
-        project: r.entry.project,
-        type: r.entry.type,
-        status: r.entry.status,
-        temporal_mode: r.entry.temporal_mode,
-        score: Number(r.score.toFixed(3)),
-        factors: r.factors,
-        content: r.entry.content,
-      })),
-    });
-  }
-  case "memory_compaction_check": {
-    const evaluation = evaluateContextUsage(
-      Number(a.used_tokens),
-      a.max_tokens ? Number(a.max_tokens) : undefined,
-    );
-    return toolResult(evaluation);
-  }
-  case "memory_compact_handoff": {
-    const result = generateSessionHandoff(
-      activeMemoryDir,
-      {
-        highLevelGoal: String(a.high_level_goal),
-        currentArchitecture: String(a.current_architecture),
-        completedTasks: Array.isArray(a.completed_tasks) ? a.completed_tasks.map(String) : [],
-        openTasks: Array.isArray(a.open_tasks) ? a.open_tasks.map(String) : [],
-        nextConcreteTask: String(a.next_concrete_task),
-        activeConstraints: Array.isArray(a.active_constraints) ? a.active_constraints.map(String) : undefined,
-        decisionsMade: Array.isArray(a.decisions_made) ? a.decisions_made.map(String) : undefined,
-      },
-      {
-        agent: a.agent ? String(a.agent) : undefined,
-        sessionId: a.session_id ? String(a.session_id) : undefined,
-        project: a.project ? String(a.project) : undefined,
-      },
-    );
-    return toolResult(result);
-  }
-  case "memory_evaluate_promotion": {
-    const entry = get(activeStore, String(a.id));
-    if (!entry) return toolError(`entry '${a.id}' not found`);
-    const evaluation = evaluatePromotion(entry, { forceManual: Boolean(a.force_manual) });
-    return toolResult(evaluation);
-  }
-  case "memory_flush_pending": {
-    const result = flushPendingPromotions(activeStore, {
-      sessionId: a.session_id ? String(a.session_id) : undefined,
-      dryRun: Boolean(a.dry_run),
-      actor: a.actor ? String(a.actor) : undefined,
-    });
-    return toolResult(result);
-  }
-  case "memory_curate": {
-    try {
-      const result = appendEvidence(
-        activeStore,
-        String(a.id),
-        {
-          type: a.type as any,
-          source: a.source ? String(a.source) : undefined,
-          excerpt: a.excerpt ? String(a.excerpt) : undefined,
-          confidence: typeof a.confidence === "number" ? a.confidence : undefined,
-        },
-        {
-          actor: a.source ? String(a.source) : "agent",
-          applicationOutcome: a.outcome as any,
-          autoEvaluate: a.auto_evaluate !== false,
-        },
-      );
-      return toolResult(result);
-    } catch (err: any) {
-      return toolError(err.message || String(err));
-    }
-  }
-  case "memory_lifecycle_status": {
-    let sweepResult = undefined;
-    if (Boolean(a.sweep)) {
-      const { autoArchiveSweep } = require("../promotion/archival.ts");
-      sweepResult = autoArchiveSweep(activeStore);
-    }
-    const stats = getLifecycleStats(activeStore);
-    // #495: `sweep` is absent unless a sweep ran, so the schema keeps it
-    // optional rather than inventing a placeholder value here.
-    return toolResultStructured({
-      stats,
-      sweep: sweepResult,
-    });
-  }
-  case "memory_test_feedback": {
-    // T-440: bind a real test run to the memories applied during the work.
-    const command = typeof a.command === "string" ? a.command.trim() : "";
-    if (!command) return toolError("memory_test_feedback requires command");
-    const exitCode = typeof a.exit_code === "number" ? Math.trunc(a.exit_code) : Number.NaN;
-    if (!Number.isInteger(exitCode)) return toolError("memory_test_feedback requires an integer exit_code");
-    const project = a.project ? String(a.project) : undefined;
-    const feedback = recordTestFeedback(
-      activeStore,
-      {
-        command,
-        exitCode,
-        stdout: typeof a.stdout === "string" ? a.stdout : undefined,
-        stderr: typeof a.stderr === "string" ? a.stderr : undefined,
-      },
-      {
-        project,
-        memoryIds: Array.isArray(a.memory_ids) ? a.memory_ids.map(String) : [],
-        actor: a.actor ? String(a.actor) : "mcp",
-        sessionId: a.session_id ? String(a.session_id) : undefined,
-      },
-    );
-    const sentry = runRegressionSentry(activeStore, feedback.run.failures, { project, command });
-    return toolResult({
-      run: feedback.run,
-      feedback: { updated: feedback.updated, skipped: feedback.skipped },
-      sentry,
-    });
-  }
-  default:
-    return toolError(`unknown tool ${name}`);
-  }
+  // No domain is left to route to: every catalog name was claimed above, so a
+  // name that reaches here is not a tool this server knows. Byte-identical to
+  // the `default` branch the pre-split switch produced.
+  return toolError(`unknown tool ${name}`);
 }
