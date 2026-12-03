@@ -12,8 +12,11 @@
  * claimed by `handleMuseTool` before the switch below. The audit / knowledge
  * cases were the second: they live in `./handlers/audit.ts` and are claimed by
  * an explicit name set (`AUDIT_TOOL_NAMES`), because those eight names share no
- * prefix. Either way the switch below only sees names no domain has taken, and
- * the remaining domains follow the same seam.
+ * prefix. The memory write-lifecycle cases were the third: they live in
+ * `./handlers/lifecycle.ts` and are claimed by their own name set
+ * (`LIFECYCLE_TOOL_NAMES`) for the same reason. Either way the switch below
+ * only sees names no domain has taken, and the remaining domains follow the
+ * same seam.
  */
 import { basename } from "node:path";
 import { getGlobalMemoryDir } from "../root.ts";
@@ -22,13 +25,6 @@ import {
   save,
   propose,
   confirm,
-  supersede,
-  link,
-  markStale,
-  reject,
-  deleteEntry,
-  restoreEntry,
-  replayFromAudit,
   harvestMemories,
   change,
   end,
@@ -41,11 +37,7 @@ import {
   setCurrent,
   syncConstraints,
   updateSessionHandoff,
-  MAX_CONSTRAINT_CHARS,
-  constraintLengthError,
 } from "../governor.ts";
-import { stripInjectedContextBlocks } from "../security/strip.ts";
-import { consolidateScenes } from "../consolidate.ts";
 import { traceGraph } from "../trace.ts";
 import { collectLoops } from "../loops.ts";
 import { distillSkills } from "../distill.ts";
@@ -86,13 +78,8 @@ import { defaultRegistry, enrichMemoryWithCodeIntel } from "../intelligence/inde
 import { evaluateContextUsage, generateSessionHandoff, harvestSessionMemories } from "../compaction/index.ts";
 import {
   evaluatePromotion,
-  promoteMemory,
   appendEvidence,
-  generalizeContent,
-  archiveMemory,
-  rehydrateMemory,
   getLifecycleStats,
-  stagePendingPromotion,
   flushPendingPromotions,
 } from "../promotion/index.ts";
 import { runDistillRouter } from "../cognition/index.ts";
@@ -101,10 +88,11 @@ import { rollupTemporal } from "../compounding/temporal.ts";
 import { recordIteration, detectIterationStatus } from "../iterations.ts";
 import { verifyStrictIntegrity } from "../verify.ts";
 import { queryTieredContext, type RetrievalTier, rankAndRetrieveMemories } from "../retrieval/index.ts";
-import type { MemoryEntry, MemoryType, TrustTier } from "../types.ts";
+import type { MemoryEntry } from "../types.ts";
 import { toolResult, toolResultStructured, toolError, type ToolResultLike } from "./tool-result.ts";
 import { handleMuseTool } from "./handlers/muse.ts";
 import { handleAuditTool, AUDIT_TOOL_NAMES } from "./handlers/audit.ts";
+import { handleLifecycleTool, LIFECYCLE_TOOL_NAMES } from "./handlers/lifecycle.ts";
 import type { DispatchContext } from "./handlers/context.ts";
 
 export type { ToolResultLike };
@@ -126,6 +114,11 @@ export async function dispatchToolCall(
   // `startsWith` test; the set is pinned to the catalog by
   // `test/dispatch_audit_split.test.ts`.
   if (AUDIT_TOOL_NAMES.has(name)) return handleAuditTool(name, a, ctx);
+  // Memory write-lifecycle cases live in `./handlers/lifecycle.ts`. Same
+  // explicit-set claim, for the same reason: those fourteen names share no
+  // prefix. The set is pinned to the catalog by
+  // `test/dispatch_lifecycle_split.test.ts`.
+  if (LIFECYCLE_TOOL_NAMES.has(name)) return handleLifecycleTool(name, a, ctx);
 
   switch (name) {
     case "memory_read": {
@@ -341,84 +334,6 @@ export async function dispatchToolCall(
         withheld: res.withheld,
       });
     }
-    case "propose":
-    case "memory_capture": {
-      const projectName = a.project ? String(a.project) : basename(activeRoot) || "default";
-      // #433 follow-up: CURRENT.md refuses an over-length constraint inside
-      // setCurrent(), which runs *after* propose() has already written the
-      // memory — the tool then reported an error for a capture that succeeded.
-      // Measure what setCurrent would measure (post-sanitisation, trimmed) and
-      // refuse before the write, so a rejected proposal leaves nothing behind.
-      if (a.type === "constraint") {
-        const projected = stripInjectedContextBlocks(String(a.content)).trim();
-        if (projected.length > MAX_CONSTRAINT_CHARS) {
-          return toolError(constraintLengthError(projected.length));
-        }
-      }
-      try {
-        const entry = propose(activeStore, {
-          content: String(a.content),
-          project: projectName,
-          title: a.title ? String(a.title) : undefined,
-          tags: Array.isArray(a.tags) ? a.tags.map(String) : undefined,
-          type: a.type ? (String(a.type) as MemoryType) : undefined,
-          confirmed: a.confirmed === true,
-          source: a.source ? String(a.source) : undefined,
-          evidence: Array.isArray(a.evidence) ? (a.evidence as any) : undefined,
-          verification: typeof a.verification === "object" && a.verification !== null ? (a.verification as any) : undefined,
-          dedup: a.dedup === true,
-          valid_from: a.valid_from ? String(a.valid_from) : (a.validFrom ? String(a.validFrom) : undefined),
-          asserted_at: a.asserted_at ? String(a.asserted_at) : undefined,
-          valid_to: a.valid_to ? String(a.valid_to) : (a.validTo ? String(a.validTo) : undefined),
-          valid_to_exact: typeof a.valid_to_exact === "boolean" ? a.valid_to_exact : (typeof a.validToExact === "boolean" ? a.validToExact : undefined),
-          src_ts: a.src_ts ? String(a.src_ts) : (a.srcTs ? String(a.srcTs) : undefined),
-          due_at: a.due_at ? String(a.due_at) : (a.dueAt ? String(a.dueAt) : undefined),
-          expires_at: a.expires_at ? String(a.expires_at) : (a.expiresAt ? String(a.expiresAt) : undefined),
-          salience: typeof a.salience === "number" ? a.salience : undefined,
-          test_command: a.test_command ? String(a.test_command) : undefined,
-          trust: a.trust ? (String(a.trust) as TrustTier) : undefined,
-          mem_path: a.mem_path ? String(a.mem_path) : undefined,
-          idempotency_key: a.idempotency_key ? String(a.idempotency_key) : undefined,
-          source_ids: Array.isArray(a.source_ids) ? a.source_ids.map(String) : undefined,
-          linked_memory_ids: Array.isArray(a.linked_memory_ids) ? a.linked_memory_ids.map(String) : (Array.isArray(a.linkedMemoryIds) ? a.linkedMemoryIds.map(String) : undefined),
-          session_id: a.session_id ? String(a.session_id) : undefined,
-          // #515: per-write provenance. The channel is this tool; the agent is
-          // whatever the caller identifies as (falls back to its source field).
-          provenance: {
-            channel: "mcp",
-            agent: a.agent ? String(a.agent) : a.source ? String(a.source) : undefined,
-          },
-        });
-        if (a.type === "constraint") {
-          // #515: an instruction-bearing write is privileged content. It lands as
-          // a candidate awaiting approval and is NOT replayed into CURRENT.md,
-          // which every later prompt reads; syncConstraints() already filters to
-          // active/confirmed for the same reason.
-          const pendingApproval = entry.contains_instructions === true && entry.status === "candidate";
-          if (!pendingApproval) {
-            // #433: an over-length constraint is refused by the write path.
-            // Returning the reason beats a silent omission from CURRENT.md.
-            try {
-              setCurrent(activeMemoryDir, String(a.content), projectName);
-            } catch (err: unknown) {
-              return toolError(err instanceof Error ? err.message : String(err));
-            }
-          }
-        }
-        if (activeMemoryDir) {
-          try {
-            // T-110: the session handoff is replayed into later prompts
-            // too, so the discovery line is sanitised at the sink.
-            updateSessionHandoff(activeMemoryDir, {
-              discoveries: [stripInjectedContextBlocks(String(a.title || a.content || ""))],
-            });
-          } catch {}
-        }
-        return toolResult(entry);
-      } catch (err: unknown) {
-        return toolError(err instanceof Error ? err.message : String(err));
-      }
-    }
   case "memory_harvest": {
     const isAll = a.all === true;
     const isAuto = a.auto === true;
@@ -450,19 +365,6 @@ export async function dispatchToolCall(
     const isConfirmed = a.confirmed === true;
     const res = importTranscript(activeStore, transcript, { project, confirmed: isConfirmed });
     return toolResult(res);
-  }
-  case "memory_confirm": {
-    const entry = confirm(activeStore, String(a.id));
-    if (!entry) return toolError(`could not confirm ${a.id} (not found or invalid status transition)`);
-    return toolResult(entry);
-  }
-  case "memory_supersede": {
-    const oldId = String(a.id);
-    const newId = String(a.with ?? a.new_id ?? "");
-    if (!newId) return toolError("memory_supersede requires 'with' or 'new_id' parameter");
-    const entry = supersede(activeStore, oldId, newId);
-    if (!entry) return toolError(`could not supersede ${oldId} with ${newId} (missing entry or target not confirmed)`);
-    return toolResult(entry);
   }
   case "memory_lifecycle": {
     const verb = String(a.verb).toLowerCase();
@@ -516,78 +418,6 @@ export async function dispatchToolCall(
         return toolError(`Unknown lifecycle verb '${verb}'. Supported verbs: change, end, correct, revert, forget`);
     }
   }
-  case "memory_link": {
-    const related = Array.isArray(a.related) ? a.related.map(String) : [];
-    const entry = link(activeStore, String(a.id), related);
-    if (!entry) return toolError(`could not link ${a.id} (missing id or related id)`);
-    return toolResult(entry);
-  }
-  case "memory_mark_stale": {
-    const entry = markStale(activeStore, String(a.id), a.reason ? String(a.reason) : undefined);
-    if (!entry) return toolError(`no entry with id ${a.id}`);
-    return toolResult(entry);
-  }
-  case "memory_reject": {
-    const entry = reject(activeStore, String(a.id));
-    if (!entry) return toolError(`no entry with id ${a.id}`);
-    return toolResult(entry);
-  }
-  case "memory_delete": {
-    const id = String(a.id ?? "").trim();
-    if (!id) return toolError("memory_delete requires 'id' parameter");
-    if (id.includes("*") || id.includes("%") || id.includes("?") || id.includes(",") || id.toLowerCase() === "all") {
-      return toolError("memory_delete requires a single point ID; bulk or wildcard patterns are forbidden");
-    }
-    const entry = get(activeStore, id);
-    if (!entry) return toolError(`no entry found with id ${id}`);
-
-    // Only the two DECLARED flags may disable the dry-run default
-    // (T-063). `apply` and `force` were previously honoured here as
-    // undocumented aliases, which let a client that never saw the schema
-    // silently switch a destructive operation out of dry-run mode.
-    const isDryRun = a.dry_run !== false && a.confirm !== true;
-    if (isDryRun) {
-      return toolResult({
-        dry_run: true,
-        deleted: false,
-        id,
-        title: entry.title,
-        project: entry.project,
-        message: `[dry-run] Would tombstone memory '${id}' (${entry.title || entry.project}). Pass confirm: true or dry_run: false to apply.`,
-      });
-    }
-
-    const reason = a.reason ? String(a.reason) : undefined;
-    const ok = deleteEntry(activeStore, id, reason, "mcp_agent");
-    if (!ok) return toolError(`failed to tombstone entry ${id}`);
-    return toolResult({ success: true, deleted_id: id, tombstoned: true, dry_run: false });
-  }
-  case "memory_restore": {
-    const id = String(a.id);
-    if (a.replay === true) {
-      const report = replayFromAudit(activeStore, id, { apply: a.apply === true });
-      if (!report.ok || !report.entry) {
-        return toolError(`cannot replay ${id}: ${report.reason ?? "unknown reason"}`);
-      }
-      return toolResult({
-        success: true,
-        restored_id: id,
-        applied: a.apply === true,
-        reconstructed: report.reconstructed,
-        not_reconstructable: report.missing,
-        entry: report.entry,
-      });
-    }
-    const out = restoreEntry(activeStore, id, "mcp_agent");
-    if (!out.ok) {
-      return toolError(
-        out.reason === "not_found"
-          ? `no entry found with id ${id} (retry with replay=true to rebuild from the audit ledger)`
-          : `cannot restore ${id}: ${out.reason}`,
-      );
-    }
-    return toolResult({ success: true, restored_id: id, entry: out.entry });
-  }
   case "memory_export": {
     const snapshot = exportSnapshot(activeStore);
     return toolResult(snapshot);
@@ -638,13 +468,6 @@ export async function dispatchToolCall(
     } catch (err: unknown) {
       return toolError(err instanceof Error ? err.message : String(err));
     }
-  }
-  case "memory_consolidate": {
-    const report = consolidateScenes(activeStore, {
-      project: a.project ? String(a.project) : undefined,
-      dryRun: a.dry_run === true,
-    });
-    return toolResult(report);
   }
   case "memory_trace": {
     const node = traceGraph(activeStore, String(a.id), typeof a.depth === "number" ? a.depth : 5);
@@ -1135,27 +958,6 @@ export async function dispatchToolCall(
     const evaluation = evaluatePromotion(entry, { forceManual: Boolean(a.force_manual) });
     return toolResult(evaluation);
   }
-  case "memory_promote": {
-    if (Boolean(a.stage_pending)) {
-      try {
-        const pending = stagePendingPromotion(activeStore, String(a.id), {
-          forceManual: Boolean(a.force_manual),
-          generalizedContent: a.generalized_content ? String(a.generalized_content) : undefined,
-          actor: a.agent ? String(a.agent) : undefined,
-          sessionId: a.session_id ? String(a.session_id) : undefined,
-        });
-        return toolResult({ staged: true, pending });
-      } catch (err: any) {
-        return toolError(err.message || String(err));
-      }
-    }
-    const result = promoteMemory(activeStore, String(a.id), {
-      forceManual: Boolean(a.force_manual),
-      customGeneralizedContent: a.generalized_content ? String(a.generalized_content) : undefined,
-      actor: a.agent ? String(a.agent) : undefined,
-    });
-    return toolResult(result);
-  }
   case "memory_flush_pending": {
     const result = flushPendingPromotions(activeStore, {
       sessionId: a.session_id ? String(a.session_id) : undefined,
@@ -1185,28 +987,6 @@ export async function dispatchToolCall(
     } catch (err: any) {
       return toolError(err.message || String(err));
     }
-  }
-  case "memory_generalize": {
-    const result = generalizeContent(String(a.content), {
-      projectName: a.project ? String(a.project) : undefined,
-    });
-    return toolResult(result);
-  }
-  case "memory_archive": {
-    const tier = String(a.tier) as "cold" | "dormant" | "archived";
-    const result = archiveMemory(activeStore, String(a.id), tier, String(a.reason), a.agent ? String(a.agent) : undefined);
-    return toolResult(result);
-  }
-  case "memory_rehydrate": {
-    const score = typeof a.score === "number" ? a.score : 1.0;
-    const result = rehydrateMemory(
-      activeStore,
-      String(a.id),
-      score,
-      a.reason ? String(a.reason) : undefined,
-      a.agent ? String(a.agent) : undefined,
-    );
-    return toolResult(result);
   }
   case "memory_lifecycle_status": {
     let sweepResult = undefined;
