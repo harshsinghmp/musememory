@@ -1,5 +1,10 @@
 # 🎫 Exploded Ticket Plan — R17b + R18 (generated 2026-10-14)
 
+> **Status: CLOSED (2026-12-02).** This is the historical R17b/R18 exploded plan, kept as a record.
+> Unchecked lines below are **not** active work. Anything still wanted was re-filed against
+> [`roadmap.md`](./roadmap.md) and GitHub issues — currently #494, #496, #497, #498, #499, #506 and
+> #610. Do not start a ticket from this file without re-filing it first.
+
 > Every atomic deliverable from the 50-item catalog and the retirement audit, as its own ticket.
 > Source of truth: `.agents/research/ecosystem-teardown-2026-10.md` §10 + `.agents/research/retirement-audit-2026-10.md`.
 > Gate legend: `U` = unit test · `F` = full gate (bun test + tsc --noEmit + bun run build) · `N` = none (docs/spec only).
