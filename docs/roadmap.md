@@ -26,12 +26,13 @@
 
 ## 📋 Phase 1 — Requested (backlog)
 
-Incoming community proposals, agent adapters and feature requests pending sprint triage.
+Incoming proposals and the real remaining work, in priority order. Speculative items that
+conflict with a locked decision are not carried here.
 
-- [ ] Production-grade showcase demo — re-record a high-fidelity terminal demo reflecting v3.0.0 capabilities (failure attribution, `HOT.md` compounding, memory branch/checkout, MCP context recall)
-- [ ] Multi-agent consensus verification protocol (cross-agent memory agreement)
-- [ ] Continuous background memory compaction and pruning cron
-- [ ] Export to a local GGUF embedding index
+- [ ] **#610** — finish the dispatch split: context/retrieval, quality/cognition, sync/mesh and the long tail. Three domains landed (muse, audit, lifecycle); `dispatch.ts` 1,894 → 1,037 lines.
+- [ ] **#506** — split `store.ts` and `retrieval.ts` behind facades; the remaining half of the module work.
+- [ ] **#498** — one candidate pipeline; the default decision needs a labeled large-store query log.
+- [ ] Multi-agent consensus verification protocol — research only; no protocol commitment yet.
 
 ## 📅 Phase 2 — Planned
 
@@ -41,9 +42,15 @@ Confirmed high-leverage features scheduled for upcoming sprints.
 
 ## ⚡ Phase 3 — In progress
 
-Currently under active development on dedicated feature branches.
+Currently under active development.
 
-- *(none — sprint SOW-200 completed and shipped)*
+- [ ] **#610** dispatch split — 3 of the remaining domains landed; the rest follow the same seam.
+- [ ] **#506** store/retrieval split — queued behind #610.
+
+> **Closed as decided (2026-12-02):** #612 (the memory-row write contract is the boundary; other
+> tables keep their own SQL), #500 (no consumer for OKF/MIF), #502 (candidate stage of #498), #503
+> (needs a local model), and #39/#40/#41/#43/#44 (speculative, duplicate, or daemon-dependent).
+
 
 ## 🔐 Cryptographic agility and the post-quantum migration
 

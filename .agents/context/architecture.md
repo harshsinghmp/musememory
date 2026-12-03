@@ -67,7 +67,7 @@ musememory/
 │   ├── learning/           # Observation, candidate distillation, negative anti-patterns
 │   ├── mcp.ts              # Model Context Protocol stdio server (126 tools with profiles)
 │   ├── mcp/                # Tool catalog, dispatch router, HTTP transport, annotations, output schemas
-│   ├── mcp/handlers/       # Per-domain tool handlers (muse, audit) behind the dispatch router
+│   ├── mcp/handlers/       # Per-domain tool handlers (muse, audit, lifecycle) behind the router
 │   ├── mesh/               # Multi-repo & monorepo workspace discovery, query resolver, contracts
 │   ├── orchestrator/       # Flagship muse_context fusion, bidirectional lookups, MCP profiles
 │   ├── paths.ts            # Strict path containment (resolveWithin) & intentional-external opt-out (resolveExternal)
@@ -87,7 +87,7 @@ musememory/
 │   ├── user.ts             # Persona & working preference engine
 │   ├── agents/             # Workstation coding agents detection & registry (52 platforms)
 │   └── migrator/           # Multi-provider auto-detection & migration engine (30 providers)
-├── test/                   # Automated Bun test suites (2034 tests across 298 suites)
+├── test/                   # Automated Bun test suites (2,039 tests across 299 suites)
 ├── package.json            # Package metadata & dependencies (v3.6.0)
 └── dist/                   # Compiled Node/Bun bundle
 ```

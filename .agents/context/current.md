@@ -29,17 +29,19 @@ A labeled synthetic quality set, graded on a **fresh** store, gives hybrid **1.0
 remains the unblock. The first quality run was contaminated by access telemetry from the latency
 stages in the same store and read `queryContext` 0.05 — fixed by grading the cold-open copy.
 
-**Move 2, module split.** `mcp/dispatch.ts` **1,894 → 1,257 lines** after extracting the `muse_*`
-(#611) and audit/ADR/anchor/drift (#615) domains into `mcp/handlers/` behind a router; #610 tracks
-the remaining domains (91 `memory_*` cases are the bulk). The memory write contract moved to
-`storage/memory-writes.ts`, taking `sqlite.ts` **1,331 → 1,100 lines** and single-sourcing the
-tombstone/idempotency/FTS rules; #612 tracks the remaining direct-SQL modules.
+**Move 2, module split.** `mcp/dispatch.ts` **1,894 → 1,037 lines** after extracting the `muse_*`
+(#611), audit/ADR/anchor/drift (#615) and memory write-lifecycle (#617) domains into
+`mcp/handlers/` behind a router; #610 tracks the remaining domains. The memory write contract moved
+to `storage/memory-writes.ts`, taking `sqlite.ts` **1,331 → 1,100 lines** and single-sourcing the
+tombstone/idempotency/FTS rules for memory rows. #612 was **closed with a decision**: other tables
+(optimize/outbox/sidecars/vec/migrate) have different invariants and keep their own SQL rather than
+being forced through a generic contract.
 
 **Also shipped.** Cold open **1,145 → 348 ms** for 2,000 entries via bulk hydration (#595/#599);
 `memory adr list|create|record` (#576); TypeScript 7.0.2 with a three-OS types matrix (#573); the
 published `/benchmarks` page with latency, variants and quality (#586/#609/#614).
 
-Gate: **2,034 tests / 0 fail / 11,538 assertions / 298 files**, `tsc` 7.0.2 clean, `build`,
+Gate: **2,039 tests / 0 fail / 11,570 assertions / 299 files**, `tsc` 7.0.2 clean, `build`,
 `site:qa` 20/20, `claims:check`, `cli:check`, `changelog:check`, `docs:check` green.
 
 ---

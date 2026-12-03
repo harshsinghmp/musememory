@@ -167,14 +167,21 @@
 
 | Area | Status | Next Milestone |
 |---|---|---|
-| **Speed & Observability** | ✅ Shipped (sub-2ms, <50µs hot cache, 2,034 tests) | R25 (--include-abstract, --scope) |
+| **Speed & Observability** | ✅ Shipped (sub-2ms, <50µs hot cache, 2,039 tests) | R25 (--include-abstract, --scope) |
 | **Retrieval pipeline** | ✅ Shared serving gates; opt-in union + additive (v3.6.0) | One candidate pipeline + labeled query log for the default decision |
-| **Security & release integrity** | ✅ Origin gate, dir confinement, output fencing, instruction classification, signed SBOM assets, registry-verified publishes | #498 labeled log; #610/#612 remaining domains |
+| **Security & release integrity** | ✅ Origin gate, dir confinement, output fencing, instruction classification, signed SBOM assets, registry-verified publishes | #498 labeled log; #610 remaining domains |
 | **Hands-free hooks** | ✅ 3/6 events shipped (GAP-2) | R24 (full plugin registry) |
 | **Trust gates** | ✅ Write-time verify + recall-time freshness gate (GAP-1, GAP-3) + calibrated contradiction engine (T-320) | R23 (extend to multi-repo) |
 | **Version control** | ✅ `memory branch/checkout/blame` (R23) + branch-isolated overlays (T-436) | R23 extend (merge/blame depth) |
 | **Compounding** | ✅ 7-state lifecycle + archival ladder | R23 (access-weighted retention, half-life decay) |
 | **Team/SaaS** | ⚠️ Not yet built | R26 (pricing page, Plausible, SaaS prototype) |
+
+**Backlog triage (2026-12-02).** Closed with a decision: #39, #40, #41, #43, #44 (speculative,
+duplicate, or daemon-dependent), #500 (no consumer), #502 (candidate stage of #498), #503 (needs a
+local model), #612 (the memory-row contract is the boundary; other tables keep their own SQL).
+Active and tracked: **#494** (SDK-blocked), **#496/#497/#499** (4.0), **#498** (labeled query log),
+**#506**, **#610**. The historical 64-item ticket plan is closed; unchecked lines there are not
+active work.
 
 ---
 
