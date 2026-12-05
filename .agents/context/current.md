@@ -6,6 +6,17 @@
 
 ---
 
+## 🧾 Session — v4 Wave B: OKF v0.2 Bundles & Expiry Policy Presets (2026-12-06, LANDED — PR #630)
+
+Merged to `dev` as `2873210` (squash of PR #630, head `ab0c873`); `bun run check:landed` on `dev` → **LANDED** (`HEAD 2873210 is an ancestor of origin/dev`).
+
+- **T-505 — OKF v0.2 export/import**: Added `src/okf.ts`, `memory export --okf <dir> [--split auto|file|type]`, and `memory migrate okf <dir> [--dry-run]`. Exports `<bundle>/memories/<type>/<slug>.md`, switching to stacked `<type>.md` with bijective `<!-- okf-entry -->` escaping above 50 entries, preserves full `MemoryEntry` metadata under `x_muse` frontmatter, and includes `daily-summaries/`, `sessions/`, and `metrics/overview.md` when present. Bounded import walks only `memories/` under 50 MB/file, 64 MB/bundle, 10k files, and depth 32, blocks symlink/path traversal, validates schemas, runs Vibeguard `scanSecrets` before persistence, and supports zero-write `--dry-run` receipts.
+- **T-506 — expiry presets and matchers**: Extended `src/retention/expiry_policy.ts` with `confidence_below` and `provenance` (`channel`, `agent`, `prompt_hash`, `source`; string/array shorthand), `conservative`/`balanced`/`aggressive` presets, deterministic YAML serialization, policy diffing, active-policy resolution, and `applyExpiryPolicyPreset`. Added `memory policy show [--json]` and `memory policy apply-preset <name> [--dry-run] [--json]`, with pinned entries and timeless constraints unconditionally exempt from expiration.
+- **Review fix**: `propose()` now exposes a typed `confidence?: number`, persists it on the entry, and feeds it into write-time policy evaluation; a regression test proves a low-confidence write receives the `confidence_below` TTL while a high-confidence write does not.
+- **Verification**: `2116 pass / 0 fail / 14050 assertions / 313 files`; `typecheck`, `build`, `docs:check` (188 links), `claims:check`, `cli:check`, `changelog:check`, `attribution:check` (411 files), secret scan on `src` zero leaks. PR #630 passed 7/7 checks on `ab0c873`.
+
+---
+
 ## 🧾 Session — v4 Wave A: Adversarial Eval, Prefilter Verification & Historical Recall (2026-12-06, LANDED — PR #629)
 
 Merged to `dev` as `67be81a` (squash of PR #629, head `18261ba`); `bun run check:landed` on `dev` → **LANDED** (`HEAD 67be81a is an ancestor of origin/dev`).
