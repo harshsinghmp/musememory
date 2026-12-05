@@ -808,7 +808,7 @@ memory user set "- Prefers TypeScript, Bun, and ultra terse responses"
 
 ```bash
 bun install
-bun test          # 2096 pass, 0 fail, 12270 assertions across 309 files
+bun test          # 2096 pass, 0 fail, 12275 assertions across 309 files
 bun run typecheck # 0 static type errors
 bun run build     # Clean bundled distribution build (dist/index.js)
 ```

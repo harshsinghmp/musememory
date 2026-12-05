@@ -72,7 +72,7 @@ afterEach(() => {
 });
 
 describe("T-501: SQLite parameter bind safety across store, CLI, and MCP", () => {
-  test("getMemoryById, lookup helpers, recordAccess, get, and getFromYaml reject or safely no-op on non-string/empty ids", () => {
+  test("getMemoryById, lookup helpers, recordAccess, get, and getFromYaml reject or safely no-op on non-string/empty ids", async () => {
     const root = makeTempDir();
     const memoryDir = join(root, ".memory");
     const store = openStore(memoryDir);
@@ -110,7 +110,7 @@ describe("T-501: SQLite parameter bind safety across store, CLI, and MCP", () =>
         expect(() => recordAccess(store, malformedEntry)).not.toThrow();
       }
     } finally {
-      closeStore(store);
+      await closeStore(store);
     }
   });
 
@@ -190,7 +190,7 @@ describe("T-501: SQLite parameter bind safety across store, CLI, and MCP", () =>
       expect(readRes.content[0]?.text).toContain("Invalid 'id'");
     }
 
-    closeStore(store);
+    await closeStore(store);
 
     // Built dist/index.js under Node (node:sqlite) must not fail with SQLite bind TypeError
     if (existsSync(DIST_ENTRY)) {
@@ -238,7 +238,7 @@ describe("T-501: SQLite parameter bind safety across store, CLI, and MCP", () =>
     }
   });
 
-  test("copied store (real .memory copy when present, or fixture copy) runs context, search, current get, trace, and MCP get_context without SQLite bind errors", () => {
+  test("copied store (real .memory copy when present, or fixture copy) runs context, search, current get, trace, and MCP get_context without SQLite bind errors", async () => {
     const root = makeTempDir("muse-t501-copy-");
     const copiedMemoryDir = join(root, ".memory");
     let badStem = "m_1788296968578_realsamplemissingid";
@@ -269,7 +269,7 @@ describe("T-501: SQLite parameter bind safety across store, CLI, and MCP", () =>
         confirmed: true,
       });
       confirm(s, e.id);
-      closeStore(s);
+      await closeStore(s);
       writeFileSync(
         join(copiedMemoryDir, "memories", `${badStem}.yaml`),
         yaml.dump({

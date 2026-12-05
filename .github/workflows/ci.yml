@@ -100,6 +100,15 @@ jobs:
         # why the BOM has to ask the native module for its own path below:
         # the bundler never reads that file.
         run: bun run build
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # The Node-path regression runs the built bundle under Node's
+          # node:sqlite driver, which needs Node 22.5+.
+          node-version: 24
+      - name: Node SQLite bind regression (built dist)
+        # The main suite runs before Build, so dist/index.js is absent there and
+        # this test's Node path would be skipped. Exercise the shipped bundle.
+        run: bun test --timeout 20000 test/global_cli_bind.test.ts
       - name: SBOM and checksums
         # CycloneDX 1.7 over the runtime dependencies plus the sqlite-vec
         # platform binary, then SHA-256 of the bundle and the BOM. Generated
