@@ -19,6 +19,7 @@ import { formatCoreBlock } from "../core.ts";
 import { formatDegradedFaultNotice, mergeDegradedFaults } from "./faults.ts";
 import { formatLoosenedBadge } from "./ladder.ts";
 import { tokenize } from "./scoring.ts";
+import { isExpired } from "./validity.ts";
 import { retrievalKernel } from "./kernel.ts";
 import type { ContextQueryOptions, FormattedContext } from "./contracts.ts";
 
@@ -73,7 +74,7 @@ export function formatPromptContext(
   // Issue #437: the runtime-file fingerprint is part of the key for the same
   // reason — all three files are embedded in the markdown verbatim.
   const buildCacheKey = (filesFingerprint: string) =>
-    `ctx:${query}:${options.project || ""}:${options.depth || "L2"}:${options.limit ?? 5}:${options.tokenBudget ?? ""}:${options.type || ""}:${options.status || ""}:${options.verified ? "1" : "0"}:${options.minVeracity ?? ""}:${options.as_of || ""}:${options.includeSuperseded ? "1" : "0"}:${options.includeConflicted ? "1" : "0"}:${options.includeArchived ? "1" : "0"}:${options.includeUntrusted ? "1" : "0"}:${options.types?.join(",") || ""}:${options.tags?.join(",") || ""}:${filesFingerprint}`;
+    `ctx:${query}:${options.project || ""}:${options.depth || "L2"}:${options.limit ?? 5}:${options.tokenBudget ?? ""}:${options.type || ""}:${options.status || ""}:${options.verified ? "1" : "0"}:${options.minVeracity ?? ""}:${options.as_of || ""}:${options.includeSuperseded ? "1" : "0"}:${options.includeConflicted ? "1" : "0"}:${options.includeArchived ? "1" : "0"}:${options.includeExpired ? "1" : "0"}:${options.includeUntrusted ? "1" : "0"}:${options.types?.join(",") || ""}:${options.tags?.join(",") || ""}:${filesFingerprint}`;
   const cacheKey = store.cache ? buildCacheKey(runtimeFilesFingerprint(memoryDir)) : undefined;
 
   if (cacheKey && store.cache) {
@@ -187,6 +188,9 @@ export function formatPromptContext(
 
   if (result.results.length > 0) {
     const depth = options.depth ?? "L2";
+    const parsedAsOf = options.as_of !== undefined ? Date.parse(String(options.as_of)) : undefined;
+    const expiryClock =
+      parsedAsOf !== undefined && Number.isFinite(parsedAsOf) ? parsedAsOf : (options.now ?? Date.now());
     parts.push("### Relevant Memories & Learned Patterns");
     if (query.trim() && result.no_confident_match) {
       parts.push("_No confident prior memories matched this query._");
@@ -195,8 +199,9 @@ export function formatPromptContext(
     if (depth === "L1") {
       // One line per memory: id + title only
       for (const r of result.results) {
+        const expiredBadge = r.expired || isExpired(r.entry, expiryClock) ? " [EXPIRED]" : "";
         const loosened = r.is_loosened ? formatLoosenedBadge(r) : "";
-        parts.push(`- ${r.entry.id} ${r.entry.title}${loosened}`);
+        parts.push(`- ${r.entry.id} ${r.entry.title}${expiredBadge}${loosened}`);
       }
       parts.push("");
     } else {
@@ -204,8 +209,9 @@ export function formatPromptContext(
         const e = r.entry;
         const typeBadge = e.type ? ` [${e.type.toUpperCase()}]` : "";
         const statusBadge = e.status === "confirmed" ? " (Confirmed)" : "";
+        const expiredBadge = r.expired || isExpired(e, expiryClock) ? " [EXPIRED]" : "";
         const loosenedBadge = r.is_loosened ? formatLoosenedBadge(r) : "";
-        parts.push(`#### ${e.title}${typeBadge}${statusBadge}${loosenedBadge}`);
+        parts.push(`#### ${e.title}${typeBadge}${statusBadge}${expiredBadge}${loosenedBadge}`);
         parts.push(e.content);
         if (depth === "L3") {
           // Full raw entry metadata

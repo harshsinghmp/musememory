@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { findOrCreateProjectRoot } from "../root.ts";
 import { openStore, type Store } from "../store.ts";
+import { isExpired } from "../retrieval/validity.ts";
 import type { MemoryEntry } from "../types.ts";
 
 export interface ParsedArgs {
@@ -62,11 +63,13 @@ export function fail(msg: string): number {
   return 1;
 }
 
-export function printEntry(e: MemoryEntry, badge = false): void {
-  const status = e.status === "active" ? "" : ` [${e.status}]`;
+export function printEntry(e: MemoryEntry, badge = false, now = Date.now()): void {
+  const expired = isExpired(e, now);
+  const status = e.status === "active" || e.status === "expired" ? "" : ` [${e.status}]`;
+  const expiredBadge = expired ? " [EXPIRED]" : "";
   const extra = badge ? " [stale-by-policy]" : "";
   const salience = e.salience !== undefined ? ` (salience=${e.salience.toFixed(2)})` : "";
-  console.log(`- ${e.id}${status}${extra}${salience} (${e.project}) ${e.title}`);
+  console.log(`- ${e.id}${status}${expiredBadge}${extra}${salience} (${e.project}) ${e.title}`);
   console.log(`  ${e.content}`);
   if (e.tags?.length) console.log(`  tags: ${e.tags.join(", ")}`);
   if (e.type) console.log(`  type: ${e.type}`);

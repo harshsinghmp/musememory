@@ -2,6 +2,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { MemoryEntry, MemoryType, MemoryStatus } from "./types.ts";
 import { redactSecrets } from "./secrets.ts";
+import { sanitizeSearchQuery } from "./retrieval/query_sanitize.ts";
 
 export interface SqliteDatabase {
   exec(sql: string): void;
@@ -577,8 +578,10 @@ export function escapeFtsToken(token: string): string {
  */
 export function buildSafeFtsQuery(rawQuery: string): string {
   if (!rawQuery || typeof rawQuery !== "string") return "";
+  const sanitized = sanitizeSearchQuery(rawQuery);
+  if (!sanitized) return "";
 
-  const rawTokens = rawQuery
+  const rawTokens = sanitized
     .replace(/[(){}[\]:^~*+]/g, " ")
     .split(/\s+/)
     .map((t) => t.trim())

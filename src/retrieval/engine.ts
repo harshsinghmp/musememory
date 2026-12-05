@@ -134,7 +134,7 @@ export class RetrievalEngine {
     const hasTree = existsSync(treeDir);
     const memCount = countMemories(store);
 
-    if (mode === "tree" || (mode === "auto" && hasTree && memCount >= 500)) {
+    if (mode === "tree" || (mode === "auto" && options.as_of === undefined && hasTree && memCount >= 500)) {
       try {
         const treeIndex = loadTreeIndex(memoryDir);
         if (treeIndex) {
@@ -151,7 +151,7 @@ export class RetrievalEngine {
             // rewrite it — so a node is only a candidate. Resolve each hit against the live
             // store and return the live entry: tree nodes carry a synthetic `node_…` id and a
             // copied status, which made `memory_read` miss and served erased/superseded rows.
-            const now = Date.now();
+            const now = options.now ?? Date.now();
             const mapped: ScoredEntry[] = [];
             for (const sn of treeRes.nodes) {
               const memoryId = sn.node.memoryIds[0];
@@ -162,8 +162,13 @@ export class RetrievalEngine {
               if (!options.includeSuperseded && (live.status === "superseded" || live.status === "rejected")) continue;
               if (!options.includeConflicted && live.status === "conflicted") continue;
               if (!options.includeArchived && live.status === "archived") continue;
-              if (!options.includeExpired && isExpired(live, now)) continue;
-              mapped.push({ entry: live, score: sn.score });
+              const expired = isExpired(live, now);
+              if (!options.includeExpired && expired) continue;
+              mapped.push({
+                entry: live,
+                score: sn.score,
+                ...(expired ? { expired: true, expired_label: "[EXPIRED]" } : {}),
+              });
             }
 
             const minScore = options.minScoreThreshold ?? 0.45;
@@ -201,7 +206,7 @@ export class RetrievalEngine {
     // backend question, not an index.json file existence check.
     const hasVec = hasVectorIndex(store, memoryDir);
 
-    if (mode === "hybrid" || (mode === "auto" && hasVec && memCount > 100)) {
+    if (mode === "hybrid" || (mode === "auto" && options.as_of === undefined && hasVec && memCount > 100)) {
       try {
         const hybridResults = hybridSearch(store, memoryDir, query, {
           limit: options.limit !== undefined ? clampLimit(options.limit, 10, 200, 1) : 10,
@@ -216,10 +221,15 @@ export class RetrievalEngine {
         });
 
         if (hybridResults && hybridResults.length > 0) {
-          const mapped: ScoredEntry[] = hybridResults.map((r) => ({
-            entry: r.entry,
-            score: r.score,
-          }));
+          const expiryClock = options.now ?? Date.now();
+          const mapped: ScoredEntry[] = hybridResults.map((r) => {
+            const expired = isExpired(r.entry, expiryClock);
+            return {
+              entry: r.entry,
+              score: r.score,
+              ...(expired ? { expired: true, expired_label: "[EXPIRED]" } : {}),
+            };
+          });
 
           // T-064 / T-304: check if vector index is stale compared to store memory count
           // Issue #497: read the size from whichever backend is live (vec0 or the snapshot).

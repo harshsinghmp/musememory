@@ -26,6 +26,10 @@ export interface ScoredEntry {
   is_loosened?: boolean;
   /** T-135: Exact explanation of what constraints were relaxed to admit this memory. */
   loosened_reason?: string;
+  /** T-504: Set to true only when an expired memory is explicitly recalled via `--expired` / `includeExpired`. */
+  expired?: boolean;
+  /** T-504: Canonical label (`[EXPIRED]`) when `expired` is true. */
+  expired_label?: string;
 }
 
 export type DisclosureDepth = "L1" | "L2" | "L3";

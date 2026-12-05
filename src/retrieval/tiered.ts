@@ -2,6 +2,7 @@ import type { Store } from "../store.ts";
 import {
   queryContext,
   formatPromptContext,
+  isExpired,
   type ContextQueryOptions,
   type FormattedContext,
   type ScoredEntry,
@@ -47,6 +48,9 @@ export function queryTieredContext(
   }
 
   const queryResult = queryContext(store, query, options);
+  const parsedAsOf = options.as_of !== undefined ? Date.parse(String(options.as_of)) : undefined;
+  const expiryClock =
+    parsedAsOf !== undefined && Number.isFinite(parsedAsOf) ? parsedAsOf : (options.now ?? Date.now());
   const constraints = memoryDir ? syncConstraints(memoryDir, store) : [];
   const userProfile = getUserProfile(memoryDir, { query });
   const coreBlock = formatCoreBlock(memoryDir);
@@ -66,7 +70,10 @@ export function queryTieredContext(
       parts.push("*(No matching memories)*");
     } else {
       const candidates = queryResult.results.map(
-        (item) => `- \`${item.entry.id}\` ${item.entry.type ? `[${item.entry.type}] ` : ""}${item.entry.title}`,
+        (item) => {
+          const exp = item.expired || isExpired(item.entry, expiryClock) ? " [EXPIRED]" : "";
+          return `- \`${item.entry.id}\` ${item.entry.type ? `[${item.entry.type}] ` : ""}${item.entry.title}${exp}`;
+        },
       );
       parts.push(...fitToBudget(parts, candidates, budgetTokens));
     }
@@ -118,11 +125,12 @@ export function queryTieredContext(
   } else {
     const candidates = queryResult.results.map((item) => {
       const t = item.entry.type ? `[${item.entry.type}] ` : "";
+      const exp = item.expired || isExpired(item.entry, expiryClock) ? " [EXPIRED]" : "";
       const tags =
         item.entry.tags && item.entry.tags.length > 0
           ? ` (tags: ${item.entry.tags.join(", ")})`
           : "";
-      return `- \`${item.entry.id}\` ${t}${item.entry.title}${tags}`;
+      return `- \`${item.entry.id}\` ${t}${item.entry.title}${exp}${tags}`;
     });
     parts.push(...fitToBudget(parts, candidates, budgetTokens));
   }

@@ -15,10 +15,16 @@ import { STATUS_PENALTY, VERIFICATION_BONUS } from "../types.ts";
 import { verifyRuntimeFiles, type RuntimeVerificationVerdict } from "../graph.ts";
 import { computeDecayScore } from "../retention.ts";
 import { computeRoiScoreMultiplier } from "../quality/telemetry.ts";
-import { getVeracityWeight, resolveVeracityClass, VERACITY_RANK_WEIGHTS } from "./validity.ts";
+import { getVeracityWeight, isExpired, resolveVeracityClass, VERACITY_RANK_WEIGHTS } from "./validity.ts";
 import { computeIntentMultiplier, detectQueryIntent, type TaskIntent } from "./intent_bias.ts";
 import { computeEffectiveScore, computeReinforcementMultiplier } from "./effective_score.ts";
 import type { ScoredEntry } from "./contracts.ts";
+export {
+  KNOWN_HASH_LANGUAGE_TOKENS,
+  isKnownHashLanguageToken,
+  sanitizeSearchQuery,
+  type SanitizeQueryOptions,
+} from "./query_sanitize.ts";
 
 /** Stopwords filtered out during tokenization */
 export const STOPWORDS = new Set([
@@ -85,7 +91,7 @@ export function splitCompoundToken(token: string): string[] {
  */
 export function tokenize(text: string): string[] {
   if (!text || typeof text !== "string") return [];
-  const rawMatches = text.match(/[\p{L}\p{N}]+/gu);
+  const rawMatches = text.match(/(?:^|(?<=[^\p{L}\p{N}]))[cf]#(?=$|[^\p{L}\p{N}])|[\p{L}\p{N}]+/giu);
   if (!rawMatches) return [];
 
   const tokens: string[] = [];
@@ -220,6 +226,8 @@ export interface ScoreContext {
   inferIntent?: boolean;
   /** T-314: Source channels from which candidate memories were surfaced. */
   sourceChannels?: Map<string, Set<RetrievalSourceChannel>>;
+  /** T-504: Historical evaluation timestamp when reconstructing beliefs via `--as-of`. */
+  asOf?: number;
 }
 
 /** Every factor the unified scorer computes. One scorer, one factor set, one ordering (T-308). */
@@ -400,7 +408,13 @@ export function computeFactors(
       ? 0.25
       : 0;
 
-  const statusPenalty = STATUS_PENALTY[entry.status] ?? 0;
+  const effectiveStatus =
+    ctx.asOf !== undefined && entry.status === "expired" && !isExpired(entry, ctx.asOf)
+      ? entry.verification?.level && entry.verification.level !== "unverified"
+        ? "confirmed"
+        : "active"
+      : entry.status;
+  const statusPenalty = STATUS_PENALTY[effectiveStatus] ?? 0;
   const verificationBonus = VERIFICATION_BONUS[entry.verification?.level ?? "unverified"] ?? 0;
   const salienceBonus = entry.salience !== undefined ? Math.max(0, Math.min(1, entry.salience)) * 0.1 : 0;
   const reinforcement = entry.reinforcement ?? 0;
@@ -757,6 +771,7 @@ export function sortCandidates(
   now: number,
   semanticScores?: Map<string, number>,
   workspaceRoot?: string,
+  asOf?: number,
 ): ScoredEntry[] {
   const fileVerificationCache = new Map<string, RuntimeVerificationVerdict>();
   const filePathCache = new Map<string, boolean>();
@@ -769,6 +784,7 @@ export function sortCandidates(
         semanticScore: semanticScores?.get(entry.id) ?? 0,
         fileVerificationCache,
         filePathCache,
+        asOf,
       });
       return {
         entry,

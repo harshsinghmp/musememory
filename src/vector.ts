@@ -4,6 +4,7 @@ import type { Store } from "./store.ts";
 import { list } from "./store.ts";
 import { gateCandidates } from "./orchestrator/freshness.ts";
 import { collectUnionCandidates, sortCandidates, tokenize, safeMax } from "./retrieval.ts";
+import { sanitizeSearchQuery } from "./retrieval/query_sanitize.ts";
 import { rowGateVerdict, trustGateVerdict } from "./retrieval/serving.ts";
 import { softOrFusion } from "./retrieval/ranking.ts";
 import { startSpan } from "./observability/trace.ts";
@@ -808,6 +809,15 @@ function runHybridSearch(
 ): HybridResult[] | null {
   const now = options.now ?? Date.now();
   const limit = options.limit ?? 10;
+  const hasRawQuery = query.trim().length > 0;
+  const effectiveQuery = hasRawQuery ? sanitizeSearchQuery(query) : "";
+  if (hasRawQuery && effectiveQuery.length === 0) {
+    if (options.scoring === "additive") return [];
+    const vecProbe = getVecIndex(store.db ?? null, DIMS);
+    if (vecProbe && vecCount(vecProbe) > 0) return [];
+    if (loadIndex(memoryDir)) return [];
+    return null;
+  }
 
   // 0. Issue #498: the opt-in additive scorer. Checked first because it is a
   // SCORING strategy, not a candidate source: with `candidateSource: "union"` it
@@ -816,11 +826,11 @@ function runHybridSearch(
   // index (see `HybridSearchOptions.scoring`). `"fusion"` — absent or explicit —
   // falls straight through to the unchanged paths.
   if (options.scoring === "additive") {
-    return scoreAdditively(store, memoryDir, query, options, now, limit, stats);
+    return scoreAdditively(store, memoryDir, effectiveQuery, options, now, limit, stats);
   }
 
-  const qVec = embed(query);
-  const { tf: qTf } = termFrequencies(query);
+  const qVec = embed(effectiveQuery);
+  const { tf: qTf } = termFrequencies(effectiveQuery);
 
   // 1. Issue #498: the opt-in lexical ∪ semantic candidate union, fused. Checked
   // here because it can answer without any vector index at all (FTS5 alone is
@@ -830,7 +840,7 @@ function runHybridSearch(
   // paths below rather than returning an empty page.
   if (options.candidateSource === "union") {
     const entries = list(store);
-    const { candidates, scored } = scoreUnionCandidates(store, query, entries, qVec, qTf, options, now, limit);
+    const { candidates, scored } = scoreUnionCandidates(store, effectiveQuery, entries, qVec, qTf, options, now, limit);
     if (candidates.length > 0) {
       stats.mode = "union";
       stats.candidates = candidates.length;
