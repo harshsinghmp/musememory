@@ -336,6 +336,9 @@ export function propose(
           temporal_mode,
           created_at: createdAt,
           pinned,
+          source: opts.source ?? "manual",
+          provenance: opts.provenance,
+          confidence: (opts as any).confidence,
         };
         const match = evaluateExpiryPolicy(candidateEntry, customPolicy, Date.now());
         if (match) {

@@ -35,6 +35,8 @@ Core Memory Lifecycle Commands:
   stats                         Display total memory counts and status/type distribution
   io [--json]                   Process read/write counters and on-disk store usage
   stale [--days N]              List entries exceeding staleness policy
+  policy show [--json]          Inspect active expiry policy (expiry.yaml or built-in default)
+  policy apply-preset <name> [--dry-run] [--json] Apply expiry preset (conservative|balanced|aggressive)
   consolidate [--project P] [--dry-run]  Cluster confirmed memories into scene rollups
   optimize [--dry-run] [--project P] [--force] Prune test noise, junk, duplicates & vacuum SQLite DB
   trace <id> [--depth N]        Walk causal graph pathways from an entry (default depth 5)

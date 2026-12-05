@@ -97,6 +97,7 @@ import { handleSyncCommand } from "./cli/sync.ts";
 import { handleMeshCommand } from "./cli/mesh.ts";
 import { handleBranchCommand, handleCheckoutCommand, handleBlameCommand, handleLsBranchesCommand } from "./cli/versioning.ts";
 import { handleScanSecretsCommand } from "./cli/secrets.ts";
+import { handlePolicyCommand } from "./cli/policy.ts";
 import { handleTerrainCommand } from "./vault/system.ts";
 
 export { parseFlags, requireRoot, printEntry, type ParsedArgs };
@@ -126,6 +127,8 @@ Core Memory Lifecycle Commands:
   stats                         Display total memory counts and status/type distribution
   io [--json]                   Process read/write counters and on-disk store usage
   stale [--days N]              List entries exceeding staleness policy
+  policy show [--json]          Inspect active expiry policy (expiry.yaml or built-in default)
+  policy apply-preset <name> [--dry-run] [--json] Apply expiry preset (conservative|balanced|aggressive)
   consolidate [--project P] [--dry-run]  Cluster confirmed memories into scene rollups
   optimize [--dry-run] [--project P] [--force] Prune test noise, junk, duplicates & vacuum SQLite DB
   trace <id> [--depth N]        Walk causal graph pathways from an entry (default depth 5)
@@ -372,6 +375,8 @@ export async function main(argv: string[]): Promise<number> {
       return handleRemediationCommand(parsed);
     case "stale":
       return handleStaleCommand(parsed);
+    case "policy":
+      return handlePolicyCommand(parsed);
     case "consolidate":
       return handleConsolidateCommand(parsed);
     case "optimize":
