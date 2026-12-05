@@ -343,4 +343,37 @@ rules:
     expect(await handlePolicyCommand({ positional: ["apply-preset", "unknown"], flags: { dir: root } })).toBe(2);
     expect(await handlePolicyCommand({ positional: ["bogus"], flags: { dir: root } })).toBe(2);
   });
+
+  test("propose applies confidence_below policy at write time and persists confidence", () => {
+    const store = openStore(memoryDir);
+    writeFileSync(
+      join(memoryDir, "expiry.yaml"),
+      `version: 1
+rules:
+  - name: low_confidence_short_ttl
+    confidence_below: 0.5
+    ttl_days: 7
+`,
+      "utf8",
+    );
+
+    const low = propose(store, {
+      title: "Low confidence write",
+      content: "Tentative guess captured at write time.",
+      project: "core",
+      confidence: 0.2,
+    });
+    expect(low.confidence).toBe(0.2);
+    expect(low.expires_at).toBeDefined();
+    expect(Date.parse(low.expires_at!)).toBe(Date.parse(low.created_at) + 7 * 86_400_000);
+
+    const high = propose(store, {
+      title: "High confidence write",
+      content: "Corroborated finding captured at write time.",
+      project: "core",
+      confidence: 0.9,
+    });
+    expect(high.confidence).toBe(0.9);
+    expect(high.expires_at).toBeUndefined();
+  });
 });
