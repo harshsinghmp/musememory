@@ -11,7 +11,7 @@
 
 | ID | Title | Priority | Wave | Status | Gate |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `T-501` | Fix the global CLI SQLite bind crash | P0 | Wave 1 code | OPEN | F |
+| `T-501` | Fix the global CLI SQLite bind crash | P0 | Wave 1 code | DONE (landed via #628) | F |
 | `T-502` | Adversarial resilience metrics in the eval harness | P1 | Backlog | OPEN | F |
 | `T-503` | Pre-filter candidate pool expansion | P1 | Backlog | OPEN | F |
 | `T-504` | Query filter-token sanitization, `--expired`, and historical `--as-of` | P1 | Backlog | OPEN | F |
@@ -32,7 +32,7 @@
 
 ### `T-501` — Fix the global CLI SQLite bind crash
 
-- **Priority**: P0 · **Status**: `OPEN` · **Wave**: Wave 1 code
+- **Priority**: P0 · **Status**: `DONE (landed via #628)` · **Wave**: Wave 1 code
 - **Why**: `memory context`, `memory search`, `memory current get`, and MCP `get_context` can fail with `TypeError: Provided value cannot be bound to SQLite parameter 1` from `recordAccess -> getMemoryById`. The memory tool is unusable in that state.
 - **Exact scope**:
   - Reproduce against the built `dist/index.js` and the MCP server path.
@@ -48,7 +48,7 @@
   - No raw SQLite message in CLI output.
 - **Gate**: `F`.
 - **Dependencies / risks**: None; stale global `dist/` binaries on workstations can mask fixes if not rebuilt.
-- **Evidence**: _Pending Wave 1 code execution._
+- **Evidence**: Landed via PR #628 (squash `3db4dfd`, head `4a1483d`, 7/7 checks). Root cause was twofold: `node:sqlite` rejects `undefined` parameters where `bun:sqlite` treats them as `NULL`, and legacy YAML mirrors missing a string `id` reached `recordAccess -> getMemoryById`; a stale global install also carried the old `list()` sweep. Guards now cover SQLite scalar readers (`getMemoryById`, `getMemoriesByIds`, idempotency/hash/conflict lookups, sidecars), YAML parsing (`getFromYaml` requires a non-empty string `id`), access telemetry (`recordAccess` no-ops and never lets a lookup error escape), read/reconciliation paths, wikilinks, retrieval engine, and MCP `parseRequiredId` validation. `test/global_cli_bind.test.ts` covers non-string/empty IDs, a fresh temp store with malformed YAML, a copied store, and the built `dist/index.js` under Node CLI + MCP stdio; CI now pins Node 24 and reruns the file after Build so the Node driver path is exercised. Verified: `2096 pass / 0 fail / 12275 assertions / 309 files`, `typecheck`, `build`, `docs:check`, `claims:check`, `cli:check`, `changelog:check`, `attribution:check`, secret scan zero leaks. `bun run check:landed` on `dev`: `HEAD 3db4dfd is an ancestor of origin/dev`.
 
 ---
 

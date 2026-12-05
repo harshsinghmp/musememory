@@ -1,13 +1,18 @@
-# 🤝 Wave 2 Handoff — Opt-In LLM Adapter, Rust Native Core Scaffold & Project Registry
+# 🤝 v4 Handoff — Wave 2, T-501 & Remaining Backlog
 
 > **Date**: 2026-12-06
-> **Branch**: `dev` @ `363f401` (squash merge of PR #627; feature head `f71ef57`)
-> **Status**: Wave 2 **LANDED** — all 7 checks passed, PR #627 merged, `bun run check:landed` on `dev` → LANDED.
+> **Branch**: `dev` @ `3db4dfd` (squash merge of PR #628; prior Wave 2 merge `363f401`)
+> **Status**: Wave 2 and T-501 **LANDED** — 7/7 checks on both PRs, `bun run check:landed` on `dev` → LANDED.
 > **Product baseline**: `v3.6.0` (package `musememory`, zero-daemon SQLite + YAML mirror).
 
 ---
 
-## 1. Completed vs Blocked in Wave 2
+## 1. Completed vs Blocked
+
+- **`T-501` (Global CLI SQLite bind crash — `DONE`, landed via #628)**:
+  - Root cause: `node:sqlite` rejects `undefined` parameters, and legacy YAML mirrors missing a string `id` reached `recordAccess -> getMemoryById`; a stale global install also carried the old `list()` sweep.
+  - Fixed scalar-key SQLite readers, YAML mirror parsing, access telemetry, read/reconciliation paths, wikilinks, the retrieval engine, and MCP ID validation. Added `test/global_cli_bind.test.ts` (3 pass / 137 assertions) covering non-string/empty IDs, malformed YAML in a fresh temp store, a copied store, and the built `dist/index.js` under Node CLI + MCP stdio.
+  - CI now pins Node 24 and reruns the regression after Build, so the `node:sqlite` path is exercised on every PR. Full gate: 2,096 pass / 0 fail / 12,275 assertions / 309 files.
 
 - **`T-513` (Opt-in LLM adapter — `DONE`, landed via #627)**:
   - Added `intelligence.llm` settings (`url`, `model`, `apiKeyEnv`, `timeoutMs`, `maxTokens`, `temperature`) and `validateLlmUrl` SSRF defense in `src/settings/schema.ts`.
@@ -30,17 +35,19 @@
 
 ## 2. Next Up (Open Backlog)
 
-1. **Next code wave**: `T-501` (P0 global CLI SQLite bind crash: `memory context`, `memory search`, `memory current get`, and MCP `get_context` can still fail with `Provided value cannot be bound to SQLite parameter 1`) first, then `T-502`–`T-510` in register order.
+1. **Next code wave**: `T-502`–`T-510` in register order; the P0 `T-501` bind crash is closed.
 2. **Toolchain follow-ups**: install Rust to close `T-511` locally (`bun run native:build` then parity) and unblock `T-512` Phase 2 (Tauri 2 tray/popover widget). CI parity is already green on all three operating systems.
 
 ## 3. Landing Evidence
 
 - PR #627: 7/7 checks passed on `f71ef57`; squash-merged to `dev` as `363f401`.
-- `bun run check:landed` on `dev`: `HEAD 363f401 is an ancestor of origin/dev`; no unpushed commits.
+- PR #628: 7/7 checks passed on `4a1483d`; squash-merged to `dev` as `3db4dfd`.
+- `bun run check:landed` on `dev`: `HEAD 3db4dfd is an ancestor of origin/dev`; no unpushed commits.
+- **Global install caveat**: `/home/harsh/.bun/install/global/node_modules/musememory` still carries an October build; reinstall it to pick up the T-501 fix.
 
 ---
 
-## 3. Invariants
+## 4. Invariants
 
 - Never touch `.memory/**` or delete `docs/reviews/`.
 - Never `git add -A`; stage explicit paths only.

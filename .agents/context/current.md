@@ -6,6 +6,18 @@
 
 ---
 
+## 🧾 Session — v4 T-501: Global CLI SQLite Bind Crash (2026-12-06, LANDED — PR #628)
+
+Merged to `dev` as `3db4dfd` (squash of PR #628, head `4a1483d`); `bun run check:landed` on `dev` → **LANDED** (`HEAD 3db4dfd is an ancestor of origin/dev`).
+
+- **Root cause**: `node:sqlite` rejects `undefined` bound parameters (`ERR_INVALID_ARG_TYPE`) while `bun:sqlite` treats them as `NULL`; legacy YAML mirrors with a missing/non-string `id` reached `readEntry -> get -> recordAccess -> getMemoryById` and crashed under the Node CLI/MCP path. A stale global install also carried the old `list()` sweep.
+- **Fix**: Hardened SQLite scalar readers (`getMemoryById`, `getMemoriesByIds`, idempotency/hash/conflict lookups, sidecars), required a non-empty string `id` in `getFromYaml`, made `recordAccess` a safe no-op for invalid IDs, guarded `get`/`readEntry`/`list`/wikilinks/retrieval-engine/quality telemetry, and added `parseRequiredId` validation to MCP handlers.
+- **Regression coverage**: `test/global_cli_bind.test.ts` (3 pass / 137 assertions) covers non-string/empty IDs, a fresh temp `MEMORY_DIR` with malformed YAML, a copied store, and the built `dist/index.js` under Node CLI + MCP stdio. CI pins Node 24 and reruns the file after Build so the `node:sqlite` path is not skipped.
+- **Verification**: `2096 pass / 0 fail / 12275 assertions / 309 files`; `typecheck`, `build`, `docs:check` (188 links), `claims:check`, `cli:check`, `changelog:check`, `attribution:check` (408 files), secret scan zero leaks. PR #628 passed 7/7 checks on `4a1483d`.
+- **Caveat**: `/home/harsh/.bun/install/global/node_modules/musememory` still carries an October build and was intentionally left untouched; reinstall the global package to pick up the fix.
+
+---
+
 ## 🧾 Session — v4 Wave 2: Opt-In LLM Adapter, Rust Native Core Scaffold & Project Registry (2026-12-06, LANDED — PR #627)
 
 Merged to `dev` as `363f401` (squash of PR #627, head `f71ef57`); `bun run check:landed` on `dev` → **LANDED** (`HEAD 363f401 is an ancestor of origin/dev`).
