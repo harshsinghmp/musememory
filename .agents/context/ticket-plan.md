@@ -262,7 +262,7 @@
   - Docs `docs/llm-adapter.md`; decision record.
 - **Gate**: `F`.
 - **Dependencies / risks**: Reuse `validateEmbedderUrl` / SSRF validation patterns in `src/settings/schema.ts`; regenerate `claims.json` / `docs/cli-reference.md` after CLI changes.
-- **Evidence**: Implemented `intelligence.llm` settings (`validateLlmUrl` SSRF defense in `src/settings/schema.ts`), `src/intelligence/llm.ts`, `src/intelligence/workflows.ts`, `memory ask`, `memory daily-summary` (deterministic + `--llm`), `--llm` on `memory distill` and `memory conflicts` (advisory-only), `docs/llm-adapter.md`, and ADR-017. Verified by `test/llm_adapter.test.ts` (`10 pass / 0 fail`, mock OpenAI server: success, timeout, 4xx/5xx, malformed JSON, `tool_calls` rejection, oversized cap, key redaction, unconfigured no-network, fenced context, verified citations, no-write invariant).
+- **Evidence**: Implemented `intelligence.llm` settings (`validateLlmUrl` SSRF defense in `src/settings/schema.ts`), `src/intelligence/llm.ts`, `src/intelligence/workflows.ts`, `memory ask`, `memory daily-summary` (deterministic + `--llm`), `--llm` on `memory distill` and `memory conflicts` (advisory-only), `docs/llm-adapter.md`, and ADR-017. Verified by `test/llm_adapter.test.ts` (`11 pass / 0 fail`, mock OpenAI server: success, timeout, 4xx/5xx, malformed JSON, `tool_calls` rejection, oversized cap, refused redirects, key redaction, unconfigured no-network, fenced context, verified citations, no-write invariant).
 
 ---
 
