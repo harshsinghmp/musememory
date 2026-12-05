@@ -1,13 +1,19 @@
-# 🤝 v4 Handoff — Wave 2, T-501 & Remaining Backlog
+# 🤝 v4 Handoff — Wave A, Wave 2, T-501 & Remaining Backlog
 
 > **Date**: 2026-12-06
-> **Branch**: `dev` @ `3db4dfd` (squash merge of PR #628; prior Wave 2 merge `363f401`)
-> **Status**: Wave 2 and T-501 **LANDED** — 7/7 checks on both PRs, `bun run check:landed` on `dev` → LANDED.
+> **Branch**: `dev` @ `67be81a` (squash merge of PR #629; prior merges `879ae1d`, `3db4dfd`, `363f401`)
+> **Status**: Wave A, Wave 2, and T-501 **LANDED** — 7/7 checks on every PR, `bun run check:landed` on `dev` → LANDED.
 > **Product baseline**: `v3.6.0` (package `musememory`, zero-daemon SQLite + YAML mirror).
 
 ---
 
 ## 1. Completed vs Blocked
+
+- **`T-502` / `T-503` / `T-504` (Wave A — `DONE`, landed via #629)**:
+  - T-502: adversarial exposure axes (`stale_exposure`, `poison_exposure`, `foreign_exposure`), `retrieved_tokens`, seeded bootstrap CIs, paired baseline deltas, and per-axis `must_not_return` markers. Clean fixture = 0; each adversarial marker trips only its axis. Fixtures in `test/fixtures/adversarial/fixtures.json`; frozen corpus hash untouched.
+  - T-503: verification finding — the 20x/200 candidate pool was already on the gate path, so no production change and no lowered constants. `test/t503_prefilter_pool.test.ts` pins 100-newer-vs-5-older retrieval under `as_of`, status, and hybrid paths.
+  - T-504: `#` query sanitization preserving `C#`/`F#`, `--expired` / `include_expired` with `[EXPIRED]` labels, and historical `--as-of` reconstruction across filtering, scoring, CLI, and MCP.
+  - Full gate: 2,104 pass / 0 fail / 12,400 assertions / 311 files. Review fixed two T-504 test bugs and three invalid `MemoryType` fixtures in T-503.
 
 - **`T-501` (Global CLI SQLite bind crash — `DONE`, landed via #628)**:
   - Root cause: `node:sqlite` rejects `undefined` parameters, and legacy YAML mirrors missing a string `id` reached `recordAccess -> getMemoryById`; a stale global install also carried the old `list()` sweep.
@@ -35,14 +41,15 @@
 
 ## 2. Next Up (Open Backlog)
 
-1. **Next code wave**: `T-502`–`T-510` in register order; the P0 `T-501` bind crash is closed.
+1. **Next code wave**: `T-505`–`T-510` in register order (OKF export/import, expiry presets, receipts/restore, prompt-submit recall, narration, OTel bridge). Wave A is closed.
 2. **Toolchain follow-ups**: install Rust to close `T-511` locally (`bun run native:build` then parity) and unblock `T-512` Phase 2 (Tauri 2 tray/popover widget). CI parity is already green on all three operating systems.
 
 ## 3. Landing Evidence
 
 - PR #627: 7/7 checks passed on `f71ef57`; squash-merged to `dev` as `363f401`.
 - PR #628: 7/7 checks passed on `4a1483d`; squash-merged to `dev` as `3db4dfd`.
-- `bun run check:landed` on `dev`: `HEAD 3db4dfd is an ancestor of origin/dev`; no unpushed commits.
+- PR #629: 7/7 checks passed on `18261ba`; squash-merged to `dev` as `67be81a`.
+- `bun run check:landed` on `dev`: `HEAD 67be81a is an ancestor of origin/dev`; no unpushed commits.
 - **Global install caveat**: `/home/harsh/.bun/install/global/node_modules/musememory` still carries an October build; reinstall it to pick up the T-501 fix.
 
 ---

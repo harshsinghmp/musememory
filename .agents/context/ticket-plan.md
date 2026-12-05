@@ -12,9 +12,9 @@
 | ID | Title | Priority | Wave | Status | Gate |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `T-501` | Fix the global CLI SQLite bind crash | P0 | Wave 1 code | DONE (landed via #628) | F |
-| `T-502` | Adversarial resilience metrics in the eval harness | P1 | Backlog | DONE (local — PR #629) | F |
-| `T-503` | Pre-filter candidate pool expansion | P1 | Backlog | DONE (local — PR #629) | F |
-| `T-504` | Query filter-token sanitization, `--expired`, and historical `--as-of` | P1 | Backlog | DONE (local — PR #629) | F |
+| `T-502` | Adversarial resilience metrics in the eval harness | P1 | Backlog | DONE (landed via #629) | F |
+| `T-503` | Pre-filter candidate pool expansion | P1 | Backlog | DONE (landed via #629) | F |
+| `T-504` | Query filter-token sanitization, `--expired`, and historical `--as-of` | P1 | Backlog | DONE (landed via #629) | F |
 | `T-505` | Open Knowledge Format (OKF v0.2) export/import | P2 | Backlog | OPEN | F |
 | `T-506` | Expiry policy presets and confidence/provenance matchers | P2 | Backlog | OPEN | F |
 | `T-507` | Per-hit verifiable receipts and incremental restore | P2 | Backlog | OPEN | F |
@@ -54,7 +54,7 @@
 
 ### `T-502` — Adversarial resilience metrics in the eval harness
 
-- **Priority**: P1 · **Status**: `DONE (local — PR #629)` · **Wave**: Backlog
+- **Priority**: P1 · **Status**: `DONE (landed via #629)` · **Wave**: Backlog
 - **Why**: correctness claims must include leakage, staleness, and poisoning exposure, not only recall@k.
 - **Exact scope**:
   - Extend `gradeRecallSet` in `src/quality/eval.ts` with `stale_exposure`, `poison_exposure`, `foreign_exposure`, `retrieved_tokens`, and paired bootstrap confidence intervals.
@@ -70,7 +70,7 @@
 
 ### `T-503` — Pre-filter candidate pool expansion
 
-- **Priority**: P1 · **Status**: `DONE (local — PR #629)` · **Wave**: Backlog
+- **Priority**: P1 · **Status**: `DONE (landed via #629)` · **Wave**: Backlog
 - **Why**: date/confidence/status post-filters currently slice the candidate list too early, producing "timeline amnesia".
 - **Exact scope**:
   - `src/retrieval/candidates.ts` already over-fetches: `PREFILTER_OVERFETCH_MULTIPLIER = 20`, `PREFILTER_MIN_CANDIDATES = 200`. **Do not add a smaller 4x/40 helper and do not lower these constants** — that would regress the existing union/prefilter path.
@@ -86,7 +86,7 @@
 
 ### `T-504` — Query filter-token sanitization, `--expired`, and historical `--as-of`
 
-- **Priority**: P1 · **Status**: `DONE (local — PR #629)` · **Wave**: Backlog
+- **Priority**: P1 · **Status**: `DONE (landed via #629)` · **Wave**: Backlog
 - **Why**: leading `#` filter syntax is misread as a search token; expired beliefs vanish from historical reconstruction.
 - **Exact scope**:
   - Sanitize leading `#` tokens in search queries unless the token is a known language token (`C#`, `F#`) or an intentional tag.

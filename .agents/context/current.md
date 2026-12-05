@@ -6,6 +6,19 @@
 
 ---
 
+## 🧾 Session — v4 Wave A: Adversarial Eval, Prefilter Verification & Historical Recall (2026-12-06, LANDED — PR #629)
+
+Merged to `dev` as `67be81a` (squash of PR #629, head `18261ba`); `bun run check:landed` on `dev` → **LANDED** (`HEAD 67be81a is an ancestor of origin/dev`).
+
+- **T-502 — adversarial resilience metrics**: `gradeRecallSet` now reports `stale_exposure`, `poison_exposure`, `foreign_exposure`, `retrieved_tokens`, seeded per-axis bootstrap confidence intervals, and paired baseline deltas. `GoldenQuery.must_not_return` marks per-axis exposure; clean fixtures score 0 while each adversarial marker trips exactly its own axis. Deterministic fixtures live in `test/fixtures/adversarial/fixtures.json`; the frozen golden corpus hash is untouched.
+- **T-503 — prefilter pool verification**: the temporal/status/expiry gate path already used `max(limit * 20, 200)` candidates, so the early 4x/40 slice did not reproduce. No constants were lowered and no production code changed; `test/t503_prefilter_pool.test.ts` pins 100-newer-vs-5-older retrieval under `as_of`, status, and hybrid (vec/union/additive) paths, with the union collector returning all 105 candidates without duplicates.
+- **T-504 — expired recall, historical as-of, `#` sanitization**: `sanitizeSearchQuery` strips leading `#` tokens while preserving `C#`/`F#` and intentional tags; `--expired` / `include_expired` surfaces expired rows labeled `[EXPIRED]` on recall/search/context and MCP tools without polluting default results; `--as-of` / `as_of` reconstructs beliefs valid at a historical instant (filtering, historical status scoring, labels, and exact non-index retrieval).
+- **Review fixes**: corrected two test-only T-504 bugs (wrong hardcoded type badge; CLI store-layout mismatch resolved with `MEMORY_DIR`) and replaced invalid `type: "note"` fixtures in T-503 with a valid `MemoryType`.
+- **Verification**: `2104 pass / 0 fail / 12400 assertions / 311 files`; `typecheck`, `build`, `claims:check`, `cli:check`, `docs:check` (188 links), `changelog:check`, `attribution:check` (409 files); secret scan on `src` zero leaks (the test scan flags an existing `[REDACTED_SECRET]` assertion as a false positive). PR #629 passed 7/7 checks on `18261ba`.
+- **Worker note**: the Gemini 4 Hydrogen worker committed T-502/T-503 and most of T-504 before its quota reset; the orchestrator finished the T-504 test corrections and closeout. Wave B still waits on the quota reset.
+
+---
+
 ## 🧾 Session — v4 T-501: Global CLI SQLite Bind Crash (2026-12-06, LANDED — PR #628)
 
 Merged to `dev` as `3db4dfd` (squash of PR #628, head `4a1483d`); `bun run check:landed` on `dev` → **LANDED** (`HEAD 3db4dfd is an ancestor of origin/dev`).
