@@ -309,7 +309,7 @@ export const DEFAULT_SETTINGS: GlobalSettings = {
     dryRunByDefault: true,
   },
   imports: {
-    allowedProviders: ["agentmemory", "beads", "mem0", "letta", "everos"],
+    allowedProviders: ["<provider-id>", "..."],  // Functional provider IDs from `memory migrate --list`
     secretScanEnabled: true,
     overwriteByDefault: false,
     dryRunByDefault: true,

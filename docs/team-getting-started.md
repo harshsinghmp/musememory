@@ -86,6 +86,32 @@ curl -X POST http://<SERVER-IP>:31338/mcp \
 ```
 You will receive an HTTP 200 response with `capabilities` and an `mcp-session-id` header.
 
+### Step 2.4: Optional Docker Deployment (Pinned Store)
+
+If you run musememory inside a container, mount the store directory directly and pin it with `MEMORY_DIR=/data/.memory` (there is **no** `MUSE_HOME` environment variable; `src/root.ts` reads `MEMORY_DIR` / `MUSEMEMORY_DIR` and `MUSEMEMORY_GLOBAL_DIR` / `MEMORY_GLOBAL_DIR`). Because `MEMORY_DIR` resolves directly to the mounted store root, the container never relies on an upward `.memory` scan.
+
+Keep the host `./.memory` directory private (`chmod 0700 ./.memory`). The multi-stage `Dockerfile` runs as non-root `muse` (UID `10001`) with `ENTRYPOINT ["bun", "/app/dist/index.js"]` and `CMD ["mcp"]`, with zero background daemon:
+
+```bash
+# Build the multi-stage runtime image (prod dependencies + dist bundle only)
+docker build -t musememory .
+
+# Run MCP stdio against the pinned host store.
+# --user keeps the 0700 host directory writable without chowning it to the image's muse UID.
+mkdir -p .memory && chmod 0700 .memory
+docker run --rm -i --user "$(id -u):$(id -g)" -e MEMORY_DIR=/data/.memory -v "$(pwd)/.memory:/data/.memory" musememory
+
+# Or use docker-compose.yml (mounts ./.memory:/data/.memory with MEMORY_DIR=/data/.memory).
+# Compose maps ${MUSE_UID:-1000}:${MUSE_GID:-1000}; pass your own IDs when they differ.
+MUSE_UID=$(id -u) MUSE_GID=$(id -g) docker compose run --rm -i musememory
+
+# Run the healthcheck against the mounted store
+docker run --rm --user "$(id -u):$(id -g)" -e MEMORY_DIR=/data/.memory -v "$(pwd)/.memory:/data/.memory" musememory doctor --json
+```
+
+> [!NOTE]
+> The image itself defaults to non-root `muse` (UID `10001`) for container-owned volumes. When bind-mounting a private `0700` `./.memory`, the `--user "$(id -u):$(id -g)"` flag (or Compose's `MUSE_UID`/`MUSE_GID`) makes the process run as the host owner, so SQLite WAL files stay writable without `chown`ing the store to `10001`.
+
 ---
 
 ## 3. Generating Team Member Recipes

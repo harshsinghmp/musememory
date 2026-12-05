@@ -30,6 +30,7 @@
     "claims:check": "bun scripts/generate-claims.ts --check",
     "cli:check": "bun scripts/generate-cli-reference.ts --check",
     "changelog:check": "bun scripts/check-changelog.ts",
+    "attribution:check": "bun scripts/check-attribution.ts",
     "check:landed": "bun run scripts/check-landed.ts",
     "check:landed:pr": "bun run scripts/check-landed.ts --pr",
     "docs:check": "bun scripts/check-doc-links.ts",

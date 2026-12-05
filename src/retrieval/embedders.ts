@@ -4,7 +4,7 @@
  * URL alone). Opt-in: unconfigured stores keep today's trigram vectors and
  * identical behavior.
  *
- * Durability contract (borrowed from the qdrant-memory plugin's init pattern):
+ * Durability contract (fail-closed fingerprint initialization):
  * the embedding pipeline fingerprint (model|dims|endpoint) is recorded with
  * the vectors; a configured embedder whose fingerprint differs from the
  * stored one is REFUSED until an explicit reindex re-authorizes the change.

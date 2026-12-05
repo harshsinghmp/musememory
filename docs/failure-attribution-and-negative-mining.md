@@ -12,7 +12,7 @@ Wave 22 introduces closed-loop learning integrity and retrieval compounding acro
 1. **Scoped Failure Attribution (`T-313`)**: Eliminates the naive global failure penalty where any non-zero exit code penalized all memories recalled in a session. Replaces it with anchor-aware relevance matching, deduplicated per-session strikes, a dual-axis decaying strike counter (clean runs & elapsed time), and constitutional immunity for hard constraints.
 2. **Trajectory Fix-Pair Mining (`T-144`)**: Mines candidate negative memories (`AVOID: ...`) from sequential observation logs adhering to the *Error ➔ Remediation ➔ No Recurrence* pattern. Filters non-remedial commands, sanitizes dynamic line numbers, scrubs secrets via Vibeguard, and enforces strict session volume caps.
 3. **Source-Tagged Recall & HOT.md (`T-314`)**: Wires the compiled active working set in `.memory/HOT.md` directly into retrieval ranking. Extracts and memoizes candidate IDs with sub-millisecond mtime invalidation, applies a relevance-gated source bonus (+0.20), and tracks origin channels (`source:hot`, `source:fts`, `source:vector`).
-4. **LangMem Logarithmic Frequency Rank Axis (`T-315`)**: Incorporates a sub-linear frequency curve ($0.25 \times \frac{\ln(1 + \text{effectiveCount})}{\ln(1 + 50)}$) into candidate scoring, granting double utility weight for verified applications and a 7-day recency bonus.
+4. **Logarithmic Frequency Rank Axis (`T-315`)**: Incorporates a sub-linear frequency curve ($0.25 \times \frac{\ln(1 + \text{effectiveCount})}{\ln(1 + 50)}$) into candidate scoring, granting double utility weight for verified applications and a 7-day recency bonus.
 
 ---
 
@@ -87,7 +87,7 @@ The engine pre-compiles active working context into `.memory/HOT.md`. Wave 22 in
 
 ---
 
-## 5. LangMem Logarithmic Frequency Rank Axis (`T-315`)
+## 5. Logarithmic Frequency Rank Axis (`T-315`)
 
 ### Sub-Linear Utility Curve
 Memory frequency is modeled as a sub-linear logarithmic rank dimension rather than unbounded linear addition:

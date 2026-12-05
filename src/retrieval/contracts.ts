@@ -59,7 +59,7 @@ export interface ContextQueryOptions extends SearchOptions {
   minScoreThreshold?: number;
   /** T-083: Bi-temporal point-in-time query timestamp (ISO string or epoch ms). */
   as_of?: string | number;
-  /** T-097: Hindsight recall-time deduplication favoring concrete observations over abstract inferences (scoped to top-2x limit). */
+  /** T-097: Observation-biased recall-time deduplication favoring concrete observations over abstract inferences (scoped to top-2x limit). */
   prefer_observations?: boolean;
   preferObservations?: boolean;
   /** T-432: Recursive-CTE associative expansion from the top results (opt-in). */

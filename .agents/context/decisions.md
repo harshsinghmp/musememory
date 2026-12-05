@@ -79,3 +79,9 @@
 - **4.0 shelf (recorded, not scheduled)**: #496 (verb core), #497 (local embedder), #499 (HLC/Merkle sync) and #494 (`server/discover` / 2026-07-28) are deliberately not 3.x work. The first three break a contract or add a native dependency; the fourth is blocked on the SDK (`@modelcontextprotocol/sdk@1.32.2` tops out at `2025-11-25`, verified 2026-12-02). Reopen each only with its stated precondition: a migration table, a packaged model, a wire-format spec, or an SDK that ships the revision.
 - **Backlog policy**: no issue stays open without active work. A closed issue carries either a shipped receipt or the decision and its reopen condition; the roadmap keeps the 4.0 shelf visible so closure is not amnesia.
 - **Rationale**: the earlier failure mode was a backlog that mixed shipped work, speculative features and blocked items, so every session re-litigated the same list. Decisions with explicit reopen conditions end that loop without pretending the future work does not exist.
+
+---
+
+### Governance Note — Single Competition-Attribution Ledger & v4 Archive Pass (2026-12-06)
+- **Sole ledger**: [`docs/research/musememory-comparison.html`](../../docs/research/musememory-comparison.html) is the single designated competition-attribution ledger (`T-516`). Active source comments, docs, and context files must describe mechanisms neutrally without competitor marketing names or URLs, while preserving functional interoperability identifiers (`src/migrator/detect.ts`, `src/migrator/adapters/*`, `src/agents/registry.ts`, `src/settings/defaults.ts` `allowedProviders`, `src/harness/*`) and `CHANGELOG.md` history. Enforced by `bun run attribution:check`.
+- **Archive & register refresh**: Completed October–November 2026 research, plans, gauntlets, and the historical 751-line R17b/R18 register were retired to `.agents/archive/` (archived 2026-12-06 per ADR-008). Active work is tracked in [`ticket-plan.md`](./ticket-plan.md) (`T-501`–`T-516`).

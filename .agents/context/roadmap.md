@@ -6,10 +6,20 @@
 - **R14: Cross-Agent Knowledge Sync & P2P Gossip Protocol**: Sealed SyncPackets, vector clock causal tracking, filesystem shared pool drop-directory synchronization, contradiction tagging.
 - **R15: Full Web Observability Studio**: Embedded visual web dashboard (`memory studio`) featuring 5-pillar health scorecards, ADR drift inspection, autonomous "Why" reasoner, and live mesh visualization.
 - **R16: Multi-Repo & Monorepo Cross-Project Mesh**: Monorepo auto-discovery (pnpm, npm, bun, lerna), cross-project memory resolution with origin provenance, cross-package contract integrity auditing.
-- **GAP-1 (2026-09-30): Write-Time Citation Verification** — hallucinated citations rejected at write; shipped in `src/anchors/verify-write.ts` + MCP `memory_anchor_create` gate. From the 2026-09 memory-mechanisms deep research (`.agents/context/deep-research-memory-mechanisms-2026-09.md` §14–15).
-- **GAP-2 (2026-09-30): Claude Code Lifecycle Hook Pack** — SessionStart/PostToolUse/Stop hooks, hands-free capture & injection; `memory hooks install` / `memory connect --with-hooks`. Same research §14 (GAP-2).
-- **GAP-3 (2026-09-30): Recall-Time Freshness Gate** — drifted/orphaned-anchor memories withheld from `muse_context` by default with explicit notices; `include_drifted` opt-in. Same research §14 (GAP-3). Remaining roadmap below.
-- **R17: Deep Research & Architectural Audit (2026-10-14)**: Walrus Memory competitive teardown, SOTA memory-systems scan (Mem0 v3, Zep/Graphiti, Letta MemFS, Supermemory, Cognee, LangMem, A-MEM, HippoRAG, vendor-native), and a read-only source audit of the engine (30.8k LOC / 113 files) that surfaced 10 ranked defects, 4 advertised-but-dead features, 1 security path, 1 data-loss path. Deliverable: `.agents/research/research-brief-walrus-memory-architecture.md`.
+- **GAP-1 (2026-09-30): Write-Time Citation Verification** — hallucinated citations rejected at write; shipped in `src/anchors/verify-write.ts` + MCP `memory_anchor_create` gate. From the 2026-09 memory-mechanisms deep research (archived 2026-12-06 in `.agents/archive/research-2026-12-06/`).
+- **GAP-2 (2026-09-30): Claude Code Lifecycle Hook Pack** — SessionStart/PostToolUse/Stop hooks, hands-free capture & injection; `memory hooks install` / `memory connect --with-hooks`. Same archived research.
+- **GAP-3 (2026-09-30): Recall-Time Freshness Gate** — drifted/orphaned-anchor memories withheld from `muse_context` by default with explicit notices; `include_drifted` opt-in. Same archived research. Remaining roadmap below.
+- **R17: Deep Research & Architectural Audit (2026-10-14)**: Competitive teardown, SOTA memory-systems scan, and a read-only source audit of the engine (30.8k LOC / 113 files) that surfaced 10 ranked defects, 4 advertised-but-dead features, 1 security path, 1 data-loss path. Deliverable archived 2026-12-06 in `.agents/archive/research-2026-12-06/` (sole attribution ledger: `docs/research/musememory-comparison.html`).
+
+---
+
+## 📦 Archived Research Conclusions (2026-12-06)
+
+Durable conclusions preserved from the four completed October 2026 research documents (archived intact in `.agents/archive/research-2026-12-06/`):
+- **Dual-persistence kept over single-file store (`A11` rejected)**: SQLite WAL + YAML mirror (ADR-002) stays; collapsing into one proprietary binary file trades away human readability and Git diffing.
+- **Dense vectors unblocked only as opt-in (`A12` / `R21`)**: In-process lexical + structural retrieval remains the keyless default; dense cosine embeddings (`retrieval.embedderUrl`, SQLite BLOBs) stay opt-in with fail-closed model fingerprint pinning (`src/retrieval/embedders.ts`).
+- **MCP resource subscriptions blocked (`A13`)**: Do not build push-based `resources/subscribe` until primary coding-agent hosts support receiving push notifications.
+- **R17–R26 capabilities**: Core lifecycle, trust gates, bi-temporal windows, associative CTE walk, versioned branching, and eval harness shipped in v2.4–v3.6; active follow-on work (`T-501`–`T-516`) lives in [`ticket-plan.md`](./ticket-plan.md).
 
 ---
 
@@ -30,7 +40,7 @@
 - **Episodic Causal Narrative Horizon**:
   - Transform flat observation streams into structured episodic sequences: `Goal ➔ Hypothesis ➔ Action Trajectory ➔ Verification ➔ Retrospective Insight`.
   - Enables agents to query historical causal chains ("Have we attempted this fix before, and what was the failure cascade?").
-- **Bi-Temporal Validity Windows (Zep / Graphiti Temporal Pattern)**:
+- **Bi-Temporal Validity Windows**:
   - Dual timestamps: transaction assertion time (`asserted_at`) and valid world time (`valid_from` / `valid_until`).
   - Prevents historical regressions during git blame/code reviews of legacy branches without clobbering modern rules.
 - **Ebbinghaus Utility-Reinforced Cognitive Forgetting Curve**:
@@ -39,7 +49,7 @@
 ---
 
 ### 2. **R18: AST Associative Callgraph Retrieval & Speculative Pre-Flight Recall**
-- **Recursive SQLite CTE Associative Expansion (Zero-Daemon HippoRAG Pattern)**:
+- **Recursive SQLite CTE Associative Expansion (Zero-Daemon Local CTE)**:
   - 2-hop associative graph traversal using in-process SQLite recursive CTEs (`WITH RECURSIVE call_tree AS (...)`).
   - Queries touching an entrypoint symbol automatically pull governing ADRs, test requirements, and negative anti-patterns anchored to downstream callees.
 - **Speculative Pre-Flight Context Push**:
@@ -78,7 +88,7 @@
 - **Local embedding engine — llama.cpp server (default)**:
   - `llama-server` with a small GGUF embedding model (e.g. bge-small / nomic-embed-text), CPU-only, started on demand — no background service.
   - One OpenAI-compatible `/v1/embeddings` adapter (zero npm deps, bun `fetch`): llama.cpp, Ollama, hosted providers, and a future Hermes embedding facade are the same code path behind a URL.
-  - Embedding pipeline fingerprint (`model|dims|endpoint`) stored with the vector index; mismatch refuses reuse and requires `memory embed reindex` (qdrant-memory `init` pattern).
+  - Embedding pipeline fingerprint (`model|dims|endpoint`) stored with the vector index; mismatch refuses reuse and requires `memory embed reindex` (fail-closed initialization).
   - Vectors as float32 BLOBs in SQLite; brute-force cosine at current store scale — no ANN index until measured otherwise.
   - **Unblocks A12** (dense vectors, deferred in the October research): the re-evaluation condition — "zero-cost, zero-API-key local embedding" — is now met. Embeddings stay **opt-in / off by default**; the keyless lexical path remains the default.
 - **Reciprocal Rank Fusion (RRF) Hybrid Engine**:
@@ -202,7 +212,7 @@ precondition for each; none is scheduled.
 - Rotation caps for `audit.jsonl` / `observations.jsonl` via existing `src/retention.ts`; `wal_autocheckpoint` tuning note. **Landed 2026-11-09**: audit rotation (5 MiB segments, five retained, chain anchor on prune); observations already rotated; WAL bounded by `wal_autocheckpoint = 512` and `journal_size_limit = 64 MiB`.
 
 ### 14. **R30: Tombstones & Scoped Deletion (extends A7 suppress)**
-- **Content-hash tombstones on delete**: replayed events cannot resurrect deleted memories (qdrant-memory fence pattern; A7's suppress state already hides the bytes).
+- **Content-hash tombstones on delete**: replayed events cannot resurrect deleted memories (content-hash fence; suppress state already hides the bytes).
 - `memory delete-all --scope <user|client> --confirm` with a fail-closed `recovery_required` state on interruption (agency client-data deletion).
 
 ### 15. **R31: Multi-Writer Merge (extends R19 + sync mesh)**
@@ -220,20 +230,20 @@ precondition for each; none is scheduled.
 
 # 🗂️ 2026-10-14 Research Track (competitive + engine audits)
 
-> Sections below were produced by the October research/audit program. They reference the **243-ticket implementation plan** in `.agents/context/ticket-plan.md` (IDs `T-###`) and the external-review artifact `.agents/plans/EVOLUTION_PLAN.md`. Product milestones R17-R32 above remain the spec-level roadmap; this track is the audit-backed execution plan derived from it plus ecosystem research.
+> Sections below were produced by the October research/audit program. They reference the historical **243-ticket implementation plan** (archived 2026-12-06 at `.agents/archive/ticket-plan-r17-r18-2026-10-14.md`) and the external-review artifact (archived 2026-12-06 in `.agents/archive/plans-2026-12-06/`). Active v4 tickets (`T-501`–`T-516`) live in [`ticket-plan.md`](./ticket-plan.md). Product milestones R17-R32 above remain the spec-level roadmap.
 
 ## 🧬 R17b: Ecosystem Teardown Upgrades (2026-10-14)
 
-69-URL principal-supplied competitor scan (Hermes plugin ecosystem + major OSS memory systems) + Hermes platform teardown + DB/transport research. Full evidence: `.agents/research/ecosystem-teardown-2026-10.md` (competition list + 50-item consolidated implementation catalog + explicit rejections). Decided waves:
+69-URL scan + DB/transport research (archived 2026-12-06 in `.agents/archive/research-2026-12-06/`; sole active attribution ledger: `docs/research/musememory-comparison.html`). Decided waves:
 
 - **P0 additions (v2.4.0, 22 items)**: idempotency keys + content-hash dedup; write outbox with stale-lock recovery; `on_pre_compress` fact extraction; wake gate (`wakeAgent:false`) for background passes; overnight loss guard; memory-pressure alerts; honest dual-measure token accounting; refuse-incomplete digest contract; circuit breaker around store calls; `atexit` bounded joins; read-path re-validation; safe FTS query construction; limit clamping; stale-read tags.
 - **P1 additions (v2.5.0, 18 items)**: consolidated abstention gates; decay/forgetting engine (decay_score + veracity tiers + trust-tier half-life + stamped expiry + pin policy); bitemporal `valid_to_exact`/`as_of` discipline; conflicts-table-never-delete + federation handshake; veracity trust table + evidence-age stamping; TOON/manifest context packing + omission markers + reserved slots; linked_memory_ids + supersede-not-delete + prefer_observations dedup; provenance tables + hash-chained audit + index-time redaction; write gates (scoreRetain + corroboration-gated promotion + two-tier flush); recall hygiene (re-injection + echo suppression + seen-chunk TTL); ranking upgrades (soft-OR fusion + discrimination rerank + watermark staleness + intent bias); L0/L1 abstracts + resident INDEX; why_retrieved + usage telemetry + config-honesty audit; constitution contract; failure-visibility signals; embeddings (R21) + eval harness (R27); fix-pair mining.
-- **P2 additions**: server mode (Streamable HTTP + per-tenant DB files + SyncPool-over-HTOP + git YAML distribution + Litestream backups); dashboard rehaul (recall-debug, lineage graph, eval panel, control tower, mesh view); always-on memory cadence; Hermes MemoryProvider adapter (qdrant branch becomes opt-in vector adapter); federation handshake; observer/observed team semantics; memory forking; gated graph retrieval; funded pools; marketplace.
+- **P2 additions**: server mode (Streamable HTTP + per-tenant DB files + SyncPool-over-HTOP + git YAML distribution + Litestream backups); dashboard rehaul (recall-debug, lineage graph, eval panel, control tower, mesh view); always-on memory cadence; Hermes MemoryProvider adapter (vector-index branch becomes opt-in vector adapter); federation handshake; observer/observed team semantics; memory forking; gated graph retrieval; funded pools; marketplace.
 - **Hard rejects**: daemon-backed stores, SaaS memory backends, AGPL/BSL/PolyForm code copies, multilingual stemming, auto-delete, full-file injection.
 
 Engine verdict: musememory's zero-daemon SQLite+FTS5+YAML+MCP architecture is the majority position of the field and ahead of the Hermes plugin long tail; the gap is shipping the convergent mechanisms (above), not architecture change.
 
-### R17b Full Item List (source of truth: `.agents/research/ecosystem-teardown-2026-10.md` §10)
+### R17b Full Item List (archived source: `.agents/archive/research-2026-12-06/ecosystem-teardown-2026-10.md` §10)
 
 **P0 — reliability (v2.4.0)**
 1. Query-cache self-destruction fix (`store.ts:281`)
@@ -283,7 +293,7 @@ Engine verdict: musememory's zero-daemon SQLite+FTS5+YAML+MCP architecture is th
 41. Server mode (Streamable HTTP, per-tenant DB files, SyncPool-over-HTTP, git YAML distribution, Litestream backups)
 42. Dashboard rehaul (recall-debug, lineage graph, eval panel, control tower, mesh view)
 43. Always-on memory cadence (event-triggered consolidation, dual-trigger maintenance, wake gates)
-44. Hermes MemoryProvider adapter (qdrant branch → opt-in vector adapter)
+44. Hermes MemoryProvider adapter (vector-index branch → opt-in vector adapter)
 45. Federation handshake for mesh mode
 46. Observer/observed team semantics
 47. Memory forking/branching
@@ -297,7 +307,7 @@ Engine verdict: musememory's zero-daemon SQLite+FTS5+YAML+MCP architecture is th
 
 ## 🧹 R18: Retirement & Hygiene Audit (2026-10-14)
 
-Full evidence: `.agents/research/retirement-audit-2026-10.md` (two-lane audit, reconciled). Verdict summary — almost nothing is dead; the work is drift plus two security defects.
+Full evidence (archived 2026-12-06): `.agents/archive/research-2026-12-06/retirement-audit-2026-10.md` (two-lane audit, reconciled). Verdict summary — almost nothing is dead; the work is drift plus two security defects.
 
 **Do first (security, outranks all features):**
 1. Fix `verify.ts:23` `/bin/sh -c` on memory-supplied `test_command` — RCE-class, reachable via `memory_verify`/`memory_verify_strict`.
@@ -323,8 +333,8 @@ Full evidence: `.agents/research/retirement-audit-2026-10.md` (two-lane audit, r
 
 ## 🏛️ v9: Realigned In-Line Feature Waves (2026-10-15)
 
-Full senior developer and security audit: `.agents/artifacts/audit-and-realigned-roadmap-20261015.md`.
-Exploded ticket plan: `.agents/context/ticket-plan.md` (269 tracked tickets, 21 landed on `dev`, 248 active).
+Full senior developer and security audit (archived 2026-12-06): `.agents/archive/artifacts-2026-12-06/audit-and-realigned-roadmap-20261015.md`.
+Archived R17b/R18 ticket plan: `.agents/archive/ticket-plan-r17-r18-2026-10-14.md`. Active v4 register: [`ticket-plan.md`](./ticket-plan.md).
 
 ### The In-Line Feature Waves
 1. **Wave 0: Pre-Flight Integrity & Baseline Fixes (Immediate P0)**

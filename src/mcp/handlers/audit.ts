@@ -82,7 +82,7 @@ export async function handleAuditTool(
       qualifiedName: a.qualified_name ? String(a.qualified_name) : undefined,
       providerMetadata: (a.provider_metadata && typeof a.provider_metadata === "object") ? a.provider_metadata as Record<string, any> : undefined,
     });
-    // Kage-pattern trust gate: a hallucinated citation (orphaned anchor) is
+    // Write-time anchor trust gate: a hallucinated citation (orphaned anchor) is
     // refused with an explicit error so it can never enter storage.
     if (anchor.status === "orphaned") {
       return toolError(
