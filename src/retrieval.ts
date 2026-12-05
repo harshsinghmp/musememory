@@ -71,6 +71,8 @@ import {
   tokenize,
   applicability,
   sortCandidates,
+  sanitizeSearchQuery,
+  type SanitizeQueryOptions,
 } from "./retrieval/scoring.ts";
 import {
   estimateEntryTokens,
@@ -171,6 +173,10 @@ export {
   isLowDiscrimination,
   conditionalRerank,
   sortCandidates,
+  KNOWN_HASH_LANGUAGE_TOKENS,
+  isKnownHashLanguageToken,
+  sanitizeSearchQuery,
+  type SanitizeQueryOptions,
 } from "./retrieval/scoring.ts";
 export {
   estimateEntryTokens,
@@ -269,14 +275,19 @@ export interface AbstentionDecision {
  * Automatically abstains on syntax-only operators, pure punctuation, trivial greetings,
  * or queries containing only stopwords, short-circuiting expensive candidate scans.
  */
-export function evaluateAbstentionGate(query: string): AbstentionDecision {
+export function evaluateAbstentionGate(query: string, sanitizeOptions?: SanitizeQueryOptions): AbstentionDecision {
   if (!query || typeof query !== "string") {
     return { abstain: true, score: 0, reason: "empty_query" };
   }
 
-  const trimmed = query.trim();
-  if (trimmed.length === 0) {
+  const rawTrimmed = query.trim();
+  if (rawTrimmed.length === 0) {
     return { abstain: true, score: 0, reason: "empty_query" };
+  }
+
+  const trimmed = sanitizeSearchQuery(rawTrimmed, sanitizeOptions);
+  if (trimmed.length === 0) {
+    return { abstain: true, score: 0, reason: "fts_no_searchable_terms" };
   }
 
   // 1. Trivial greeting short-circuit
@@ -450,6 +461,13 @@ export function evaluateAsOf(entry: MemoryEntry, asOfTime: string | number): AsO
     }
   }
 
+  if (entry.expires_at) {
+    const expMs = Date.parse(entry.expires_at);
+    if (!isNaN(expMs) && targetMs >= expMs) {
+      return { status: "invalid", reason: "ceased_before_target" };
+    }
+  }
+
   if (!entry.valid_to) {
     return { status: "valid", reason: "active_no_cessation" };
   }
@@ -468,6 +486,18 @@ export function evaluateAsOf(entry: MemoryEntry, asOfTime: string | number): AsO
     return { status: "valid", reason: "exact_boundary_valid" };
   }
 
+  // T-504: When a belief was later retired via expiry (expired_at / expires_at > targetMs),
+  // reconstruct it as valid prior to the expiry timestamp unless an independent earlier closeout exists.
+  if (entry.status === "expired") {
+    const expiryIso = entry.expired_at ?? entry.expires_at;
+    if (expiryIso) {
+      const expiryMs = Date.parse(expiryIso);
+      if (!isNaN(expiryMs) && targetMs < expiryMs && entry.valid_to === expiryIso) {
+        return { status: "valid", reason: "valid_before_expiry" };
+      }
+    }
+  }
+
   return { status: "undetermined", reason: "inexact_boundary_observation_lag" };
 }
 
@@ -482,8 +512,13 @@ function queryContextImpl(
   // An EMPTY / whitespace-only query is deliberately NOT gated: it means "no query
   // filter", and callers such as formatPromptContext(store, dir, "") rely on it to
   // return the general context pack.
-  if (query.trim().length > 0) {
-    const decision = evaluateAbstentionGate(query);
+  const hasRawQuery = query.trim().length > 0;
+  const sanitizedQuery = hasRawQuery
+    ? sanitizeSearchQuery(query, { intentionalTags: options.tags })
+    : "";
+
+  if (hasRawQuery) {
+    const decision = evaluateAbstentionGate(sanitizedQuery, { intentionalTags: options.tags });
     if (decision.abstain) {
       return {
         results: [],
@@ -499,11 +534,13 @@ function queryContextImpl(
   }
 
   if (options.enable_ladder) {
-    return executeRetrievalLadder(store, query, { ...options, enable_ladder: false });
+    return executeRetrievalLadder(store, sanitizedQuery, { ...options, enable_ladder: false });
   }
 
-  const queryTokens = tokenize(query);
+  const queryTokens = tokenize(sanitizedQuery);
   const now = options.now ?? Date.now();
+  const parsedAsOf = options.as_of !== undefined ? Date.parse(String(options.as_of)) : undefined;
+  const validAsOfMs = parsedAsOf !== undefined && Number.isFinite(parsedAsOf) ? parsedAsOf : undefined;
   // R23 / Issue #502: the page size is needed before scoring, because the
   // prefilter only replaces the candidate scan when its candidates can fill
   // this page.
@@ -627,7 +664,7 @@ function queryContextImpl(
   // Off by default: only an explicit `prefilter: true` pays the recall risk.
   const prefilterCandidates =
     options.prefilter === true && queryTokens.length > 0
-      ? collectUnionCandidates(store, query, limit)
+      ? collectUnionCandidates(store, sanitizedQuery, limit)
       : undefined;
 
   let narrowed = prefilterCandidates ? narrow(prefilterCandidates) : undefined;
@@ -644,10 +681,10 @@ function queryContextImpl(
   const undeterminedEntries = narrowed.undetermined;
   withheld.push(...narrowed.withheld);
 
-  const scored = sortCandidates(entries, queryTokens, now, options.semanticScores, options.workspaceRoot);
+  const scored = sortCandidates(entries, queryTokens, now, options.semanticScores, options.workspaceRoot, validAsOfMs);
   const scoredUndetermined =
     options.as_of !== undefined && undeterminedEntries.length > 0
-      ? sortCandidates(undeterminedEntries, queryTokens, now, options.semanticScores, options.workspaceRoot)
+      ? sortCandidates(undeterminedEntries, queryTokens, now, options.semanticScores, options.workspaceRoot, validAsOfMs)
       : [];
 
   // R23: Record access for top results (updates last_accessed_at and access_count).
@@ -786,8 +823,15 @@ function queryContextImpl(
   // before anything else touches them, so a caller mutating a returned entry
   // cannot change what the next query sees (#409's contract, now applied to the
   // scored path as well).
+  const expiryClock = validAsOfMs ?? now;
   for (let i = 0; i < results.length; i++) {
-    results[i] = { ...results[i], entry: { ...results[i].entry } };
+    const entryCopy = { ...results[i].entry };
+    const expired = isExpired(entryCopy, expiryClock);
+    results[i] = {
+      ...results[i],
+      entry: entryCopy,
+      ...(expired ? { expired: true, expired_label: "[EXPIRED]" } : {}),
+    };
   }
 
   if (options.autoRehydrate) {

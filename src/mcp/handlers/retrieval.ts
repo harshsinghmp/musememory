@@ -44,8 +44,17 @@ import { loadEntities, findEntity, findRelatedEntities } from "../../entities/in
 import { buildPageIndex, searchPageIndex, loadPageIndex, deletePageIndex } from "../../pageindex/index.ts";
 import { recordRetrievals } from "../../quality/index.ts";
 import type { MemoryEntry } from "../../types.ts";
+import type { ScoredEntry } from "../../retrieval/contracts.ts";
 import { toolResult, toolResultStructured, toolError, parseRequiredId, type ToolResultLike } from "../tool-result.ts";
 import type { DispatchContext } from "./context.ts";
+
+function serializeScoredEntry(r: ScoredEntry): Record<string, unknown> {
+  return {
+    ...r.entry,
+    score: r.score,
+    ...(r.expired ? { expired: true, expired_label: r.expired_label ?? "[EXPIRED]" } : {}),
+  };
+}
 
 /**
  * Every tool name this module claims.
@@ -135,6 +144,7 @@ export async function handleRetrievalTool(
           // while the untiered path returned the historical one.
           depth: a.depth ? (String(a.depth) as "L1" | "L2" | "L3") : undefined,
           as_of: a.as_of ? String(a.as_of) : undefined,
+          includeExpired: a.include_expired === true,
           minVeracity: a.min_veracity as any,
         })
       : formatPromptContext(activeStore, activeMemoryDir, queryStr, {
@@ -147,6 +157,7 @@ export async function handleRetrievalTool(
           verified: a.verified === true,
           depth: a.depth ? (String(a.depth) as "L1" | "L2" | "L3") : undefined,
           as_of: a.as_of ? String(a.as_of) : undefined,
+          includeExpired: a.include_expired === true,
           minVeracity: a.min_veracity as any,
         });
 
@@ -191,7 +202,7 @@ export async function handleRetrievalTool(
     // the text block can never drift apart.
     return toolResultStructured({
       markdown: finalMarkdown,
-      entries: formatted.entries.map((r) => ({ ...r.entry, score: r.score })),
+      entries: formatted.entries.map(serializeScoredEntry),
       total_tokens_used: formatted.totalTokensUsed,
       constraints: formatted.constraints,
       user_profile: formatted.userProfile,
@@ -200,7 +211,7 @@ export async function handleRetrievalTool(
       mode: formatted.mode,
       no_confident_match: formatted.no_confident_match,
       as_of: formatted.as_of,
-      undetermined: formatted.undetermined?.map((r) => ({ ...r.entry, score: r.score })),
+      undetermined: formatted.undetermined?.map(serializeScoredEntry),
     });
   }
   case "memory_checkpoint": {
@@ -246,6 +257,7 @@ export async function handleRetrievalTool(
         limit: clampLimit(a.limit, 10, 100, 1),
         tokenBudget: typeof a.token_budget === "number" ? a.token_budget : undefined,
         includeSuperseded: a.include_superseded === true,
+        includeExpired: a.include_expired === true,
         type: a.type ? String(a.type) : undefined,
         status: a.status ? String(a.status) : undefined,
         verified: a.verified === true,
@@ -260,7 +272,7 @@ export async function handleRetrievalTool(
       // #495: the `at_time` branch returns the same object shape minus
       // `withheld`, so it shares the search output schema.
       return toolResultStructured({
-        results: res.results.map((r) => ({ ...r.entry, score: r.score })),
+        results: res.results.map(serializeScoredEntry),
         source: res.mode,
         stale: res.stale ?? false,
         from_cache: res.fromCache ?? false,
@@ -269,7 +281,7 @@ export async function handleRetrievalTool(
         mode: res.confidence_mode ?? (res.no_confident_match ? "no_confident_match" : "confident_match"),
         no_confident_match: res.no_confident_match ?? false,
         as_of: res.as_of,
-        undetermined: res.undetermined?.map((r) => ({ ...r.entry, score: r.score })),
+        undetermined: res.undetermined?.map(serializeScoredEntry),
       });
     }
     const mode = a.hybrid === true ? "hybrid" : a.tree === true ? "tree" : "auto";
@@ -280,6 +292,7 @@ export async function handleRetrievalTool(
       tokenBudget: typeof a.token_budget === "number" ? a.token_budget : undefined,
       includeSuperseded: a.include_superseded === true,
       includeConflicted: a.include_conflicted === true,
+      includeExpired: a.include_expired === true,
       type: a.type ? String(a.type) : undefined,
       status: a.status ? String(a.status) : undefined,
       verified: a.verified === true,
@@ -298,7 +311,7 @@ export async function handleRetrievalTool(
     // withheld; `withheld` is optional in the output schema for exactly this
     // reason (the `at_time` branch above does not set it).
     return toolResultStructured({
-      results: res.results.map((r) => ({ ...r.entry, score: r.score })),
+      results: res.results.map(serializeScoredEntry),
       source: res.mode,
       stale: res.stale ?? false,
       from_cache: res.fromCache ?? false,
@@ -307,7 +320,7 @@ export async function handleRetrievalTool(
       mode: res.confidence_mode ?? (res.no_confident_match ? "no_confident_match" : "confident_match"),
       no_confident_match: res.no_confident_match ?? false,
       as_of: res.as_of,
-      undetermined: res.undetermined?.map((r) => ({ ...r.entry, score: r.score })),
+      undetermined: res.undetermined?.map(serializeScoredEntry),
       withheld: res.withheld,
     });
   }

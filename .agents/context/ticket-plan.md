@@ -12,9 +12,9 @@
 | ID | Title | Priority | Wave | Status | Gate |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `T-501` | Fix the global CLI SQLite bind crash | P0 | Wave 1 code | DONE (landed via #628) | F |
-| `T-502` | Adversarial resilience metrics in the eval harness | P1 | Backlog | OPEN | F |
-| `T-503` | Pre-filter candidate pool expansion | P1 | Backlog | OPEN | F |
-| `T-504` | Query filter-token sanitization, `--expired`, and historical `--as-of` | P1 | Backlog | OPEN | F |
+| `T-502` | Adversarial resilience metrics in the eval harness | P1 | Backlog | DONE (local — PR #629) | F |
+| `T-503` | Pre-filter candidate pool expansion | P1 | Backlog | DONE (local — PR #629) | F |
+| `T-504` | Query filter-token sanitization, `--expired`, and historical `--as-of` | P1 | Backlog | DONE (local — PR #629) | F |
 | `T-505` | Open Knowledge Format (OKF v0.2) export/import | P2 | Backlog | OPEN | F |
 | `T-506` | Expiry policy presets and confidence/provenance matchers | P2 | Backlog | OPEN | F |
 | `T-507` | Per-hit verifiable receipts and incremental restore | P2 | Backlog | OPEN | F |
@@ -54,7 +54,7 @@
 
 ### `T-502` — Adversarial resilience metrics in the eval harness
 
-- **Priority**: P1 · **Status**: `OPEN` · **Wave**: Backlog
+- **Priority**: P1 · **Status**: `DONE (local — PR #629)` · **Wave**: Backlog
 - **Why**: correctness claims must include leakage, staleness, and poisoning exposure, not only recall@k.
 - **Exact scope**:
   - Extend `gradeRecallSet` in `src/quality/eval.ts` with `stale_exposure`, `poison_exposure`, `foreign_exposure`, `retrieved_tokens`, and paired bootstrap confidence intervals.
@@ -64,13 +64,13 @@
 - **Acceptance criteria**: new tests in `test/recall-eval.test.ts`; JSON output includes the axes; clean fixture = 0; each adversarial marker trips exactly its axis.
 - **Gate**: `F`.
 - **Dependencies / risks**: Keep runtime bounded under `bun test --timeout 20000`.
-- **Evidence**: _Pending._
+- **Evidence**: Implemented on `feat/v4-retrieval-eval` (PR #629, commits `3e613f8` + docs). `gradeRecallSet` now returns `stale_exposure`, `poison_exposure`, `foreign_exposure`, `retrieved_tokens`, `confidence_intervals` (recall/axes/tokens) and `paired_bootstrap` deltas when a `baseline` grade is supplied; `bootstrapConfidenceInterval` / `pairedBootstrapConfidenceInterval` are deterministic (seeded) and exported. `GoldenQuery.must_not_return` declares per-axis markers and optional `project` scope; any top-k marker hit counts as exposure and `exposureTolerance` (default 0) gates `passed`. Added `test/fixtures/adversarial/fixtures.json` (5 clean entries / 3 clean queries; 3 adversarial entries / 3 adversarial queries) without touching the frozen corpus hash, and forwarded the fields through `src/benchmark/suite.ts` + `scripts/benchmark-retrieval.ts`. `test/recall-eval.test.ts` proves clean exposure is 0, each adversarial marker trips only its own axis, paired CIs are positive, and JSON includes every axis. Verified: targeted T-502/T-503/T-504 files `11 pass / 0 fail / 138 assertions`; full suite `2104 pass / 0 fail / 12400 assertions / 311 files`; `bun run typecheck`.
 
 ---
 
 ### `T-503` — Pre-filter candidate pool expansion
 
-- **Priority**: P1 · **Status**: `OPEN` · **Wave**: Backlog
+- **Priority**: P1 · **Status**: `DONE (local — PR #629)` · **Wave**: Backlog
 - **Why**: date/confidence/status post-filters currently slice the candidate list too early, producing "timeline amnesia".
 - **Exact scope**:
   - `src/retrieval/candidates.ts` already over-fetches: `PREFILTER_OVERFETCH_MULTIPLIER = 20`, `PREFILTER_MIN_CANDIDATES = 200`. **Do not add a smaller 4x/40 helper and do not lower these constants** — that would regress the existing union/prefilter path.
@@ -80,13 +80,13 @@
 - **Acceptance criteria**: a test store with 100 newer irrelevant entries and 5 older matching entries returns the older matches when a date/status filter is active; no duplicate work; p50 regression < 10% on the existing benchmark.
 - **Gate**: `F`.
 - **Dependencies / risks**: Respect ADR-014 defaults.
-- **Evidence**: _Pending._
+- **Evidence**: Verification finding — the early slice did not reproduce. `src/retrieval/candidates.ts` already exports `PREFILTER_OVERFETCH_MULTIPLIER = 20` and `PREFILTER_MIN_CANDIDATES = 200`, and the temporal/status/expiry gate path in `queryContext` already filters the wider pool before the final `limit`; no production code changed and no constants were lowered. Added `test/t503_prefilter_pool.test.ts` (3 tests) pinning it: 100 newer entries + 5 older matches return all 5 older ids under an `as_of` filter on both the full-store and opt-in prefilter paths; under `status: "confirmed"` against 100 newer candidates; and through `hybridSearch` on default vec, union, and additive scoring against 100 newer superseded rows. `collectUnionCandidates` surfaces all 105 entries with no duplicates, proving the window is not clipped to 40. Because the diff is test-only, there is no p50 delta; the ADR-014 defaults and scoring are untouched. Verified in the same PR #629 gate (`2104 pass / 0 fail / 12400 assertions / 311 files`).
 
 ---
 
 ### `T-504` — Query filter-token sanitization, `--expired`, and historical `--as-of`
 
-- **Priority**: P1 · **Status**: `OPEN` · **Wave**: Backlog
+- **Priority**: P1 · **Status**: `DONE (local — PR #629)` · **Wave**: Backlog
 - **Why**: leading `#` filter syntax is misread as a search token; expired beliefs vanish from historical reconstruction.
 - **Exact scope**:
   - Sanitize leading `#` tokens in search queries unless the token is a known language token (`C#`, `F#`) or an intentional tag.
@@ -97,7 +97,7 @@
 - **Acceptance criteria**: tests for `C#`/`F#` preservation, `#foo` stripping, expired labeling, and as-of reconstruction across a later expiry.
 - **Gate**: `F`.
 - **Dependencies / risks**: Must run `bun run claims:generate` if CLI flags or MCP schemas change.
-- **Evidence**: _Pending._
+- **Evidence**: Implemented on `feat/v4-retrieval-eval` (PR #629, commit `f5cc7ad`). `src/retrieval/query_sanitize.ts` adds `sanitizeSearchQuery` / `isKnownHashLanguageToken`; `tokenize` recognizes `C#`/`F#` as single tokens; `buildSafeFtsQuery` and `queryContext` share the sanitizer, and explicit `options.tags` count as intentional tags. `isExpired` now evaluates `expired_at`/`expires_at` against a supplied clock; `evaluateAsOf` reconstructs a belief retired by expiry as valid before that expiry; `sortCandidates`/`computeFactors` apply a historical status instead of the expired penalty when `as_of` precedes expiration; `RetrievalEngine` skips tree/hybrid index modes for `as_of` and labels expired hits. CLI `recall`/`search`/`context` gained `--expired` and `--as-of`; MCP `get_context`/`search`/`memory_recall` gained `include_expired` (and `memory_recall` `as_of`), serialized with `[EXPIRED]`. Tests in `test/t504_query_sanitize_expired_asof.test.ts` cover C#/F# preservation, `#foo` stripping, intentional tags, default exclusion vs. `--expired` inclusion, labels in markdown/tiered/CLI/MCP output, and as-of reconstruction at t1 vs. exclusion at t3. Review fixed two test-only bugs (wrong hardcoded type badge; CLI store-layout mismatch). Verified: `2104 pass / 0 fail / 12400 assertions / 311 files`; `typecheck`; `claims`/`cli`/`docs`/`changelog`/`attribution` checks.
 
 ---
 

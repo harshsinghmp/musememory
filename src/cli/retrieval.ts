@@ -1,7 +1,7 @@
 import { preflightContext, DEFAULT_TOKEN_BUDGET } from "../hooks/preflight.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { queryContext, formatPromptContext, VERACITY_RANK_WEIGHTS, type DisclosureDepth } from "../retrieval.ts";
+import { queryContext, formatPromptContext, isExpired, VERACITY_RANK_WEIGHTS, type DisclosureDepth } from "../retrieval.ts";
 import { queryTieredContext, type RetrievalTier } from "../retrieval/tiered.ts";
 import { hybridSearch } from "../vector.ts";
 import { searchTree, buildTreeIndex, loadTreeIndex } from "../retrieval/index.ts";
@@ -33,6 +33,16 @@ export async function handleContextCommand({ positional, flags }: ParsedArgs): P
   const limit = parseInt(flags["limit"] ?? String(DEFAULT_CONTEXT_LIMIT), 10) || DEFAULT_CONTEXT_LIMIT;
   const tokenBudget = flags["token-budget"] ? parseInt(flags["token-budget"], 10) : undefined;
   const query = positional[0] ?? "";
+  const includeExpired = flags["expired"] === "true" || flags["include-expired"] === "true";
+  const asOf = flags["as-of"];
+  let expiryClock = Date.now();
+  if (asOf !== undefined) {
+    const parsed = Date.parse(asOf);
+    if (Number.isNaN(parsed)) {
+      return usageError("--as-of must be a valid timestamp");
+    }
+    expiryClock = parsed;
+  }
   const depth = flags["depth"] as DisclosureDepth | undefined;
   if (depth && depth !== "L1" && depth !== "L2" && depth !== "L3") {
     return usageError("--depth must be one of L1|L2|L3");
@@ -47,6 +57,8 @@ export async function handleContextCommand({ positional, flags }: ParsedArgs): P
       tokenBudget: tokenBudget ?? (flags["budget"] ? parseInt(flags["budget"], 10) : undefined),
       project: flags["project"],
       includeSuperseded: false,
+      includeExpired,
+      as_of: asOf,
       type: flags["type"],
       types: agentTypes,
       tags: agentTags,
@@ -64,6 +76,8 @@ export async function handleContextCommand({ positional, flags }: ParsedArgs): P
       tokenBudget,
       project: flags["project"],
       includeSuperseded: false,
+      includeExpired,
+      as_of: asOf,
       type: flags["type"],
       types: agentTypes,
       tags: agentTags,
@@ -79,13 +93,15 @@ export async function handleContextCommand({ positional, flags }: ParsedArgs): P
     tokenBudget,
     project: flags["project"],
     includeSuperseded: false,
+    includeExpired,
+    as_of: asOf,
     type: flags["type"],
     types: agentTypes,
     tags: agentTags,
     status: flags["status"],
     verified: flags["verified"] === "true",
   });
-  for (const r of res.results) printEntry(r.entry);
+  for (const r of res.results) printEntry(r.entry, false, expiryClock);
   return 0;
 }
 
@@ -95,9 +111,19 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
   if (positional.length === 0) return usageError("search requires a query");
   const limit = parseInt(flags["limit"] ?? "10", 10) || 10;
   const tokenBudget = flags["token-budget"] ? parseInt(flags["token-budget"], 10) : undefined;
+  const includeExpired = flags["expired"] === "true" || flags["include-expired"] === "true";
+  const asOf = flags["as-of"];
+  let expiryClock = Date.now();
+  if (asOf !== undefined) {
+    const parsed = Date.parse(asOf);
+    if (Number.isNaN(parsed)) {
+      return usageError("--as-of must be a valid timestamp");
+    }
+    expiryClock = parsed;
+  }
 
   // Tree-indexed retrieval path
-  if (flags["tree"] === "true") {
+  if (flags["tree"] === "true" && asOf === undefined) {
     let index = loadTreeIndex(ctx.memoryDir);
     if (!index) {
       console.log("no tree index found — building tree index now");
@@ -120,7 +146,7 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
   }
 
   // Hybrid vector+BM25 path (requires a built index)
-  if (flags["hybrid"] === "true") {
+  if (flags["hybrid"] === "true" && asOf === undefined) {
     // Issue #498: `--hybrid` applies the same recall-time freshness gate AND the
     // same trust/veracity/revalidation gates as `get_context`. The workspace root
     // is the one the CLI resolved, not the store's parent, so cited paths resolve
@@ -169,6 +195,7 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
       limit,
       project: flags["project"],
       workspaceRoot: ctx.root,
+      includeExpired,
       includeDrifted: flags["include-drifted"] === "true",
       includeUntrusted: flags["include-untrusted"] === "true",
       minVeracity,
@@ -179,8 +206,10 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
       console.error("no vector index found — run 'memory reindex' first; falling back to live scoring");
     } else {
       for (const r of hybrid) {
-        const badge = r.entry.status !== "active" ? ` [${r.entry.status}]` : "";
-        console.log(`- ${r.entry.id}${badge} score=${r.score.toFixed(3)} cos=${r.cosine.toFixed(3)} bm25=${r.bm25.toFixed(3)} (${r.entry.project}) ${r.entry.title}`);
+        const expired = isExpired(r.entry, expiryClock);
+        const statusBadge = r.entry.status !== "active" && r.entry.status !== "expired" ? ` [${r.entry.status}]` : "";
+        const expiredBadge = expired ? " [EXPIRED]" : "";
+        console.log(`- ${r.entry.id}${statusBadge}${expiredBadge} score=${r.score.toFixed(3)} cos=${r.cosine.toFixed(3)} bm25=${r.bm25.toFixed(3)} (${r.entry.project}) ${r.entry.title}`);
         console.log(`  ${r.entry.content}`);
       }
       console.log(`source=hybrid count=${hybrid.length}`);
@@ -194,13 +223,17 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
     project: flags["project"],
     includeSuperseded: flags["include-superseded"] === "true",
     includeConflicted: flags["include-conflicted"] === "true",
+    includeExpired,
+    as_of: asOf,
     type: flags["type"],
     status: flags["status"],
     verified: flags["verified"] === "true",
   });
   for (const r of res.results) {
-    const badge = r.entry.status !== "active" ? ` [${r.entry.status}]` : "";
-    console.log(`- ${r.entry.id}${badge} score=${r.score.toFixed(3)} (${r.entry.project}) ${r.entry.title}`);
+    const expired = r.expired || isExpired(r.entry, expiryClock);
+    const statusBadge = r.entry.status !== "active" && r.entry.status !== "expired" ? ` [${r.entry.status}]` : "";
+    const expiredBadge = expired ? " [EXPIRED]" : "";
+    console.log(`- ${r.entry.id}${statusBadge}${expiredBadge} score=${r.score.toFixed(3)} (${r.entry.project}) ${r.entry.title}`);
     console.log(`  ${r.entry.content}`);
   }
   console.log(`source=${res.source} stale=${res.stale} count=${res.results.length}${res.totalTokensUsed ? ` tokens=${res.totalTokensUsed}` : ""}`);
@@ -213,17 +246,29 @@ export async function handleRecallCommand({ positional, flags }: ParsedArgs): Pr
   const query = positional[0] ?? "";
   const limit = parseInt(flags["limit"] ?? String(DEFAULT_CONTEXT_LIMIT), 10) || DEFAULT_CONTEXT_LIMIT;
   const tokenBudget = flags["token-budget"] ? parseInt(flags["token-budget"], 10) : undefined;
+  const includeExpired = flags["expired"] === "true" || flags["include-expired"] === "true";
+  const asOf = flags["as-of"];
+  let expiryClock = Date.now();
+  if (asOf !== undefined) {
+    const parsed = Date.parse(asOf);
+    if (Number.isNaN(parsed)) {
+      return usageError("--as-of must be a valid timestamp");
+    }
+    expiryClock = parsed;
+  }
   const res = queryContext(ctx.store, query, {
     limit,
     tokenBudget,
     project: flags["project"],
     includeSuperseded: false,
+    includeExpired,
+    as_of: asOf,
     type: flags["type"],
     status: flags["status"],
     verified: flags["verified"] === "true",
     associative: flags["associative"] === "true",
   });
-  for (const r of res.results) printEntry(r.entry);
+  for (const r of res.results) printEntry(r.entry, false, expiryClock);
   if (res.associated && res.associated.length > 0) {
     console.log("associated:");
     for (const node of res.associated) console.log(`  ${node.id} (depth ${node.depth})`);
