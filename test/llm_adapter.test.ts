@@ -189,6 +189,20 @@ describe("T-513: Opt-in LLM adapter & workflows", () => {
     ).rejects.toMatchObject({ name: "LlmError", code: "RESPONSE_TOO_LARGE" });
   });
 
+  test("redirect responses are rejected and never followed (SSRF defense)", async () => {
+    const client = createLlmClient({ url: mockBaseUrl(), model: "mock-model" });
+    serverHandler = () =>
+      new Response(null, {
+        status: 302,
+        headers: { location: `http://127.0.0.1:${server!.port}/v1/chat/completions` },
+      });
+
+    await expect(
+      client.complete({ messages: [{ role: "user", content: "redirect" }] }),
+    ).rejects.toMatchObject({ name: "LlmError", code: "HTTP_ERROR", status: 302 });
+    expect(serverHits).toBe(1);
+  });
+
   test("API key is sent as Bearer token from env and redacted from errors and settings", async () => {
     const fakeKey = ["TEST", "ONLY", "KEY", "9876543210abcdef"].join("_");
     setSettings(memoryDir, {

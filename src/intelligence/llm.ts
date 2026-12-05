@@ -271,6 +271,8 @@ export function createLlmClient(
             stream: false,
           }),
           signal: controller.signal,
+          // SSRF defense: never follow a 3xx to a different host/scheme.
+          redirect: "manual",
         });
       } catch (err: unknown) {
         clearTimeout(timer);
@@ -288,6 +290,18 @@ export function createLlmClient(
       }
 
       try {
+        if (res.status >= 300 && res.status < 400) {
+          try {
+            await res.body?.cancel();
+          } catch {}
+          const location = res.headers.get("location");
+          throw new LlmError(
+            "HTTP_ERROR",
+            `LLM endpoint returned a redirect (HTTP ${res.status})${location ? ` to ${location.slice(0, 200)}` : ""}; redirects are disabled for SSRF safety`,
+            { status: res.status, redactToken: resolvedToken },
+          );
+        }
+
         if (!res.ok) {
           let errDetail = "";
           try {

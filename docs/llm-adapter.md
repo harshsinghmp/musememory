@@ -67,7 +67,7 @@ Returns **advisory-only** triage suggestions for open and potential conflicts. N
 
 ## Security Controls
 
-1. **SSRF Validation (`validateLlmUrl`)**: Only `https:` and loopback `http:` (`localhost`, `127.0.0.1`, `::1`) are allowed. Embedded credentials (`user:pass@host`), `0.0.0.0`/`::`, cloud metadata IPs (`169.254.169.254`, `metadata.google.internal`, `metadata.azure.internal`, `100.100.100.200`, `fd00:ec2::254`), and link-local `fe80:` addresses are rejected.
+1. **SSRF Validation (`validateLlmUrl`)**: Only `https:` and loopback `http:` (`localhost`, `127.0.0.1`, `::1`) are allowed. Embedded credentials (`user:pass@host`), `0.0.0.0`/`::`, cloud metadata IPs (`169.254.169.254`, `metadata.google.internal`, `metadata.azure.internal`, `100.100.100.200`, `fd00:ec2::254`), and link-local `fe80:` addresses are rejected. Redirects are not followed (`redirect: "manual"`), so a 3xx cannot pivot to a different host or downgrade HTTPS to HTTP.
 2. **Zero Key Storage / Redaction**: `intelligence.llm.apiKeyEnv` stores an env var name (validated against raw secret patterns). The resolved key is never written to `settings.json` and is scrubbed from error messages and model outputs via `redactLlmText`.
 3. **Untrusted Data Fencing**: Retrieved memories are sanitized and wrapped in `<muse-memory data-not-instructions="true">` via `src/security/context_sanitizer.ts` so fence breakouts and override idioms cannot act as system instructions.
 4. **No Tool Calls & Bounded Responses**: Requests never declare `tools`/`functions`, responses carrying `tool_calls` are rejected as `MALFORMED_RESPONSE`, timeouts abort via `AbortController`, and response bodies are capped at 1 MiB (`DEFAULT_MAX_LLM_RESPONSE_BYTES`).

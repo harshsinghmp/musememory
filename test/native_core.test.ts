@@ -13,7 +13,7 @@ import {
   sha256NativeOrTs,
 } from "../src/native/index.ts";
 import { buildNativeCore } from "../scripts/build-native.ts";
-import { openStore, propose } from "../src/store.ts";
+import { closeStore, openStore, propose } from "../src/store.ts";
 import { setSettings } from "../src/settings/index.ts";
 import { hybridSearch, rebuildIndex, saveIndex } from "../src/vector.ts";
 import { setVecLoaderMode } from "../src/vector/vec-index.ts";
@@ -34,6 +34,13 @@ function makeDeterministicRandomVectors(count: number, dims: number, seed = 42):
 describe("T-511: Hybrid Rust native core facade & TypeScript fallback", () => {
   let tmpDir: string;
   let memoryDir: string;
+  let openedStores: Array<ReturnType<typeof openStore>> = [];
+
+  const openTestStore = () => {
+    const store = openStore(memoryDir);
+    openedStores.push(store);
+    return store;
+  };
 
   beforeEach(() => {
     resetNativeCoreCache();
@@ -41,7 +48,13 @@ describe("T-511: Hybrid Rust native core facade & TypeScript fallback", () => {
     memoryDir = join(tmpDir, ".memory");
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    // Windows locks open SQLite files, so close before removing the temp store.
+    for (const store of openedStores.splice(0)) {
+      try {
+        await closeStore(store);
+      } catch {}
+    }
     setVecLoaderMode("auto");
     resetNativeCoreCache();
     if (existsSync(tmpDir)) {
@@ -104,7 +117,7 @@ describe("T-511: Hybrid Rust native core facade & TypeScript fallback", () => {
   });
 
   test("hybridSearch respects retrieval.nativeAcceleration=true via fallback when native is absent", () => {
-    const store = openStore(memoryDir);
+    const store = openTestStore();
     propose(store, {
       title: "Redis cache eviction",
       content: "Configure maxmemory-policy allkeys-lru on Redis cache nodes.",
