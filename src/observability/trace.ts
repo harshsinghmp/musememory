@@ -38,6 +38,7 @@
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
+import { redactSecrets } from "../secrets.ts";
 
 /** OTel attribute values we accept. `undefined`/`null` are dropped, not stringified. */
 export type SpanAttributeValue = string | number | boolean | null | undefined;
@@ -118,22 +119,22 @@ function round(value: number): number {
   return Math.round(value * 1000) / 1000;
 }
 
-/** Drop nullish attributes; keep OTel primitives as-is. */
+/** Drop nullish attributes; keep OTel primitives and redact secrets in strings. */
 function cleanAttributes(attributes: SpanAttributes | undefined): Record<string, string | number | boolean> {
   const out: Record<string, string | number | boolean> = {};
   if (!attributes) return out;
   for (const [key, value] of Object.entries(attributes)) {
     if (value === null || value === undefined) continue;
-    out[key] = value;
+    out[key] = typeof value === "string" ? redactSecrets(value) : value;
   }
   return out;
 }
 
 function errorAttributes(err: unknown): Record<string, string> {
   if (err instanceof Error) {
-    return { "error.message": err.message, "error.type": err.name || "Error" };
+    return { "error.message": redactSecrets(err.message), "error.type": err.name || "Error" };
   }
-  return { "error.message": String(err), "error.type": typeof err };
+  return { "error.message": redactSecrets(String(err)), "error.type": typeof err };
 }
 
 function writeLine(line: string): void {

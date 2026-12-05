@@ -752,7 +752,7 @@ export function collectLoops(
       });
     }
   }
-  report.memories.sort((a, b) => (b.ageDays ?? 0) - (a.ageDays ?? 0));
+  report.memories.sort((a, b) => (b.ageDays ?? 0) - (a.ageDays ?? 0) || a.label.localeCompare(b.label));
 
   // 3. Active constraints in CURRENT.md
   for (const c of getCurrent(memoryDir)) {
