@@ -96,19 +96,21 @@ Keep the host `./.memory` directory private (`chmod 0700 ./.memory`). The multi-
 # Build the multi-stage runtime image (prod dependencies + dist bundle only)
 docker build -t musememory .
 
-# Run MCP stdio against the pinned host store
+# Run MCP stdio against the pinned host store.
+# --user keeps the 0700 host directory writable without chowning it to the image's muse UID.
 mkdir -p .memory && chmod 0700 .memory
-docker run --rm -i -e MEMORY_DIR=/data/.memory -v "$(pwd)/.memory:/data/.memory" musememory
+docker run --rm -i --user "$(id -u):$(id -g)" -e MEMORY_DIR=/data/.memory -v "$(pwd)/.memory:/data/.memory" musememory
 
-# Or use docker-compose.yml (mounts ./.memory:/data/.memory with MEMORY_DIR=/data/.memory)
-docker compose run --rm -i musememory
+# Or use docker-compose.yml (mounts ./.memory:/data/.memory with MEMORY_DIR=/data/.memory).
+# Compose maps ${MUSE_UID:-1000}:${MUSE_GID:-1000}; pass your own IDs when they differ.
+MUSE_UID=$(id -u) MUSE_GID=$(id -g) docker compose run --rm -i musememory
 
 # Run the healthcheck against the mounted store
-docker run --rm -e MEMORY_DIR=/data/.memory -v "$(pwd)/.memory:/data/.memory" musememory doctor --json
+docker run --rm --user "$(id -u):$(id -g)" -e MEMORY_DIR=/data/.memory -v "$(pwd)/.memory:/data/.memory" musememory doctor --json
 ```
 
 > [!NOTE]
-> If your host user UID differs from `10001` on a `0700` `./.memory` mount, pass `--user "$(id -u):$(id -g)"` to `docker run` or adjust ownership of the dedicated host store directory so the container process can read/write SQLite WAL files cleanly.
+> The image itself defaults to non-root `muse` (UID `10001`) for container-owned volumes. When bind-mounting a private `0700` `./.memory`, the `--user "$(id -u):$(id -g)"` flag (or Compose's `MUSE_UID`/`MUSE_GID`) makes the process run as the host owner, so SQLite WAL files stay writable without `chown`ing the store to `10001`.
 
 ---
 

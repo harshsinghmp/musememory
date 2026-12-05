@@ -18,6 +18,7 @@ describe("Dockerfile and docker-compose contract (T-514)", () => {
         stdin_open?: boolean;
         tty?: boolean;
         command?: string[];
+        user?: string;
       };
     };
   };
@@ -71,5 +72,15 @@ describe("Dockerfile and docker-compose contract (T-514)", () => {
     expect(svc?.stdin_open).toBe(true);
     expect(svc?.tty).toBe(true);
     expect(svc?.command).toEqual(["mcp"]);
+  });
+
+  it("maps the host UID/GID by default so a private 0700 bind mount stays writable", () => {
+    const svc = compose.services?.musememory;
+    expect(svc?.user).toContain("MUSE_UID");
+    expect(svc?.user).toContain("MUSE_GID");
+    expect(svc?.user).not.toBe("0:0");
+
+    const readme = readFileSync(join(ROOT, "README.md"), "utf8");
+    expect(readme).toContain('--user "$(id -u):$(id -g)"');
   });
 });

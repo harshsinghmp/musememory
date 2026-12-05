@@ -346,15 +346,17 @@ curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/script
 git clone https://github.com/harshsinghmp/musememory.git && cd musememory
 docker build -t musememory .
 
-# Pin your private host store (chmod 0700 ./.memory) as /data/.memory via MEMORY_DIR (no MUSE_HOME)
+# Pin your private host store (chmod 0700 ./.memory) as /data/.memory via MEMORY_DIR (no MUSE_HOME).
+# --user keeps the 0700 host directory writable without chowning it to the image's muse UID.
 mkdir -p .memory && chmod 0700 .memory
-docker run --rm -i -e MEMORY_DIR=/data/.memory -v "$(pwd)/.memory:/data/.memory" musememory
+docker run --rm -i --user "$(id -u):$(id -g)" -e MEMORY_DIR=/data/.memory -v "$(pwd)/.memory:/data/.memory" musememory
 
-# Or run via Docker Compose (mounts ./.memory:/data/.memory, sets MEMORY_DIR=/data/.memory, command: ["mcp"])
-docker compose run --rm -i musememory
+# Or run via Docker Compose (mounts ./.memory:/data/.memory, sets MEMORY_DIR=/data/.memory, command: ["mcp"]).
+# Compose maps ${MUSE_UID:-1000}:${MUSE_GID:-1000}; pass your own IDs when they differ.
+MUSE_UID=$(id -u) MUSE_GID=$(id -g) docker compose run --rm -i musememory
 
 # On-demand CLI healthcheck against the pinned volume (no background daemon)
-docker run --rm -e MEMORY_DIR=/data/.memory -v "$(pwd)/.memory:/data/.memory" musememory doctor --json
+docker run --rm --user "$(id -u):$(id -g)" -e MEMORY_DIR=/data/.memory -v "$(pwd)/.memory:/data/.memory" musememory doctor --json
 ```
 
 ---

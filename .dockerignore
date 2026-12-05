@@ -10,6 +10,8 @@
 .vscode
 node_modules
 dist
+crates
+target
 apps
 !apps/website/package.json
 test

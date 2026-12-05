@@ -3,6 +3,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    # Run as the host UID/GID so a private 0700 host ./.memory stays writable
+    # without chowning the store to the image's muse user (10001).
+    user: "${MUSE_UID:-1000}:${MUSE_GID:-1000}"
     environment:
       # MEMORY_DIR pins the mounted directory as the resolved store root.
       # Keep host ./.memory private (chmod 0700).

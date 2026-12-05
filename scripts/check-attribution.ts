@@ -38,6 +38,7 @@ const SCAN_ROOTS = [
   ".agents/context",
   ".agents/standards",
   ".agents/skills",
+  "skills",
   "scripts",
 ];
 
