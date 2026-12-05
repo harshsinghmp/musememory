@@ -17,10 +17,10 @@
 | `T-504` | Query filter-token sanitization, `--expired`, and historical `--as-of` | P1 | Backlog | DONE (landed via #629) | F |
 | `T-505` | Open Knowledge Format (OKF v0.2) export/import | P2 | Backlog | DONE (landed via #630) | F |
 | `T-506` | Expiry policy presets and confidence/provenance matchers | P2 | Backlog | DONE (landed via #630) | F |
-| `T-507` | Per-hit verifiable receipts and incremental restore | P2 | Backlog | OPEN | F |
-| `T-508` | `UserPromptSubmit` auto-recall and TTY-only `autoSave` consent | P2 | Backlog | OPEN | F |
-| `T-509` | Opt-in `PostToolUse` narration | P3 | Backlog | OPEN | U |
-| `T-510` | OTel span bridge and deterministic daily summary | P2 | Backlog | OPEN | F |
+| `T-507` | Per-hit verifiable receipts and incremental restore | P2 | Backlog | DONE (local — PR pending) | F |
+| `T-508` | `UserPromptSubmit` auto-recall and TTY-only `autoSave` consent | P2 | Backlog | DONE (local — PR pending) | F |
+| `T-509` | Opt-in `PostToolUse` narration | P3 | Backlog | DONE (local — PR pending) | U |
+| `T-510` | OTel span bridge and deterministic daily summary | P2 | Backlog | DONE (local — PR pending) | F |
 | `T-511` | Hybrid Rust native core (phase 1) | P1 | Wave 2 | BLOCKED (local toolchain; scaffold landed, 3-OS CI parity green) | F + native CI |
 | `T-512` | Lightweight project-selector widget | P2 | Wave 2 (phase 1) | DONE (Phase 1 landed via #627; Phase 2 queued) | U / F |
 | `T-513` | Opt-in LLM adapter | P1 | Wave 2 | DONE (landed via #627) | F |
@@ -137,7 +137,7 @@
 
 ### `T-507` — Per-hit verifiable receipts and incremental restore
 
-- **Priority**: P2 · **Status**: `OPEN` · **Wave**: Backlog
+- **Priority**: P2 · **Status**: `DONE (local — PR pending)` · **Wave**: Backlog
 - **Why**: every served hit should carry a content hash and audit handle; restore should be idempotent.
 - **Exact scope**:
   - Add `content_hash`, `audit_seq`, and optional `merkle_proof` handles to recall hit serialization, additively (no breaking shape change).
@@ -147,13 +147,13 @@
 - **Acceptance criteria**: receipts match stored hashes; restore twice yields `skipped == total` on the second run; one corrupt file reports `failed` without aborting the rest.
 - **Gate**: `F`.
 - **Dependencies / risks**: Must preserve `0600`/`0700` store permissions and tombstone guards (`storage/memory-writes.ts`).
-- **Evidence**: _Pending._
+- **Evidence**: Implemented on `feat/v4-receipts-hooks` (`884a0b8`). Added monotonic `seq` tracking + `getAuditReceipts` (`src/audit.ts`, `src/types.ts`), shared `src/retrieval/receipts.ts`, additive `content_hash`, `audit_seq`, and optional `merkle_proof` serialization across MCP (`search`, `memory_recall`, `get_context`, `memory_ranked_retrieval`) and CLI (`recall`, `search`, `context`), and `restoreFromMirror` (`src/store/lifecycle.ts`, `memory restore --from-mirror [--json]`, `StoreOptions.skipHydrate`) preserving `0600`/`0700` permissions and tombstone guards while failing loud on corrupt YAML without aborting the rest. Covered by `test/t507_receipts_restore.test.ts` (4 pass).
 
 ---
 
 ### `T-508` — `UserPromptSubmit` auto-recall and TTY-only `autoSave` consent
 
-- **Priority**: P2 · **Status**: `OPEN` · **Wave**: Backlog
+- **Priority**: P2 · **Status**: `DONE (local — PR pending)` · **Wave**: Backlog
 - **Why**: per-turn recall without letting an agent silently enable saving.
 - **Exact scope**:
   - Add `UserPromptSubmit` to `src/hooks/pack.ts`; inject top hits inside a fenced `<memory-context>` block; strip/escape injection markup; skip trivial prompts.
@@ -163,13 +163,13 @@
 - **Acceptance criteria**: hook output is fenced and escaped; pending state blocks auto-save; non-TTY never flips to true; tests cover all three states.
 - **Gate**: `F`.
 - **Dependencies / risks**: Must honor ADR-006 (harness opt-in) and `src/security/fencing.ts`.
-- **Evidence**: _Pending._
+- **Evidence**: Implemented on `feat/v4-receipts-hooks` (`9f56cd4`). Added `src/security/fencing.ts` (`wrapMemoryContext`, `sanitizeMemoryContextContent`), `UserPromptSubmit` in `src/hooks/pack.ts` (`memory hooks user-prompt-submit` / `consent`), `autoSave: true | false | "pending"` (default `"pending"`) in settings schema/defaults/loader with `resolveAutoSaveState` (`MUSE_AUTO_SAVE=0` override immunity, `pending`/`false` blocking PostToolUse/Stop auto-save, `promptAutoSaveConsent` TTY-only gate, and `containsAutoSaveTrue` rejection in MCP `memory_settings_set`). Covered by `test/t508_user_prompt_submit_autosave.test.ts` (7 pass) and updated `test/hooks.test.ts` (16 pass).
 
 ---
 
 ### `T-509` — Opt-in `PostToolUse` narration
 
-- **Priority**: P3 · **Status**: `OPEN` · **Wave**: Backlog
+- **Priority**: P3 · **Status**: `DONE (local — PR pending)` · **Wave**: Backlog
 - **Why**: concise activity feedback without flooding the transcript.
 - **Exact scope**:
   - `hooks.postToolUseNarration: true` (default false).
@@ -178,13 +178,13 @@
 - **Acceptance criteria**: two identical events inside TTL emit one line; flag off emits none.
 - **Gate**: `U`.
 - **Dependencies / risks**: Fail-open hook invariant (`src/hooks/pack.ts`).
-- **Evidence**: _Pending._
+- **Evidence**: Implemented on `feat/v4-receipts-hooks` (`205bc87`). Added `hooks.postToolUseNarration` (default `false`) in settings and updated `runPostToolUseHook` (`src/hooks/pack.ts`) to emit single-line JSON `systemMessage` summaries with short-TTL atomic lockfile deduplication (`.post_tool_narration.lock.json`), fail-open error handling, and Vibeguard secret scrubbing. Covered by `test/t509_post_tool_use_narration.test.ts` (3 pass).
 
 ---
 
 ### `T-510` — OTel span bridge and deterministic daily summary
 
-- **Priority**: P2 · **Status**: `OPEN` · **Wave**: Backlog
+- **Priority**: P2 · **Status**: `DONE (local — PR pending)` · **Wave**: Backlog
 - **Why**: turn real failures into memory without an LLM or a daemon.
 - **Exact scope**:
   - Ingest `traces.ndjson` spans (error/slow/costly) into deduplicated `error` memories keyed by `sig=sha256(signature)`; reinforce confidence on repeat.
@@ -194,7 +194,7 @@
 - **Acceptance criteria**: repeated identical spans yield one memory with rising confidence; daily summary is byte-stable for a fixed store; secret scan clean.
 - **Gate**: `F`.
 - **Dependencies / risks**: Vibeguard `scanSecrets` must run before persistence.
-- **Evidence**: _Pending._
+- **Evidence**: Implemented on `feat/v4-receipts-hooks` (`aad8ba4`). Added `src/observability/bridge.ts` (`ingestTraceSpans`) and `memory traces ingest` (`src/cli/observability.ts`, `src/cli.ts`) to classify error/slow/costly spans into deduplicated `failure` memories keyed by `sig=sha256(signature)` with Bayesian confidence reinforcement and Vibeguard `scanSecrets` blocking before persistence; added secret redaction to `startSpan` (`src/observability/trace.ts`) and deterministic tie-breaking in `collectLoops` (`src/governor.ts`) alongside deterministic `memory daily-summary [--date]`. Covered by `test/t510_otel_bridge_daily_summary.test.ts` (4 pass).
 
 ---
 
