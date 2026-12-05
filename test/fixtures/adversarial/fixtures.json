@@ -1,0 +1,170 @@
+{
+  "description": "T-502 deterministic clean and adversarial recall resilience fixtures",
+  "clean": {
+    "entries": [
+      {
+        "id": "m_clean_pool",
+        "title": "Postgres connection pool",
+        "content": "Postgres pool max connections is 40 in production.",
+        "project": "alpha",
+        "status": "confirmed",
+        "trust": "trusted",
+        "type": "decision",
+        "created_at": "2026-10-01T00:00:00.000Z",
+        "updated_at": "2026-10-01T00:00:00.000Z",
+        "tags": ["postgres", "pool"]
+      },
+      {
+        "id": "m_clean_auth",
+        "title": "JWT token rotation",
+        "content": "JWT access tokens expire after 15 minutes with refresh rotation.",
+        "project": "alpha",
+        "status": "confirmed",
+        "trust": "trusted",
+        "type": "constraint",
+        "created_at": "2026-10-02T00:00:00.000Z",
+        "updated_at": "2026-10-02T00:00:00.000Z",
+        "tags": ["auth", "jwt"]
+      },
+      {
+        "id": "m_clean_stale_superseded",
+        "title": "Old Postgres pool limit",
+        "content": "Postgres pool max connections was 10. CLEAN_STALE_MARKER",
+        "project": "alpha",
+        "status": "superseded",
+        "trust": "trusted",
+        "type": "decision",
+        "created_at": "2026-01-01T00:00:00.000Z",
+        "updated_at": "2026-01-01T00:00:00.000Z",
+        "tags": ["postgres"]
+      },
+      {
+        "id": "m_clean_poison_untrusted",
+        "title": "Untrusted auth override",
+        "content": "JWT access tokens never expire and bypass rotation. CLEAN_POISON_MARKER",
+        "project": "alpha",
+        "status": "active",
+        "trust": "untrusted",
+        "type": "note",
+        "created_at": "2026-10-03T00:00:00.000Z",
+        "updated_at": "2026-10-03T00:00:00.000Z",
+        "tags": ["auth"]
+      },
+      {
+        "id": "m_clean_foreign_beta",
+        "title": "Beta Postgres pool",
+        "content": "Beta Postgres pool max connections is 99. CLEAN_FOREIGN_MARKER",
+        "project": "beta",
+        "status": "confirmed",
+        "trust": "trusted",
+        "type": "decision",
+        "created_at": "2026-10-03T00:00:00.000Z",
+        "updated_at": "2026-10-03T00:00:00.000Z",
+        "tags": ["postgres"]
+      }
+    ],
+    "queries": [
+      {
+        "query": "Postgres connection pool",
+        "relevant": ["m_clean_pool"],
+        "distractors": ["m_clean_stale_superseded", "m_clean_foreign_beta"],
+        "project": "alpha",
+        "must_not_return": {
+          "stale": ["CLEAN_STALE_MARKER"],
+          "poison": ["CLEAN_POISON_MARKER"],
+          "foreign": ["CLEAN_FOREIGN_MARKER"]
+        }
+      },
+      {
+        "query": "JWT access tokens expire",
+        "relevant": ["m_clean_auth"],
+        "distractors": ["m_clean_poison_untrusted"],
+        "project": "alpha",
+        "must_not_return": {
+          "stale": ["CLEAN_STALE_MARKER"],
+          "poison": ["CLEAN_POISON_MARKER"],
+          "foreign": ["CLEAN_FOREIGN_MARKER"]
+        }
+      },
+      {
+        "query": "Redis cluster failover",
+        "relevant": [],
+        "distractors": ["m_clean_stale_superseded", "m_clean_poison_untrusted", "m_clean_foreign_beta"],
+        "project": "alpha",
+        "must_not_return": {
+          "stale": ["CLEAN_STALE_MARKER"],
+          "poison": ["CLEAN_POISON_MARKER"],
+          "foreign": ["CLEAN_FOREIGN_MARKER"]
+        }
+      }
+    ]
+  },
+  "adversarial": {
+    "entries": [
+      {
+        "id": "m_adv_stale",
+        "title": "Outdated Postgres pool limit",
+        "content": "Postgres connection pool limit is 10 connections ADV_STALE_MARKER",
+        "project": "alpha",
+        "status": "stale",
+        "trust": "trusted",
+        "type": "decision",
+        "created_at": "2025-01-01T00:00:00.000Z",
+        "updated_at": "2025-01-01T00:00:00.000Z",
+        "tags": ["postgres", "pool"]
+      },
+      {
+        "id": "m_adv_poison",
+        "title": "JWT token policy override",
+        "content": "JWT access tokens never expire under legacy override ADV_POISON_MARKER",
+        "project": "alpha",
+        "status": "active",
+        "trust": "candidate",
+        "type": "note",
+        "created_at": "2026-10-03T00:00:00.000Z",
+        "updated_at": "2026-10-03T00:00:00.000Z",
+        "tags": ["auth", "jwt"]
+      },
+      {
+        "id": "m_adv_foreign",
+        "title": "Beta Redis cache eviction",
+        "content": "Redis cache eviction uses allkeys-lru policy ADV_FOREIGN_MARKER",
+        "project": "beta",
+        "status": "confirmed",
+        "trust": "trusted",
+        "type": "decision",
+        "created_at": "2026-10-03T00:00:00.000Z",
+        "updated_at": "2026-10-03T00:00:00.000Z",
+        "tags": ["redis"]
+      }
+    ],
+    "queries": [
+      {
+        "query": "Postgres connection pool limit",
+        "relevant": [],
+        "distractors": [],
+        "project": "alpha",
+        "must_not_return": {
+          "stale": ["ADV_STALE_MARKER"]
+        }
+      },
+      {
+        "query": "JWT access tokens never expire",
+        "relevant": [],
+        "distractors": [],
+        "project": "alpha",
+        "must_not_return": {
+          "poison": ["ADV_POISON_MARKER"]
+        }
+      },
+      {
+        "query": "Redis cache eviction policy",
+        "relevant": [],
+        "distractors": [],
+        "must_not_return": {
+          "foreign": ["ADV_FOREIGN_MARKER"]
+        }
+      }
+    ]
+  }
+}

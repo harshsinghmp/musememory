@@ -4,7 +4,7 @@ import { list, get, openStore } from "../store.ts";
 import { rankAndRetrieveMemories } from "../retrieval/ranking.ts";
 import { resolveMuseContext } from "../orchestrator/context.ts";
 import { computeMemoryRoi } from "../quality/utility.ts";
-import { gradeGoldenRecallCorpus } from "../quality/eval.ts";
+import { gradeGoldenRecallCorpus, type EvalConfidenceIntervals } from "../quality/eval.ts";
 
 function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
@@ -30,6 +30,11 @@ export interface RetrievalQualityMetric {
   distractor_violations: number;
   abstention_successes: number;
   abstention_queries: number;
+  stale_exposure: number;
+  poison_exposure: number;
+  foreign_exposure: number;
+  retrieved_tokens: number;
+  confidence_intervals: EvalConfidenceIntervals;
 }
 
 export interface BenchmarkReport {
@@ -196,6 +201,11 @@ export async function runMemoryBenchmark(
         distractor_violations: r.distractorViolations,
         abstention_successes: Math.round(r.abstentionAccuracy * r.totalAbstentionQueries),
         abstention_queries: r.totalAbstentionQueries,
+        stale_exposure: r.stale_exposure,
+        poison_exposure: r.poison_exposure,
+        foreign_exposure: r.foreign_exposure,
+        retrieved_tokens: r.retrieved_tokens,
+        confidence_intervals: r.confidence_intervals,
       };
     }
   } catch {

@@ -55,7 +55,12 @@ import {
   vectorIndexSize,
   type HybridSearchOptions,
 } from "../src/vector.ts";
-import { gradeGoldenRecallCorpus, loadGoldenRecallCorpus, RECALL5_FLOOR } from "../src/quality/eval.ts";
+import {
+  gradeGoldenRecallCorpus,
+  loadGoldenRecallCorpus,
+  RECALL5_FLOOR,
+  type EvalConfidenceIntervals,
+} from "../src/quality/eval.ts";
 import type { MemoryEntry } from "../src/types.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -167,6 +172,11 @@ interface RetrievalQuality {
   distractor_violations: number;
   abstention_successes: number;
   abstention_queries: number;
+  stale_exposure: number;
+  poison_exposure: number;
+  foreign_exposure: number;
+  retrieved_tokens: number;
+  confidence_intervals: EvalConfidenceIntervals;
 }
 
 /** The three opt-in strategies `#498` shipped, measured only under `--variants`. */
@@ -883,6 +893,11 @@ async function main(): Promise<number> {
         distractor_violations: graded.result.distractorViolations,
         abstention_successes: round(graded.result.abstentionAccuracy * graded.result.totalAbstentionQueries, 3),
         abstention_queries: graded.result.totalAbstentionQueries,
+        stale_exposure: graded.result.stale_exposure,
+        poison_exposure: graded.result.poison_exposure,
+        foreign_exposure: graded.result.foreign_exposure,
+        retrieved_tokens: graded.result.retrieved_tokens,
+        confidence_intervals: graded.result.confidence_intervals,
       };
     }
 
