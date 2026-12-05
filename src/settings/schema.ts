@@ -248,8 +248,37 @@ export function validateSettings(settings: Partial<GlobalSettings>): { valid: bo
     }
   }
 
+  // T-508: Validate autoSave and hooks settings
+  const isValidAutoSave = (val: unknown): boolean => val === true || val === false || val === "pending";
+  if (settings.autoSave !== undefined && !isValidAutoSave(settings.autoSave)) {
+    errors.push(`autoSave must be true, false, or 'pending'`);
+  }
+  if (settings.hooks) {
+    const h = settings.hooks;
+    if (h.autoSave !== undefined && !isValidAutoSave(h.autoSave)) {
+      errors.push(`hooks.autoSave must be true, false, or 'pending'`);
+    }
+  }
+
   return {
     valid: errors.length === 0,
     errors,
   };
+}
+
+/**
+ * T-508: Detects whether a settings update payload attempts to set `autoSave`
+ * (either top-level or under `hooks`) to `true`. Used to block non-TTY/MCP callers.
+ */
+export function containsAutoSaveTrue(payload: unknown): boolean {
+  if (!payload || typeof payload !== "object") return false;
+  if (Array.isArray(payload)) return payload.some((item) => containsAutoSaveTrue(item));
+  const record = payload as Record<string, unknown>;
+  if (record.autoSave === true) return true;
+  for (const val of Object.values(record)) {
+    if (val && typeof val === "object" && containsAutoSaveTrue(val)) {
+      return true;
+    }
+  }
+  return false;
 }

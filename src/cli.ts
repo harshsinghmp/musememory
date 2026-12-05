@@ -180,7 +180,7 @@ Persona, Settings & Constraints Commands:
 Ecosystem, Migration & Connectivity:
   connect [agent|all] [--force] [--with-hooks] [--harness H]
                                  Auto-wire MCP into detected coding agents; --with-hooks also installs
-                                 the lifecycle hook pack (SessionStart/PostToolUse/Stop) into .agents/hooks.json;
+                                 the lifecycle hook pack (SessionStart/UserPromptSubmit/PreToolUse/PostToolUse/Stop) into .agents/hooks.json;
                                  --harness claude is the explicit opt-in for harness-specific paths like ~/.claude
   agents / detect-agents        Scan workstation for detected coding agent platforms
   detect                        Scan machine for external memory formats to migrate

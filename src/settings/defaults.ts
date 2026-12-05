@@ -82,6 +82,9 @@ export const DEFAULT_SETTINGS: GlobalSettings = {
       temperature: 0.2,
     },
   },
+  hooks: {
+    autoSave: "pending",
+  },
 };
 
 export const DEFAULT_SETTINGS_STORE: SettingsStore = {

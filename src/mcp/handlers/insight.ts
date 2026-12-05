@@ -39,7 +39,7 @@
  */
 import { get } from "../../store.ts";
 import { clampLimit } from "../../retrieval.ts";
-import { getSettings, setSettings, getProjectSettings, setProjectSettings } from "../../settings.ts";
+import { getSettings, setSettings, getProjectSettings, setProjectSettings, containsAutoSaveTrue } from "../../settings.ts";
 import { addSource, listSources } from "../../provenance.ts";
 import { recordClaim, listClaims } from "../../claims.ts";
 import { freezeExecutionSnapshot, listExecutionSnapshots } from "../../snapshot.ts";
@@ -137,6 +137,9 @@ export async function handleInsightTool(
     return toolResult(settings);
   }
   case "memory_settings_set": {
+    if (containsAutoSaveTrue(a.settings)) {
+      return toolError("MCP tools cannot set autoSave to true; interactive TTY consent is required.");
+    }
     try {
       if (a.project) {
         const updated = setProjectSettings(activeMemoryDir, String(a.project), a.settings as any);

@@ -117,6 +117,13 @@ export interface ImportSettings {
   dryRunByDefault: boolean;
 }
 
+export type AutoSaveState = boolean | "pending";
+
+export interface HookSettings {
+  /** T-508: Auto-save consent state (`true` | `false` | `"pending"`). Defaults to `"pending"`, which blocks auto-save until TTY consent. */
+  autoSave: AutoSaveState;
+}
+
 export interface CommandSettings {
   defaultProject: string;
   confirmPrompt: boolean;
@@ -136,6 +143,8 @@ export interface GlobalSettings {
   imports: ImportSettings;
   commands: CommandSettings;
   intelligence?: IntelligenceSettings;
+  hooks?: HookSettings;
+  autoSave?: AutoSaveState;
 }
 
 export interface ProjectSettings extends Partial<GlobalSettings> {

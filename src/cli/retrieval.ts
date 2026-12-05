@@ -436,9 +436,16 @@ export async function handleHookCommand({ positional, flags }: ParsedArgs): Prom
  */
 export async function handleHooksCommand({ positional, flags }: ParsedArgs): Promise<number> {
   const sub = positional[0] ?? "install";
-  const { installHookPack, uninstallHookPack, runSessionStartHook, runPreToolUseHook, runPostToolUseHook, runStopHook } = await import(
-    "../hooks/pack.ts"
-  );
+  const {
+    installHookPack,
+    uninstallHookPack,
+    runSessionStartHook,
+    runUserPromptSubmitHook,
+    runPreToolUseHook,
+    runPostToolUseHook,
+    runStopHook,
+    promptAutoSaveConsent,
+  } = await import("../hooks/pack.ts");
 
   switch (sub) {
     case "install": {
@@ -474,6 +481,9 @@ export async function handleHooksCommand({ positional, flags }: ParsedArgs): Pro
     case "session-start":
       await runSessionStartHook();
       return 0;
+    case "user-prompt-submit":
+      runUserPromptSubmitHook();
+      return 0;
     case "pre-tool-use":
       runPreToolUseHook();
       return 0;
@@ -483,8 +493,15 @@ export async function handleHooksCommand({ positional, flags }: ParsedArgs): Pro
     case "stop":
       runStopHook();
       return 0;
+    case "consent": {
+      const ctx = requireRoot(flags);
+      if (!ctx) return 1;
+      const res = await promptAutoSaveConsent(ctx.memoryDir, { project: flags["project"] });
+      console.log(`autoSave=${String(res.state)} (${res.reason})`);
+      return 0;
+    }
     default:
-      return usageError(`unknown hooks subcommand '${sub}' (expected install | uninstall | session-start | pre-tool-use | post-tool-use | stop)`);
+      return usageError(`unknown hooks subcommand '${sub}' (expected install | uninstall | session-start | user-prompt-submit | pre-tool-use | post-tool-use | stop | consent)`);
   }
 }
 
