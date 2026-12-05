@@ -55,7 +55,7 @@ import { CORE_TIERS, readCore, setCore, removeCore, type CoreTier } from "../../
 import { runDistillRouter } from "../../cognition/index.ts";
 import { harvestSessionMemories } from "../../compaction/index.ts";
 import type { MemoryEntry } from "../../types.ts";
-import { toolResult, toolError, type ToolResultLike } from "../tool-result.ts";
+import { toolResult, toolError, parseRequiredId, type ToolResultLike } from "../tool-result.ts";
 import type { DispatchContext } from "./context.ts";
 
 /**
@@ -190,11 +190,13 @@ export async function handleIngestTool(
     return toolResult(res);
   }
   case "confirm_fix": {
-    const entry = get(activeStore, String(a.id));
-    if (!entry) return toolError(`no entry with id ${a.id}`);
-    if (entry.status !== "disputed") return toolError(`entry ${a.id} is not disputed`);
+    const parsed = parseRequiredId(a.id);
+    if (!parsed.ok) return parsed.error;
+    const entry = get(activeStore, parsed.id);
+    if (!entry) return toolError(`no entry with id ${parsed.id}`);
+    if (entry.status !== "disputed") return toolError(`entry ${parsed.id} is not disputed`);
     const updated = confirm(activeStore, entry.id);
-    if (!updated) return toolError(`no entry with id ${a.id}`);
+    if (!updated) return toolError(`no entry with id ${parsed.id}`);
     if (a.resolution) {
       updated.content = `${updated.content}\n\nResolution: ${String(a.resolution)}`;
       save(activeStore, updated);
@@ -232,8 +234,10 @@ export async function handleIngestTool(
     }
   }
   case "memory_trace": {
-    const node = traceGraph(activeStore, String(a.id), typeof a.depth === "number" ? a.depth : 5);
-    if (!node) return toolError(`no entry with id ${a.id}`);
+    const parsed = parseRequiredId(a.id);
+    if (!parsed.ok) return parsed.error;
+    const node = traceGraph(activeStore, parsed.id, typeof a.depth === "number" ? a.depth : 5);
+    if (!node) return toolError(`no entry with id ${parsed.id}`);
     return toolResult(node);
   }
   case "memory_loops": {
@@ -264,7 +268,9 @@ export async function handleIngestTool(
     }
   }
   case "memory_verify": {
-    const result = await verifyEntry(activeStore, activeRoot, activeMemoryDir, String(a.id), {
+    const parsed = parseRequiredId(a.id);
+    if (!parsed.ok) return parsed.error;
+    const result = await verifyEntry(activeStore, activeRoot, activeMemoryDir, parsed.id, {
       timeout: typeof a.timeout === "number" ? a.timeout : undefined,
     });
     if (!result.ok) return toolError(result.message);

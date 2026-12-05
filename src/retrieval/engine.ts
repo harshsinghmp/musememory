@@ -155,7 +155,7 @@ export class RetrievalEngine {
             const mapped: ScoredEntry[] = [];
             for (const sn of treeRes.nodes) {
               const memoryId = sn.node.memoryIds[0];
-              if (!memoryId) continue;
+              if (typeof memoryId !== "string" || memoryId.length === 0) continue;
               const live = store.db ? getMemoryById(store.db, memoryId) : null;
               if (!live) continue;
               if (isTombstoned(store, memoryId)) continue;

@@ -721,7 +721,7 @@ function queryContextImpl(
   }
 
   const recordAccessFor = (store: Store | undefined, entry: MemoryEntry) => {
-    if (!store) return;
+    if (!store || !entry || typeof entry.id !== "string" || entry.id.length === 0) return;
     const now = nowIso();
     const currentCount = entry.access_count ?? 0;
     entry.last_accessed_at = now;

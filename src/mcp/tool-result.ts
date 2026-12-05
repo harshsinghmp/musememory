@@ -46,3 +46,17 @@ export function toolError(message: string): ToolResultLike {
     content: [{ type: "text", text: message }],
   };
 }
+
+/** Validate a user-supplied string identifier from MCP tool arguments. */
+export function parseRequiredId(
+  value: unknown,
+  field = "id",
+): { ok: true; id: string } | { ok: false; error: ToolResultLike } {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    return {
+      ok: false,
+      error: toolError(`Invalid '${field}': expected a non-empty string`),
+    };
+  }
+  return { ok: true, id: value };
+}

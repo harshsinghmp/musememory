@@ -14,6 +14,7 @@ import type { Store } from "../store.ts";
 
 /** Safe slug from an id: keep [a-z0-9_-], trim leading/trailing dashes and underscores. */
 export function slugifyId(id: string): string {
+  if (typeof id !== "string") return "entry";
   const slug = id
     .replace(/[^a-z0-9_-]/gi, "")
     .replace(/^[-_]+|[-_]+$/g, "")
@@ -22,6 +23,9 @@ export function slugifyId(id: string): string {
 }
 
 export function fileForId(store: Store, id: string): string {
+  if (typeof id !== "string" || id.length === 0) {
+    throw new TypeError("Invalid memory id: expected a non-empty string");
+  }
   const safeFilename = `${slugifyId(id)}.yaml`;
   const target = resolve(store.dir, safeFilename);
   const base = resolve(store.dir);
@@ -32,13 +36,16 @@ export function fileForId(store: Store, id: string): string {
 }
 
 export function getFromYaml(store: Store, id: string): MemoryEntry | null {
+  if (typeof id !== "string" || id.length === 0) return null;
   const file = fileForId(store, id);
   if (!existsSync(file)) return null;
   try {
     const raw = readFileSync(file, "utf8");
     const parsed = yaml.load(raw, { schema: yaml.JSON_SCHEMA });
-    if (!parsed || typeof parsed !== "object") return null;
-    return parsed as MemoryEntry;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const entry = parsed as MemoryEntry;
+    if (typeof entry.id !== "string" || entry.id.length === 0) return null;
+    return entry;
   } catch {
     return null;
   }

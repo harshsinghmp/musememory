@@ -272,7 +272,7 @@ function tombstonedIds(store: Store): Set<string> {
 }
 
 export function isTombstoned(store: Store, id: string): boolean {
-  if (!store.db) return false;
+  if (!store.db || typeof id !== "string" || id.length === 0) return false;
   try {
     const row = store.db
       .query<{ c: number }>(`SELECT count(*) AS c FROM memories WHERE id = ? AND deleted_at IS NOT NULL`)
@@ -504,11 +504,19 @@ function listIds(store: Store): string[] {
 
 /** R23: Track access timestamp and count on retrieval (used by retention scoring). */
 export function recordAccess(store: Store, entry: MemoryEntry): MemoryEntry {
+  if (!entry || typeof entry.id !== "string" || entry.id.length === 0) {
+    return entry;
+  }
   const now = nowIso();
   // The database row is authoritative for the counter: the YAML mirror never
   // learns the new value, so reading it from the entry object would always
   // produce the same number and the counter would never accumulate.
-  const dbCount = store.db ? getMemoryById(store.db, entry.id)?.access_count : undefined;
+  let dbCount: number | undefined;
+  if (store.db) {
+    try {
+      dbCount = getMemoryById(store.db, entry.id)?.access_count;
+    } catch {}
+  }
   const currentCount = dbCount ?? entry.access_count ?? 0;
   entry.last_accessed_at = now;
   entry.access_count = currentCount + 1;
@@ -524,6 +532,7 @@ export function recordAccess(store: Store, entry: MemoryEntry): MemoryEntry {
 }
 
 export function get(store: Store, id: string): MemoryEntry | null {
+  if (typeof id !== "string" || id.length === 0) return null;
   if (store.circuit?.isDegraded()) {
     return store.cache?.getEntry(id) ?? null;
   }
@@ -544,6 +553,7 @@ export function get(store: Store, id: string): MemoryEntry | null {
 
 /** `get()` minus the tombstone gate and the access bookkeeping: the raw stored entry. */
 function readEntry(store: Store, id: string): MemoryEntry | null {
+  if (typeof id !== "string" || id.length === 0) return null;
   const file = fileForId(store, id);
   let fileMtime: number | undefined;
 
@@ -709,7 +719,7 @@ export function list(
           const externalEntry = readEntry(store, fileId);
           if (!externalEntry) continue;
           const resolvedId = externalEntry.id;
-          if (!resolvedId || allIds.has(resolvedId)) continue;
+          if (typeof resolvedId !== "string" || resolvedId.length === 0 || allIds.has(resolvedId)) continue;
           // Never resurrect a tombstoned entry. `deleted_at` is a COLUMN, not
           // part of MemoryEntry, so it is invisible on the parsed object and
           // insertOrReplaceMemory would clear it. Consult the column.

@@ -43,6 +43,7 @@ const accessOverlay = new WeakMap<Store, Map<string, AccessStamp>>();
 
 /** Record an access increment so cached listings reflect it immediately. */
 export function noteAccess(store: Store, id: string, at: string, count: number): void {
+  if (typeof id !== "string" || id.length === 0) return;
   let map = accessOverlay.get(store);
   if (!map) {
     map = new Map();

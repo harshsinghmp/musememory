@@ -28,7 +28,7 @@ import {
 import { recordAdr, listAdrs, detectDocumentationCodeDrift } from "../../adrs/index.ts";
 import { resolveProjectName, formatAvailable } from "../../health/index.ts";
 import type { DispatchContext } from "./context.ts";
-import { toolResult, toolResultStructured, toolError, type ToolResultLike } from "../tool-result.ts";
+import { toolResult, toolResultStructured, toolError, parseRequiredId, type ToolResultLike } from "../tool-result.ts";
 
 /**
  * Every tool name this module claims.
@@ -98,8 +98,10 @@ export async function handleAuditTool(
     });
   }
   case "memory_anchor_verify": {
-    const entry = get(activeStore, String(a.memory_id));
-    if (!entry) return toolError(`entry '${a.memory_id}' not found`);
+    const parsed = parseRequiredId(a.memory_id, "memory_id");
+    if (!parsed.ok) return parsed.error;
+    const entry = get(activeStore, parsed.id);
+    if (!entry) return toolError(`entry '${parsed.id}' not found`);
     const anchors = entry.anchors || [];
     const results = anchors.map((anc) => verifyCodeAnchor(activeRoot, anc));
     return toolResult({

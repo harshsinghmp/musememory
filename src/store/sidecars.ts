@@ -268,6 +268,7 @@ export function saveAbstractSidecarToDb(db: SqliteDatabase, sidecar: AbstractSid
  * Loads abstract sidecar from SQLite cache.
  */
 export function loadAbstractSidecarFromDb(db: SqliteDatabase, id: string): AbstractSidecar | null {
+  if (typeof id !== "string" || id.length === 0) return null;
   initSidecarTable(db);
   const row = db.query<{
     id: string;
