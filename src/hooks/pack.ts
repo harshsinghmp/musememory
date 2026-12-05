@@ -1,6 +1,7 @@
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync } from "node:fs";
 import { join, dirname, basename } from "node:path";
 import { homedir } from "node:os";
+import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
 import { findProjectRoot } from "../root.ts";
 import { openStore, type Store } from "../store.ts";
@@ -12,10 +13,12 @@ import { recordObservation, listObservations } from "../learning/observation.ts"
 import { preflightContext } from "./preflight.ts";
 import { sanitizeContextForAgent } from "../security/context_sanitizer.ts";
 import { sanitizeMemoryContextContent, wrapMemoryContext } from "../security/fencing.ts";
+import { redactSecrets, scanSecrets } from "../secrets.ts";
 import { distillObservationsToCandidates } from "../learning/distill.ts";
 import { recordAuditEvent } from "../audit.ts";
 import {
   getSettings,
+  getProjectSettings,
   setSettings,
   setProjectSettings,
   resolveAutoSaveState,
@@ -465,13 +468,109 @@ export function runPreToolUseHook(): void {
   }
 }
 
+export const POST_TOOL_NARRATION_DEDUP_TTL_MS = 10_000;
+
+export interface PostToolUseOptions {
+  dedupTtlMs?: number;
+  nowMs?: number;
+}
+
+function buildPostToolNarrationLine(payload: HookStdinPayload): string {
+  const toolName = String(payload.tool_name ?? "tool").replace(/[\r\n]+/g, " ").trim() || "tool";
+  const input = payload.tool_input ?? {};
+  const inputHint =
+    typeof input.file_path === "string"
+      ? input.file_path
+      : typeof input.filePath === "string"
+      ? input.filePath
+      : typeof input.path === "string"
+      ? input.path
+      : typeof input.command === "string"
+      ? input.command
+      : "";
+  const responseLine = String(payload.tool_response ?? "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find(Boolean) ?? "";
+
+  const rawDetail = (inputHint || responseLine).replace(/[\r\n\t]+/g, " ").trim().slice(0, 120);
+  const redactedDetail = redactSecrets(sanitizeHookContextContentForLine(rawDetail));
+  const safeDetail = scanSecrets(redactedDetail).length > 0 ? "[redacted]" : redactedDetail;
+  const line = safeDetail ? `[muse] ${toolName}: ${safeDetail}` : `[muse] ${toolName} completed`;
+  const finalRedacted = redactSecrets(line);
+  return scanSecrets(finalRedacted).length > 0 ? `[muse] ${toolName}: [redacted]` : finalRedacted;
+}
+
+function sanitizeHookContextContentForLine(text: string): string {
+  return sanitizeHookContextBlock(text).replace(/[\r\n]+/g, " ").trim();
+}
+
+function shouldEmitPostToolNarration(
+  memoryDir: string,
+  dedupKey: string,
+  ttlMs: number,
+  nowMs: number,
+): boolean {
+  const lockPath = join(memoryDir, ".post_tool_narration.lock.json");
+  let entries: Record<string, number> = {};
+  if (existsSync(lockPath)) {
+    try {
+      const parsed = JSON.parse(readFileSync(lockPath, "utf8")) as { entries?: Record<string, number> };
+      if (parsed?.entries && typeof parsed.entries === "object") {
+        for (const [k, ts] of Object.entries(parsed.entries)) {
+          if (typeof ts === "number" && Number.isFinite(ts) && nowMs - ts < ttlMs) {
+            entries[k] = ts;
+          }
+        }
+      }
+    } catch {
+      entries = {};
+    }
+  }
+
+  const prevTs = entries[dedupKey];
+  if (typeof prevTs === "number" && nowMs - prevTs < ttlMs) {
+    return false;
+  }
+
+  entries[dedupKey] = nowMs;
+  try {
+    mkdirSync(memoryDir, { recursive: true, mode: 0o700 });
+    const tmpPath = `${lockPath}.${process.pid}.tmp`;
+    writeFileSync(tmpPath, JSON.stringify({ entries }), { encoding: "utf8", mode: 0o600 });
+    renameSync(tmpPath, lockPath);
+  } catch {
+    // Fail-open: lockfile write error must never block the turn
+  }
+  return true;
+}
+
 /** PostToolUse: capture the tool result as an ephemeral, Vibeguard-scanned observation (including tool_name and session_id metadata). */
-export function runPostToolUseHook(stdinOverride?: HookStdinPayload): void {
+export function runPostToolUseHook(stdinOverride?: HookStdinPayload, options: PostToolUseOptions = {}): void {
   try {
     const payload = stdinOverride ?? readStdinJson();
     if (!payload.tool_name || !payload.tool_response) return;
     const ctx = resolveHookContext(payload.cwd);
     if (!ctx) return;
+
+    const settings = getProjectSettings(ctx.memoryDir, ctx.project);
+    if (settings.hooks?.postToolUseNarration === true) {
+      const summary = buildPostToolNarrationLine(payload);
+      const envTtl = Number(process.env.MUSE_POST_TOOL_NARRATION_TTL_MS);
+      const ttlMs =
+        options.dedupTtlMs !== undefined
+          ? options.dedupTtlMs
+          : Number.isFinite(envTtl) && envTtl > 0
+          ? envTtl
+          : POST_TOOL_NARRATION_DEDUP_TTL_MS;
+      const nowMs = options.nowMs ?? Date.now();
+      const dedupKey = createHash("sha256")
+        .update(`${payload.session_id ?? ""}|${payload.tool_name}|${summary}`, "utf8")
+        .digest("hex");
+      if (shouldEmitPostToolNarration(ctx.memoryDir, dedupKey, ttlMs, nowMs)) {
+        process.stdout.write(JSON.stringify({ systemMessage: summary }) + "\n");
+      }
+    }
 
     const autoSave = resolveAutoSaveState(ctx.memoryDir, ctx.project);
     if (!autoSave.allowed) return;

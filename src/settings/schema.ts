@@ -258,6 +258,9 @@ export function validateSettings(settings: Partial<GlobalSettings>): { valid: bo
     if (h.autoSave !== undefined && !isValidAutoSave(h.autoSave)) {
       errors.push(`hooks.autoSave must be true, false, or 'pending'`);
     }
+    if (h.postToolUseNarration !== undefined && typeof h.postToolUseNarration !== "boolean") {
+      errors.push(`hooks.postToolUseNarration must be a boolean`);
+    }
   }
 
   return {

@@ -122,6 +122,8 @@ export type AutoSaveState = boolean | "pending";
 export interface HookSettings {
   /** T-508: Auto-save consent state (`true` | `false` | `"pending"`). Defaults to `"pending"`, which blocks auto-save until TTY consent. */
   autoSave: AutoSaveState;
+  /** T-509: Opt-in one-line PostToolUse `systemMessage` narration (default `false`). */
+  postToolUseNarration?: boolean;
 }
 
 export interface CommandSettings {

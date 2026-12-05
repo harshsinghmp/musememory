@@ -84,6 +84,7 @@ export const DEFAULT_SETTINGS: GlobalSettings = {
   },
   hooks: {
     autoSave: "pending",
+    postToolUseNarration: false,
   },
 };
 
