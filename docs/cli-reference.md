@@ -35,6 +35,8 @@ Core Memory Lifecycle Commands:
   stats                         Display total memory counts and status/type distribution
   io [--json]                   Process read/write counters and on-disk store usage
   stale [--days N]              List entries exceeding staleness policy
+  policy show [--json]          Inspect active expiry policy (expiry.yaml or built-in default)
+  policy apply-preset <name> [--dry-run] [--json] Apply expiry preset (conservative|balanced|aggressive)
   consolidate [--project P] [--dry-run]  Cluster confirmed memories into scene rollups
   optimize [--dry-run] [--project P] [--force] Prune test noise, junk, duplicates & vacuum SQLite DB
   trace <id> [--depth N]        Walk causal graph pathways from an entry (default depth 5)
@@ -91,12 +93,14 @@ Ecosystem, Migration & Connectivity:
   agents / detect-agents        Scan workstation for detected coding agent platforms
   detect                        Scan machine for external memory formats to migrate
   migrate [--from P] [--all]    Ingest external memories with state preservation & secret scrubbing
+  migrate okf <dir> [--dry-run] [--json] Import Open Knowledge Format (OKF v0.2) bundle memories
   learn / sync-chats [--confirm] Auto-discover and harvest memories from all agent chats across machine
   harvest <file|text> --project P Distill conversation transcripts into structured memory units
   harvest-auto [--from <glob>] [--project P] Harvest inbox transcripts as candidates and archive them
   hook install --git            Install the harvester as a git pre-commit hook (never clobbers)
   import-transcript <file.jsonl> Universal JSONL transcript ingestion with session binding
   export [--out file.json]      Export portable JSON memory snapshot
+  export --okf <dir> [--split auto|file|type] Export Open Knowledge Format (OKF v0.2) bundle
   import <file.json>            Import portable JSON memory snapshot
   validate [--dry-run]          Validate YAML schemas and referential integrity
   graph [status|index]          Inspect or index CodeGraph/Graphify AST provider symbols

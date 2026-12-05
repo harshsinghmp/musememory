@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { getGlobalMemoryDir } from "../root.ts";
 import { userFilePath, initUserProfile } from "../user.ts";
 import { detectProviders, runMigration } from "../migrator/index.ts";
+import { importOkfBundle } from "../okf.ts";
 import { getGraphStatus, indexGraph } from "../graph.ts";
 import { isLoopbackHost } from "../net.ts";
 import { requireRoot, usageError, fail, type ParsedArgs } from "./shared.ts";
@@ -311,7 +312,7 @@ export async function handleDetectCommand({ flags }: ParsedArgs): Promise<number
   return 0;
 }
 
-export async function handleMigrateCommand({ positional, flags }: ParsedArgs): Promise<number> {
+export async function handleMigrateCommand({ positional = [], flags = {} }: ParsedArgs): Promise<number> {
   const ctx = requireRoot(flags);
   if (!ctx) return 1;
   let provider = flags["from"] || positional[0];
@@ -319,6 +320,41 @@ export async function handleMigrateCommand({ positional, flags }: ParsedArgs): P
   const dryRun = flags["dry-run"] === "true";
   const overwrite = flags["overwrite"] === "true";
   const project = flags["project"];
+
+  if (provider?.toLowerCase() === "okf") {
+    const bundleDir =
+      flags["from"]?.toLowerCase() === "okf"
+        ? positional[0] || flags["path"] || flags["bundle"]
+        : positional[1] || flags["path"] || flags["bundle"];
+    if (!bundleDir) {
+      return usageError("migrate okf requires <dir>");
+    }
+    try {
+      const receipt = importOkfBundle(ctx.store, bundleDir, {
+        dryRun,
+        overwrite,
+        project,
+      });
+      if (flags["json"] === "true") {
+        console.log(JSON.stringify(receipt, null, 2));
+      } else if (dryRun) {
+        console.log(`[MIGRATE OKF] Dry run complete — no files were written.`);
+        console.log(`  would_import: ${receipt.would_import}`);
+        console.log(`  skipped:      ${receipt.skipped}`);
+        console.log(`  failed:       ${receipt.failed}`);
+        for (const err of receipt.errors) console.error(`  [ERR] ${err}`);
+      } else {
+        console.log(`[MIGRATE OKF] Import complete:`);
+        console.log(`  imported: ${receipt.imported}`);
+        console.log(`  skipped:  ${receipt.skipped}`);
+        console.log(`  failed:   ${receipt.failed}`);
+        for (const err of receipt.errors) console.error(`  [ERR] ${err}`);
+      }
+      return receipt.failed > 0 ? 1 : 0;
+    } catch (err: unknown) {
+      return fail(err instanceof Error ? err.message : String(err));
+    }
+  }
 
   // Interactive provider selection if not specified and stdin is TTY
   if (!provider && !all && process.stdin.isTTY) {

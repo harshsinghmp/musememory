@@ -459,7 +459,8 @@ export type AuditOperation =
   | "regression_strike"
   | "strike_decay"
   | "test_feedback"
-  | "dispute_triggered";
+  | "dispute_triggered"
+  | "policy_apply";
 
 export interface AuditEntry {
   timestamp: string;

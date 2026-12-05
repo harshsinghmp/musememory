@@ -31,6 +31,7 @@ import {
 import { verifyEntry, verifyStrictIntegrity } from "../verify.ts";
 import { validateStore } from "../schema.ts";
 import { exportSnapshot, importSnapshot } from "../snapshot.ts";
+import { exportOkfBundle } from "../okf.ts";
 import { getAuditTrail } from "../audit.ts";
 import { recordSessionStart, recordSessionEnd, findSession } from "../sessions.ts";
 import { flushPendingPromotions } from "../promotion/pending.ts";
@@ -235,9 +236,35 @@ export async function handleAuditCommand({ flags }: ParsedArgs): Promise<number>
   return 0;
 }
 
-export async function handleExportCommand({ flags }: ParsedArgs): Promise<number> {
+export async function handleExportCommand({ positional = [], flags = {} }: ParsedArgs): Promise<number> {
   const ctx = requireRoot(flags);
   if (!ctx) return 1;
+  if (flags["okf"] !== undefined) {
+    const okfDir = flags["okf"] !== "true" ? flags["okf"] : (flags["out"] || positional[0]);
+    if (!okfDir) {
+      return usageError("export --okf requires <dir>");
+    }
+    const splitRaw = flags["split"] ?? "auto";
+    if (splitRaw !== "auto" && splitRaw !== "file" && splitRaw !== "type") {
+      return usageError(`invalid --split value "${splitRaw}". Expected auto, file, or type`);
+    }
+    try {
+      const res = exportOkfBundle(ctx.store, okfDir, {
+        split: splitRaw,
+        project: flags["project"],
+      });
+      if (flags["json"] === "true") {
+        console.log(JSON.stringify(res, null, 2));
+      } else {
+        console.log(
+          `exported ${res.exported} memories (OKF v${res.version}, split=${res.split}, files=${res.filesWritten}) to ${res.outDir}`,
+        );
+      }
+      return 0;
+    } catch (err: unknown) {
+      return fail(err instanceof Error ? err.message : String(err));
+    }
+  }
   const snapshot = exportSnapshot(ctx.store);
   const outPath = flags["out"];
   if (outPath) {

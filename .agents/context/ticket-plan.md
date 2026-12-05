@@ -15,8 +15,8 @@
 | `T-502` | Adversarial resilience metrics in the eval harness | P1 | Backlog | DONE (landed via #629) | F |
 | `T-503` | Pre-filter candidate pool expansion | P1 | Backlog | DONE (landed via #629) | F |
 | `T-504` | Query filter-token sanitization, `--expired`, and historical `--as-of` | P1 | Backlog | DONE (landed via #629) | F |
-| `T-505` | Open Knowledge Format (OKF v0.2) export/import | P2 | Backlog | OPEN | F |
-| `T-506` | Expiry policy presets and confidence/provenance matchers | P2 | Backlog | OPEN | F |
+| `T-505` | Open Knowledge Format (OKF v0.2) export/import | P2 | Backlog | DONE (local — PR pending) | F |
+| `T-506` | Expiry policy presets and confidence/provenance matchers | P2 | Backlog | DONE (local — PR pending) | F |
 | `T-507` | Per-hit verifiable receipts and incremental restore | P2 | Backlog | OPEN | F |
 | `T-508` | `UserPromptSubmit` auto-recall and TTY-only `autoSave` consent | P2 | Backlog | OPEN | F |
 | `T-509` | Opt-in `PostToolUse` narration | P3 | Backlog | OPEN | U |
@@ -103,7 +103,7 @@
 
 ### `T-505` — Open Knowledge Format (OKF v0.2) export/import
 
-- **Priority**: P2 · **Status**: `OPEN` · **Wave**: Backlog
+- **Priority**: P2 · **Status**: `DONE (local — PR pending)` · **Wave**: Backlog
 - **Why**: portable, Git-friendly memory bundles with a round-trip contract.
 - **Exact scope**:
   - `memory export --okf <dir> [--split auto|file|type]`.
@@ -114,13 +114,13 @@
 - **Acceptance criteria**: 100-entry round-trip preserves content and metadata; escaping is bijective; traversal and size-limit tests fail closed; dry-run receipt `{would_import, skipped, failed}`.
 - **Gate**: `F`.
 - **Dependencies / risks**: Vibeguard secret scan must still run on imported entries; regenerate `claims.json` / `cli-reference.md` on CLI changes.
-- **Evidence**: _Pending._
+- **Evidence**: Implemented on `feat/v4-okf-policy` (commit `9aa6653`). Added `src/okf.ts`, `memory export --okf <dir> [--split auto|file|type]` (`src/cli/lifecycle.ts`), and `memory migrate okf <dir> [--dry-run]` (`src/cli/ecosystem.ts`, `src/cli.ts`). Exports `<bundle>/memories/<type>/<slug>.md` (switching to stacked `<type>.md` with bijective `escapeOkfBody`/`unescapeOkfBody` for `<!-- okf-entry -->` when a type exceeds 50 entries), preserves `MemoryEntry` fields via `x_muse` frontmatter, and includes `daily-summaries/`, `sessions/`, and `metrics/overview.md` when present. Bounded import walks only `memories/` under 50 MB/file, 64 MB/bundle, 10k files, and depth 32 limits, blocks symlink/path traversal, validates schemas, runs Vibeguard `scanSecrets` before persistence, and supports zero-write `--dry-run` returning `{would_import, skipped, failed}`. Covered by `test/t505_okf.test.ts` (7 pass / 1582 assertions: bijective escaping, auto/file/type splits, 100-entry round-trip, auxiliary exports & subtree isolation, dry-run & Vibeguard rejection, traversal & limit fail-closed checks, CLI E2E). Full gate: `2116 pass / 0 fail / 14050 assertions / 313 files`, `typecheck`, `build`, `docs:check`, `claims:check`, `cli:check`, `attribution:check`, `scan-secrets src` zero leaks.
 
 ---
 
 ### `T-506` — Expiry policy presets and confidence/provenance matchers
 
-- **Priority**: P2 · **Status**: `OPEN` · **Wave**: Backlog
+- **Priority**: P2 · **Status**: `DONE (local — PR pending)` · **Wave**: Backlog
 - **Why**: policy ergonomics without weakening first-match-wins or pinned exemptions.
 - **Exact scope**:
   - Extend `src/retention/expiry_policy.ts` with `confidence_below` and `provenance` matchers.
@@ -131,7 +131,7 @@
 - **Acceptance criteria**: fixture policies match only intended entries; presets are diffable; dry-run makes zero writes; existing expiry tests unchanged.
 - **Gate**: `F`.
 - **Dependencies / risks**: Regenerate CLI reference if new subcommands are added.
-- **Evidence**: _Pending._
+- **Evidence**: Implemented on `feat/v4-okf-policy`. Extended `src/retention/expiry_policy.ts` with `confidence_below` and `provenance` (`channel`, `agent`, `prompt_hash`, `source` or string/array shorthand) matchers, `conservative`/`balanced`/`aggressive` presets (`EXPIRY_POLICY_PRESETS`), deterministic `serializeExpiryPolicyYaml`, `diffExpiryPolicies`, `resolveActiveExpiryPolicy`, and `applyExpiryPolicyPreset`, preserving YAML compatibility, first-match-wins ordering, and unconditional exemption of pinned entries and timeless constraints; wired `provenance`/`confidence` into `src/store/propose.ts` custom policy evaluation and added `policy_apply` to `AuditOperation` (`src/types.ts`). Added `memory policy show [--json]` and `memory policy apply-preset <name> [--dry-run] [--json]` (`src/cli/policy.ts`, `src/cli.ts`), regenerated `claims.json` / `docs/cli-reference.md`, and added `CHANGELOG.md` entries. Covered by `test/t506_expiry_presets.test.ts` (5 pass, including a write-time `confidence_below` regression proving `propose()` persists caller confidence and applies the policy TTL) plus unchanged `test/expiry_policy_yaml.test.ts`, `test/per_type_expiry.test.ts`, `test/stamped_expiry.test.ts`, and `test/expired_parity.test.ts` (`23 pass / 0 fail / 174 assertions` across all 5 expiry suites). Full gate: `2116 pass / 0 fail / 14050 assertions / 313 files`, `typecheck`, `build`, `docs:check`, `claims:check`, `cli:check`, `attribution:check`, `scan-secrets src` zero leaks.
 
 ---
 

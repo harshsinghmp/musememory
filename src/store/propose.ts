@@ -122,6 +122,8 @@ export function propose(
     confirmed?: boolean;
     verification?: Verification;
     salience?: number;
+    /** T-506: Caller-supplied confidence score (0.0-1.0) for policy evaluation and persistence. */
+    confidence?: number;
     validFrom?: string;
     validTo?: string;
     validToExact?: boolean;
@@ -336,6 +338,9 @@ export function propose(
           temporal_mode,
           created_at: createdAt,
           pinned,
+          source: opts.source ?? "manual",
+          provenance: opts.provenance,
+          confidence: opts.confidence,
         };
         const match = evaluateExpiryPolicy(candidateEntry, customPolicy, Date.now());
         if (match) {
@@ -428,6 +433,7 @@ export function propose(
     source: opts.source ?? "manual",
     tags: opts.tags?.slice(0, MAX_TAGS) ?? [],
     salience: typeof opts.salience === "number" ? opts.salience : undefined,
+    confidence: typeof opts.confidence === "number" ? opts.confidence : undefined,
     valid_from: opts.validFrom ?? opts.valid_from,
     valid_to: opts.validTo ?? opts.valid_to,
     asserted_at: opts.assertedAt ?? opts.asserted_at,
