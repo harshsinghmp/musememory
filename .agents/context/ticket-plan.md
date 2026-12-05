@@ -22,8 +22,8 @@
 | `T-509` | Opt-in `PostToolUse` narration | P3 | Backlog | OPEN | U |
 | `T-510` | OTel span bridge and deterministic daily summary | P2 | Backlog | OPEN | F |
 | `T-511` | Hybrid Rust native core (phase 1) | P1 | Wave 2 | BLOCKED (toolchain) | F + native CI |
-| `T-512` | Lightweight project-selector widget | P2 | Wave 2 (phase 1) | QUEUED | U / F |
-| `T-513` | Opt-in LLM adapter | P1 | Wave 2 | QUEUED | F |
+| `T-512` | Lightweight project-selector widget | P2 | Wave 2 (phase 1) | DONE (Phase 1 local — PR pending; Phase 2 queued) | U / F |
+| `T-513` | Opt-in LLM adapter | P1 | Wave 2 | DONE (local — PR pending) | F |
 | `T-514` | Docker reference and runtime image refresh | P1 | Wave 1 | DONE (local — PR pending) | F (static) + Docker |
 | `T-515` | Archive and project-directory cleanup | P0 | Wave 1 | DONE (local — PR pending) | F |
 | `T-516` | Competition-attribution ledger and active-surface scrub | P0 | Wave 1 | DONE (local — PR pending) | F |
@@ -222,13 +222,13 @@
   - If `cargo` is unavailable locally, the builder script exits with an actionable message and the ticket stays `BLOCKED`, not "done".
 - **Gate**: `F` + native CI.
 - **Dependencies / risks**: Local workstation lacks `cargo`/`rustc`; Wave 2 must not fake native test results.
-- **Evidence**: _Pending Wave 2 scaffold._
+- **Evidence**: Phase 1 scaffold implemented (`crates/muse-core`, `src/native/index.ts`, `scripts/build-native.ts`, `.github/workflows/native.yml`, `retrieval.nativeAcceleration`, `docs/native-core.md`, ADR-018). `bun run native:test` passed (`6 pass / 0 fail`). Ticket remains `BLOCKED` on missing local Rust toolchain (`bun run native:build` exits `1`: `Missing Rust toolchain: 'cargo --version' failed. Cannot run 'cargo build --release --manifest-path crates/muse-core/Cargo.toml'`); parity runs in CI `.github/workflows/native.yml`.
 
 ---
 
 ### `T-512` — Lightweight project-selector widget
 
-- **Priority**: P2 · **Status**: `QUEUED` · **Wave**: Wave 2 (design + phase 1)
+- **Priority**: P2 · **Status**: `DONE (Phase 1 local — PR pending; Phase 2 Tauri widget queued)` · **Wave**: Wave 2 (design + phase 1)
 - **Why**: launch the right project's memory UI without a resident daemon.
 - **Exact scope**:
   - Phase 1: `memory projects list|add|remove|open` with a registry at `~/.config/musememory/projects.json`; discover `~/.memory` and the current `.memory`; bounded scan (no whole-home crawl).
@@ -238,13 +238,13 @@
 - **Acceptance criteria**: registry/discovery unit tests; manual Linux QA for launch/close; startup <150 ms and binary <10 MB target recorded; app exits with zero orphan processes.
 - **Gate**: `U` + manual QA; Phase 2 `F`.
 - **Dependencies / risks**: Phase 2 desktop shell depends on Rust/Tauri toolchain; Phase 1 CLI/registry can ship in pure TypeScript.
-- **Evidence**: _Pending._
+- **Evidence**: Phase 1 shipped locally in `src/projects/registry.ts` and `src/cli/projects.ts` (`memory projects list|add|remove|open` backed by `~/.config/musememory/projects.json`, bounded discovery of `~/.memory` and current `.memory`, zero direct `.memory` writes). Verified by `test/projects_registry.test.ts` (`2 pass / 0 fail`). Phase 2 Tauri widget remains queued behind Rust toolchain.
 
 ---
 
 ### `T-513` — Opt-in LLM adapter
 
-- **Priority**: P1 · **Status**: `QUEUED` · **Wave**: Wave 2
+- **Priority**: P1 · **Status**: `DONE (local — PR pending)` · **Wave**: Wave 2
 - **Why**: add synthesis and ambiguous-conflict help without putting an LLM on the hot write/read path.
 - **Exact scope**:
   - Settings under `intelligence.llm`: `url` (https or loopback http), `model`, `apiKeyEnv` (default `MUSE_LLM_API_KEY`), `timeoutMs` (default 30000), `maxTokens` (default 1024), `temperature` (default 0.2).
@@ -262,7 +262,7 @@
   - Docs `docs/llm-adapter.md`; decision record.
 - **Gate**: `F`.
 - **Dependencies / risks**: Reuse `validateEmbedderUrl` / SSRF validation patterns in `src/settings/schema.ts`; regenerate `claims.json` / `docs/cli-reference.md` after CLI changes.
-- **Evidence**: _Pending Wave 2 execution._
+- **Evidence**: Implemented `intelligence.llm` settings (`validateLlmUrl` SSRF defense in `src/settings/schema.ts`), `src/intelligence/llm.ts`, `src/intelligence/workflows.ts`, `memory ask`, `memory daily-summary` (deterministic + `--llm`), `--llm` on `memory distill` and `memory conflicts` (advisory-only), `docs/llm-adapter.md`, and ADR-017. Verified by `test/llm_adapter.test.ts` (`10 pass / 0 fail`, mock OpenAI server: success, timeout, 4xx/5xx, malformed JSON, `tool_calls` rejection, oversized cap, key redaction, unconfigured no-network, fenced context, verified citations, no-write invariant).
 
 ---
 

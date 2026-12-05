@@ -6,6 +6,17 @@
 
 ---
 
+## 🧾 Session — v4 Wave 2: Opt-In LLM Adapter, Rust Native Core Scaffold & Project Registry (2026-12-06, local — PR pending)
+
+Executed on branch `feat/v4-llm-native-adapter` (off `dev` @ `f4a512f`); **local only until PR merges to `dev` and `bun run check:landed` passes**.
+
+- **Opt-in LLM adapter (`T-513`)**: Added `intelligence.llm` settings (`url`, `model`, `apiKeyEnv`, `timeoutMs`, `maxTokens`, `temperature`) with `validateLlmUrl` SSRF defense (HTTPS or strict loopback HTTP only, blocking metadata/link-local hosts and embedded credentials), `src/intelligence/llm.ts` (pure `fetch` OpenAI-compatible `/chat/completions`, `AbortController` timeout, 1 MiB response cap, API key redaction, tool-call rejection), `memory ask <question> [--context N] [--json] [--model <id>]` (read-only retrieval with `recordAccess: false`, fenced `<muse-memory>` context, verified `[id]` citations), deterministic `memory daily-summary [--date] [--json]` with optional `--llm`, `--llm` synthesis on `memory distill`, advisory-only `memory conflicts --llm`, `docs/llm-adapter.md`, and ADR-017. Covered by `test/llm_adapter.test.ts` (10 pass / 0 fail).
+- **Hybrid Rust native core Phase 1 scaffold (`T-511` — BLOCKED on local toolchain)**: Added `crates/muse-core` (`cdylib` + `staticlib`, pure `std` Rust) with C ABI functions `muse_cosine_topk`, `muse_sha256`, and `muse_scan_secrets`; `src/native/index.ts` (`bun:ffi` `dlopen` returning `null` with transparent pure-TS fallback when absent); `retrieval.nativeAcceleration` opt-in wiring in `src/vector.ts`; `scripts/build-native.ts` (`native:build` / `native:test`); `.github/workflows/native.yml` (Ubuntu/macOS/Windows matrix); `docs/native-core.md`; and ADR-018. Local `cargo`/`rustc` are absent (`cargo --version` fails, so `native:build` exits 1 honestly and `T-511` stays `BLOCKED`); fallback suite passes (`test/native_core.test.ts`, 6 pass / 0 fail), and native parity runs in CI.
+- **Project registry & bounded discovery (`T-512` Phase 1)**: Added `memory projects list|add|remove|open` (`src/projects/registry.ts`, `src/cli/projects.ts`) backed by `~/.config/musememory/projects.json`, discovering `~/.memory` and current `.memory` with depth-bounded scan and zero direct `.memory` writes (`test/projects_registry.test.ts`, 2 pass / 0 fail). Phase 2 Tauri widget remains queued.
+- **Claims & generated docs**: Regenerated `claims.json` (`2092` tests / `12134` assertions / `308` files), `docs/mcp-tool-matrix.json`, and `docs/cli-reference.md`; updated `README.md` test counts and `CHANGELOG.md` (`[Unreleased]`).
+
+---
+
 ## 🧾 Session — v4 Wave 1: Archive, Cleanup, Register Refresh, Docker & One-Ledger Scrub (2026-12-06, local — PR pending)
 
 Executed on branch `chore/v4-ticket-refresh-cleanup` (off `dev` @ `ec466f7`); **local only until PR merges to `dev` and `bun run check:landed` passes**.
