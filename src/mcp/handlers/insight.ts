@@ -68,6 +68,7 @@ import { rollupTemporal } from "../../compounding/temporal.ts";
 import { recordIteration, detectIterationStatus } from "../../iterations.ts";
 import { verifyStrictIntegrity } from "../../verify.ts";
 import { rankAndRetrieveMemories } from "../../retrieval/index.ts";
+import { buildHitReceipts, resolveHitReceipt } from "../../retrieval/receipts.ts";
 import { toolResult, toolResultStructured, toolError, parseRequiredId, type ToolResultLike } from "../tool-result.ts";
 import type { DispatchContext } from "./context.ts";
 
@@ -341,20 +342,27 @@ export async function handleInsightTool(
       targetSymbol: a.target_symbol ? String(a.target_symbol) : undefined,
       limit: clampLimit(a.limit, 10, 100, 1),
     });
+    const receipts = buildHitReceipts(results, activeMemoryDir);
     return toolResult({
       query: a.query,
       count: results.length,
-      results: results.map((r) => ({
-        id: r.entry.id,
-        title: r.entry.title,
-        project: r.entry.project,
-        type: r.entry.type,
-        status: r.entry.status,
-        temporal_mode: r.entry.temporal_mode,
-        score: Number(r.score.toFixed(3)),
-        factors: r.factors,
-        content: r.entry.content,
-      })),
+      results: results.map((r) => {
+        const receipt = resolveHitReceipt(r, receipts);
+        return {
+          id: r.entry.id,
+          title: r.entry.title,
+          project: r.entry.project,
+          type: r.entry.type,
+          status: r.entry.status,
+          temporal_mode: r.entry.temporal_mode,
+          score: Number(r.score.toFixed(3)),
+          factors: r.factors,
+          content: r.entry.content,
+          content_hash: receipt.content_hash,
+          audit_seq: receipt.audit_seq,
+          ...(receipt.merkle_proof ? { merkle_proof: receipt.merkle_proof } : {}),
+        };
+      }),
     });
   }
   case "memory_compaction_check": {

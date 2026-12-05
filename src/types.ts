@@ -463,6 +463,7 @@ export type AuditOperation =
   | "policy_apply";
 
 export interface AuditEntry {
+  seq?: number;
   timestamp: string;
   operation: AuditOperation;
   entry_id: string;

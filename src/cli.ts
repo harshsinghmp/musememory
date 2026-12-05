@@ -122,7 +122,7 @@ Core Memory Lifecycle Commands:
   mark-stale <id> [--reason R]  Deprecate decaying knowledge
   reject <id>                   Reject candidate entry
   delete <id> [--reason R]      Tombstone entry (soft delete), log audit, restorable
-  restore <id> [--replay [--apply]]  Restore a tombstoned entry; --replay rebuilds content from audit.jsonl
+  restore <id> [--replay [--apply]] | --from-mirror [--json]  Restore a tombstoned entry, replay from audit, or rebuild missing DB/index rows from YAML mirror
   list / ls [--status S] [--type T] [--project P] List memory entries with multi-field filtering
   stats                         Display total memory counts and status/type distribution
   io [--json]                   Process read/write counters and on-disk store usage

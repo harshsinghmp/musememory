@@ -107,6 +107,20 @@ function scoredEntrySchema(description: string): JsonSchema {
       created_at: ENTRY_CORE.created_at,
       updated_at: ENTRY_CORE.updated_at,
       score: { type: "number", description: "Relevance score the retrieval engine assigned to this entry" },
+      content_hash: ENTRY_CORE.content_hash,
+      audit_seq: { type: ["integer", "null"], description: "Latest audit sequence number for this entry, or null if unaudited" },
+      merkle_proof: {
+        type: "object",
+        description: "Optional Merkle inclusion proof when covered by a session checkpoint",
+        properties: {
+          leaf: { type: "string" },
+          index: { type: "integer" },
+          siblings: { type: "array", items: { type: "string" } },
+          root: { type: "string" },
+        },
+        required: ["leaf", "index", "siblings", "root"],
+        additionalProperties: false,
+      },
     },
     required: [...ENTRY_REQUIRED, "score"],
     // Open on purpose: the full entry shape is `schema.json`'s memory-entry
