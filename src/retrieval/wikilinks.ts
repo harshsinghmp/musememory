@@ -98,7 +98,7 @@ export function expandFusedWikilinks(
       const targets = Array.from(new Set([...extractedLinks, ...linkedIds]));
 
       for (const target of targets) {
-        if (!target || visited.has(target)) continue;
+        if (typeof target !== "string" || target.length === 0 || visited.has(target)) continue;
         visited.add(target);
 
         // Try resolving target as a MemoryEntry in store

@@ -48,7 +48,7 @@ import {
 } from "../../promotion/index.ts";
 import type { MemoryType, TrustTier } from "../../types.ts";
 import type { DispatchContext } from "./context.ts";
-import { toolResult, toolError, type ToolResultLike } from "../tool-result.ts";
+import { toolResult, toolError, parseRequiredId, type ToolResultLike } from "../tool-result.ts";
 
 /**
  * Every tool name this module claims.
@@ -165,37 +165,50 @@ export async function handleLifecycleTool(
     }
   }
   case "memory_confirm": {
-    const entry = confirm(activeStore, String(a.id));
-    if (!entry) return toolError(`could not confirm ${a.id} (not found or invalid status transition)`);
+    const parsed = parseRequiredId(a.id);
+    if (!parsed.ok) return parsed.error;
+    const entry = confirm(activeStore, parsed.id);
+    if (!entry) return toolError(`could not confirm ${parsed.id} (not found or invalid status transition)`);
     return toolResult(entry);
   }
   case "memory_supersede": {
-    const oldId = String(a.id);
-    const newId = String(a.with ?? a.new_id ?? "");
-    if (!newId) return toolError("memory_supersede requires 'with' or 'new_id' parameter");
+    const parsed = parseRequiredId(a.id);
+    if (!parsed.ok) return parsed.error;
+    const oldId = parsed.id;
+    const rawNewId = a.with ?? a.new_id;
+    const parsedNew = parseRequiredId(rawNewId, a.with !== undefined ? "with" : "new_id");
+    if (!parsedNew.ok) return toolError("memory_supersede requires 'with' or 'new_id' parameter");
+    const newId = parsedNew.id;
     const entry = supersede(activeStore, oldId, newId);
     if (!entry) return toolError(`could not supersede ${oldId} with ${newId} (missing entry or target not confirmed)`);
     return toolResult(entry);
   }
   case "memory_link": {
+    const parsed = parseRequiredId(a.id);
+    if (!parsed.ok) return parsed.error;
     const related = Array.isArray(a.related) ? a.related.map(String) : [];
-    const entry = link(activeStore, String(a.id), related);
-    if (!entry) return toolError(`could not link ${a.id} (missing id or related id)`);
+    const entry = link(activeStore, parsed.id, related);
+    if (!entry) return toolError(`could not link ${parsed.id} (missing id or related id)`);
     return toolResult(entry);
   }
   case "memory_mark_stale": {
-    const entry = markStale(activeStore, String(a.id), a.reason ? String(a.reason) : undefined);
-    if (!entry) return toolError(`no entry with id ${a.id}`);
+    const parsed = parseRequiredId(a.id);
+    if (!parsed.ok) return parsed.error;
+    const entry = markStale(activeStore, parsed.id, a.reason ? String(a.reason) : undefined);
+    if (!entry) return toolError(`no entry with id ${parsed.id}`);
     return toolResult(entry);
   }
   case "memory_reject": {
-    const entry = reject(activeStore, String(a.id));
-    if (!entry) return toolError(`no entry with id ${a.id}`);
+    const parsed = parseRequiredId(a.id);
+    if (!parsed.ok) return parsed.error;
+    const entry = reject(activeStore, parsed.id);
+    if (!entry) return toolError(`no entry with id ${parsed.id}`);
     return toolResult(entry);
   }
   case "memory_delete": {
-    const id = String(a.id ?? "").trim();
-    if (!id) return toolError("memory_delete requires 'id' parameter");
+    const parsed = parseRequiredId(a.id);
+    if (!parsed.ok) return toolError("memory_delete requires 'id' parameter");
+    const id = parsed.id.trim();
     if (id.includes("*") || id.includes("%") || id.includes("?") || id.includes(",") || id.toLowerCase() === "all") {
       return toolError("memory_delete requires a single point ID; bulk or wildcard patterns are forbidden");
     }
@@ -224,7 +237,9 @@ export async function handleLifecycleTool(
     return toolResult({ success: true, deleted_id: id, tombstoned: true, dry_run: false });
   }
   case "memory_restore": {
-    const id = String(a.id);
+    const parsed = parseRequiredId(a.id);
+    if (!parsed.ok) return parsed.error;
+    const id = parsed.id;
     if (a.replay === true) {
       const report = replayFromAudit(activeStore, id, { apply: a.apply === true });
       if (!report.ok || !report.entry) {

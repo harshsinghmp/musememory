@@ -442,7 +442,12 @@ export {
   getContentGeneration,
 } from "./storage/memory-writes.ts";
 
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
 export function getMemoryById(db: SqliteDatabase, id: string): MemoryEntry | null {
+  if (!isNonEmptyString(id)) return null;
   const row = db.query<DbMemoryRow>(`SELECT * FROM memories WHERE id = ? LIMIT 1`).get([id]);
   if (!row) return null;
   return rowToMemoryEntry(row);
@@ -459,7 +464,8 @@ export function getMemoryById(db: SqliteDatabase, id: string): MemoryEntry | nul
  * outlives its row (vec0 is derived data) never re-enters the page.
  */
 export function getMemoriesByIds(db: SqliteDatabase, ids: string[]): MemoryEntry[] {
-  const unique = [...new Set(ids.filter((id) => typeof id === "string" && id.length > 0))];
+  if (!Array.isArray(ids)) return [];
+  const unique = [...new Set(ids.filter((id) => isNonEmptyString(id)))];
   if (unique.length === 0) return [];
 
   const CHUNK = 500;
@@ -485,6 +491,7 @@ export function getMemoriesByIds(db: SqliteDatabase, ids: string[]): MemoryEntry
 }
 
 export function getMemoryByIdempotencyKey(db: SqliteDatabase, key: string): MemoryEntry | null {
+  if (!isNonEmptyString(key)) return null;
   try {
     const row = db.query<DbMemoryRow>(`SELECT * FROM memories WHERE idempotency_key = ? AND (deleted_at IS NULL OR deleted_at = '') LIMIT 1`).get([key]);
     if (!row) return null;
@@ -495,10 +502,11 @@ export function getMemoryByIdempotencyKey(db: SqliteDatabase, key: string): Memo
 }
 
 export function getMemoryByContentHash(db: SqliteDatabase, hash: string, project?: string): MemoryEntry | null {
+  if (!isNonEmptyString(hash)) return null;
   try {
     let sql = `SELECT * FROM memories WHERE content_hash = ? AND (deleted_at IS NULL OR deleted_at = '')`;
     const params: unknown[] = [hash];
-    if (project) {
+    if (isNonEmptyString(project)) {
       sql += ` AND project = ?`;
       params.push(project);
     }
@@ -843,6 +851,7 @@ export function insertOrUpdateConflict(db: SqliteDatabase, conflict: ConflictRec
 }
 
 export function getConflictById(db: SqliteDatabase, id: string): ConflictRecord | null {
+  if (!isNonEmptyString(id)) return null;
   const row = db.query<DbConflictRow>(`SELECT * FROM conflicts WHERE id = ?`).get([id]);
   if (!row) return null;
   return rowToConflictRecord(row);
@@ -853,6 +862,7 @@ export function findConflictBetween(
   memoryA: string,
   memoryB: string,
 ): ConflictRecord | null {
+  if (!isNonEmptyString(memoryA) || !isNonEmptyString(memoryB)) return null;
   const row = db
     .query<DbConflictRow>(
       `SELECT * FROM conflicts
@@ -1039,6 +1049,7 @@ export function getFactProvenanceRow(
   relation: string,
   target: string,
 ): FactProvenanceRow | null {
+  if (typeof entity !== "string" || typeof relation !== "string" || typeof target !== "string") return null;
   try {
     const row = db
       .query<FactProvenanceRow>(

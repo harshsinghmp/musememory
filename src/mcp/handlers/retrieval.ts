@@ -44,7 +44,7 @@ import { loadEntities, findEntity, findRelatedEntities } from "../../entities/in
 import { buildPageIndex, searchPageIndex, loadPageIndex, deletePageIndex } from "../../pageindex/index.ts";
 import { recordRetrievals } from "../../quality/index.ts";
 import type { MemoryEntry } from "../../types.ts";
-import { toolResult, toolResultStructured, toolError, type ToolResultLike } from "../tool-result.ts";
+import { toolResult, toolResultStructured, toolError, parseRequiredId, type ToolResultLike } from "../tool-result.ts";
 import type { DispatchContext } from "./context.ts";
 
 /**
@@ -95,8 +95,10 @@ export async function handleRetrievalTool(
 
   switch (name) {
   case "memory_read": {
-    const entry = get(activeStore, String(a.id));
-    if (!entry) return toolError(`no entry with id ${a.id}`);
+    const parsed = parseRequiredId(a.id);
+    if (!parsed.ok) return parsed.error;
+    const entry = get(activeStore, parsed.id);
+    if (!entry) return toolError(`no entry with id ${parsed.id}`);
     // #495: the stored entry is the payload — one object, both channels.
     return toolResultStructured(entry);
   }
@@ -148,19 +150,21 @@ export async function handleRetrievalTool(
           minVeracity: a.min_veracity as any,
         });
 
+    const resultIds = formatted.entries
+      .map((e) => e.entry.id)
+      .filter((id): id is string => typeof id === "string" && id.length > 0);
+
     // Record Hebbian co-activation on retrieved memory units (SOW-204)
-    if (formatted.entries.length >= 2 && activeMemoryDir) {
+    if (resultIds.length >= 2 && activeMemoryDir) {
       try {
         const { recordCoActivation } = await import("../../plasticity.ts");
-        const ids = formatted.entries.map((e) => e.entry.id);
-        deferredWrites.push(() => recordCoActivation(ids, activeMemoryDir));
+        deferredWrites.push(() => recordCoActivation(resultIds, activeMemoryDir));
       } catch {}
     }
 
     // T-028: Record retrievals to update utility stats and salience
-    if (formatted.entries.length > 0) {
-      const ids = formatted.entries.map((e) => e.entry.id);
-      deferredWrites.push(() => recordRetrievals(activeStore, ids));
+    if (resultIds.length > 0) {
+      deferredWrites.push(() => recordRetrievals(activeStore, resultIds));
     }
 
     // Auto-harvest recent agent transcripts (deferred: transcript crawl -> import -> propose -> save)

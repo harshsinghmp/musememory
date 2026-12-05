@@ -68,7 +68,7 @@ import { rollupTemporal } from "../../compounding/temporal.ts";
 import { recordIteration, detectIterationStatus } from "../../iterations.ts";
 import { verifyStrictIntegrity } from "../../verify.ts";
 import { rankAndRetrieveMemories } from "../../retrieval/index.ts";
-import { toolResult, toolResultStructured, toolError, type ToolResultLike } from "../tool-result.ts";
+import { toolResult, toolResultStructured, toolError, parseRequiredId, type ToolResultLike } from "../tool-result.ts";
 import type { DispatchContext } from "./context.ts";
 
 /**
@@ -325,8 +325,10 @@ export async function handleInsightTool(
     return toolResult(blast);
   }
   case "memory_enrich": {
-    const entry = get(activeStore, String(a.id));
-    if (!entry) return toolError(`memory ${a.id} not found`);
+    const parsed = parseRequiredId(a.id);
+    if (!parsed.ok) return parsed.error;
+    const entry = get(activeStore, parsed.id);
+    if (!entry) return toolError(`memory ${parsed.id} not found`);
     const workspaceDir = a.dir ? String(a.dir) : activeRoot;
     const enriched = await enrichMemoryWithCodeIntel(activeStore, entry, workspaceDir);
     return toolResult(enriched);
@@ -383,8 +385,10 @@ export async function handleInsightTool(
     return toolResult(result);
   }
   case "memory_evaluate_promotion": {
-    const entry = get(activeStore, String(a.id));
-    if (!entry) return toolError(`entry '${a.id}' not found`);
+    const parsed = parseRequiredId(a.id);
+    if (!parsed.ok) return parsed.error;
+    const entry = get(activeStore, parsed.id);
+    if (!entry) return toolError(`entry '${parsed.id}' not found`);
     const evaluation = evaluatePromotion(entry, { forceManual: Boolean(a.force_manual) });
     return toolResult(evaluation);
   }
