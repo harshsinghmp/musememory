@@ -9,8 +9,8 @@ import {
   propose,
   get,
   deleteEntry,
-  restoreFromMirror,
 } from "../src/store.ts";
+import { restoreFromMirror } from "../src/store/lifecycle.ts";
 import {
   createSessionMerkleCheckpoint,
   verifyMerkleProof,

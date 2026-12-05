@@ -11,8 +11,8 @@ import {
   deleteEntry,
   restoreEntry,
   replayFromAudit,
-  restoreFromMirror,
 } from "../store.ts";
+import { restoreFromMirror } from "../store/lifecycle.ts";
 import { stalePolicyDays } from "../retrieval.ts";
 import { listObservations } from "../learning/observation.ts";
 import { episodesFromObservations } from "../cognition/episodes.ts";

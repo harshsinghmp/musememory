@@ -129,12 +129,9 @@ export {
   deleteEntry,
   restoreEntry,
   replayFromAudit,
-  restoreFromMirror,
   type RestoreFailure,
   type RestoreOutcome,
   type ReplayReport,
-  type MirrorRestoreError,
-  type MirrorRestoreReport,
 } from "./store/lifecycle.ts";
 
 import { propose } from "./store/propose.ts";
