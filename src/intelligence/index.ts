@@ -6,3 +6,5 @@ export * from "./adapters/lsp.ts";
 export * from "./adapters/heuristic.ts";
 export * from "./enrichment.ts";
 export * from "./impact.ts";
+export * from "./llm.ts";
+export * from "./workflows.ts";

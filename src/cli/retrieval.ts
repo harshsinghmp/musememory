@@ -11,6 +11,7 @@ import { installGitHook, harvestAuto } from "../hook.ts";
 import { searchTranscriptWithBookends } from "../transcript.ts";
 import { DEFAULT_CONTEXT_LIMIT, type VeracityClass } from "../types.ts";
 import { resolveAgentFile, parseAgentMemoryContract } from "../agentcontract.ts";
+import { askMemoryQuestion } from "../intelligence/workflows.ts";
 import { requireRoot, printEntry, usageError, fail, type ParsedArgs } from "./shared.ts";
 
 export async function handleContextCommand({ positional, flags }: ParsedArgs): Promise<number> {
@@ -419,4 +420,47 @@ export async function handlePreflightCommand({ positional, flags }: ParsedArgs):
   }
   console.log(context.markdown);
   return 0;
+}
+
+export async function handleAskCommand({ positional, flags }: ParsedArgs): Promise<number> {
+  const question = (flags["query"] ?? positional.join(" ")).trim();
+  if (!question) {
+    return usageError("ask requires <question>");
+  }
+
+  let contextLimit = 8;
+  if (flags["context"] !== undefined) {
+    const parsed = parseInt(flags["context"], 10);
+    if (!Number.isInteger(parsed) || parsed <= 0) {
+      return usageError("--context requires a positive integer");
+    }
+    contextLimit = parsed;
+  }
+
+  const ctx = requireRoot(flags);
+  if (!ctx) return 1;
+
+  try {
+    const res = await askMemoryQuestion(ctx.store, question, {
+      contextLimit,
+      project: flags["project"],
+      model: flags["model"],
+      memoryDir: ctx.memoryDir,
+    });
+
+    if (flags["json"] === "true") {
+      console.log(JSON.stringify(res, null, 2));
+      return 0;
+    }
+
+    console.log(res.answer);
+    if (res.citations.length > 0) {
+      console.log(`\nCitations: ${res.citations.map((id) => `[${id}]`).join(", ")}`);
+    } else if (res.retrieved.length > 0) {
+      console.log(`\nSources: ${res.retrieved.map((r) => `[${r.id}]`).join(", ")}`);
+    }
+    return 0;
+  } catch (err: unknown) {
+    return fail(err instanceof Error ? err.message : String(err));
+  }
 }

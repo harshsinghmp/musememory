@@ -41,7 +41,9 @@
     "prepublishOnly": "bun run build && bun test --timeout 20000",
     "site:qa": "bun run --cwd apps/website scripts/qa-gate.ts",
     "showreel:hash": "bun scripts/showreel-hash.ts",
-    "showreel:hash:write": "bun scripts/showreel-hash.ts --write"
+    "showreel:hash:write": "bun scripts/showreel-hash.ts --write",
+    "native:build": "bun scripts/build-native.ts",
+    "native:test": "bun test test/native_core.test.ts"
   },
   "bin": {
     "memory": "dist/index.js",

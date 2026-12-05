@@ -21,6 +21,27 @@ export interface RetrievalSettings {
   embedderUrl?: string;
   /** Embedding model name; omit when the server serves a single model. */
   embedderModel?: string;
+  /** T-511: Opt-in native Rust FFI acceleration for cosine top-k (default false = pure TypeScript). */
+  nativeAcceleration?: boolean;
+}
+
+export interface LlmSettings {
+  /** HTTPS or loopback HTTP OpenAI-compatible endpoint URL (base /v1 or /chat/completions). */
+  url?: string;
+  /** Model identifier sent in /chat/completions requests. */
+  model?: string;
+  /** Environment variable name holding the bearer API key (default: MUSE_LLM_API_KEY). */
+  apiKeyEnv: string;
+  /** Request timeout in milliseconds (default: 30000). */
+  timeoutMs: number;
+  /** Maximum completion tokens requested (default: 1024). */
+  maxTokens: number;
+  /** Sampling temperature (default: 0.2). */
+  temperature: number;
+}
+
+export interface IntelligenceSettings {
+  llm: LlmSettings;
 }
 
 export interface WikiSettings {
@@ -114,6 +135,7 @@ export interface GlobalSettings {
   skills: SkillSettings;
   imports: ImportSettings;
   commands: CommandSettings;
+  intelligence?: IntelligenceSettings;
 }
 
 export interface ProjectSettings extends Partial<GlobalSettings> {

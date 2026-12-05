@@ -1,6 +1,9 @@
 import type { GlobalSettings } from "./types.ts";
+import { isLoopbackHost } from "../net.ts";
+import { hasSecret } from "../secrets.ts";
 
 const SAFE_PATH_REGEX = /^[a-zA-Z0-9_\/\.-]+$/;
+const ENV_VAR_NAME_REGEX = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 function validateSafePath(path: string, context = "Path"): void {
   if (!path || typeof path !== "string") {
@@ -74,6 +77,67 @@ export function validateEmbedderUrl(
   return { valid: true };
 }
 
+/**
+ * T-513: SSRF-validate intelligence.llm.url.
+ * - Allows only https: or loopback http: (localhost, 127.0.0.1, ::1).
+ * - Blocks embedded credentials, cloud metadata endpoints, and link-local / unspecified hosts.
+ */
+export function validateLlmUrl(urlStr: string): { valid: boolean; error?: string } {
+  if (!urlStr || typeof urlStr !== "string") {
+    return { valid: false, error: "intelligence.llm.url must be a non-empty string" };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(urlStr.trim());
+  } catch {
+    return { valid: false, error: `Invalid URL format: "${urlStr}"` };
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return {
+      valid: false,
+      error: `Invalid protocol: "${parsed.protocol}". Only 'http:' (loopback) and 'https:' are allowed`,
+    };
+  }
+
+  if (parsed.username || parsed.password) {
+    return {
+      valid: false,
+      error: "Credentials must not be embedded in intelligence.llm.url; use intelligence.llm.apiKeyEnv",
+    };
+  }
+
+  const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+
+  if (
+    hostname === "169.254.169.254" ||
+    hostname.startsWith("169.254.") ||
+    hostname === "metadata.google.internal" ||
+    hostname.endsWith(".metadata.google.internal") ||
+    hostname === "metadata.azure.internal" ||
+    hostname === "100.100.100.200" ||
+    hostname === "fd00:ec2::254" ||
+    hostname.startsWith("fe80:") ||
+    hostname === "0.0.0.0" ||
+    hostname === "::"
+  ) {
+    return {
+      valid: false,
+      error: `Access to metadata, link-local, or unspecified address "${hostname}" is forbidden`,
+    };
+  }
+
+  if (parsed.protocol === "http:" && !isLoopbackHost(hostname)) {
+    return {
+      valid: false,
+      error: `Plaintext HTTP is restricted to loopback hosts (localhost, 127.0.0.1, ::1); got "${hostname}"`,
+    };
+  }
+
+  return { valid: true };
+}
+
 export function validateSettings(settings: Partial<GlobalSettings>): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
 
@@ -99,6 +163,9 @@ export function validateSettings(settings: Partial<GlobalSettings>): { valid: bo
       if (!urlCheck.valid && urlCheck.error) {
         errors.push(`retrieval.embedderUrl: ${urlCheck.error}`);
       }
+    }
+    if (r.nativeAcceleration !== undefined && typeof r.nativeAcceleration !== "boolean") {
+      errors.push(`retrieval.nativeAcceleration must be a boolean`);
     }
   }
 
@@ -150,6 +217,34 @@ export function validateSettings(settings: Partial<GlobalSettings>): { valid: bo
     const i = settings.imports;
     if (i.secretScanEnabled !== undefined && typeof i.secretScanEnabled !== "boolean") {
       errors.push(`imports.secretScanEnabled must be a boolean`);
+    }
+  }
+
+  // T-513: Validate intelligence.llm settings
+  if (settings.intelligence?.llm) {
+    const llm = settings.intelligence.llm;
+    if (llm.url !== undefined) {
+      const urlCheck = validateLlmUrl(llm.url);
+      if (!urlCheck.valid && urlCheck.error) {
+        errors.push(urlCheck.error);
+      }
+    }
+    if (llm.model !== undefined && (typeof llm.model !== "string" || llm.model.trim().length === 0)) {
+      errors.push(`intelligence.llm.model must be a non-empty string`);
+    }
+    if (llm.apiKeyEnv !== undefined) {
+      if (typeof llm.apiKeyEnv !== "string" || !ENV_VAR_NAME_REGEX.test(llm.apiKeyEnv) || hasSecret(llm.apiKeyEnv)) {
+        errors.push(`intelligence.llm.apiKeyEnv must be a valid environment variable name (never a raw key)`);
+      }
+    }
+    if (llm.timeoutMs !== undefined && (typeof llm.timeoutMs !== "number" || !Number.isInteger(llm.timeoutMs) || llm.timeoutMs <= 0)) {
+      errors.push(`intelligence.llm.timeoutMs must be a positive integer`);
+    }
+    if (llm.maxTokens !== undefined && (typeof llm.maxTokens !== "number" || !Number.isInteger(llm.maxTokens) || llm.maxTokens <= 0)) {
+      errors.push(`intelligence.llm.maxTokens must be a positive integer`);
+    }
+    if (llm.temperature !== undefined && (typeof llm.temperature !== "number" || !Number.isFinite(llm.temperature) || llm.temperature < 0 || llm.temperature > 2)) {
+      errors.push(`intelligence.llm.temperature must be a finite number between 0 and 2`);
     }
   }
 

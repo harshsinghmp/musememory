@@ -17,6 +17,8 @@ import {
 import type { MemoryEntry, VeracityClass } from "./types.ts";
 import type { SqliteDatabase } from "./sqlite.ts";
 import { getContentGeneration } from "./sqlite.ts";
+import { getSettings } from "./settings/loader.ts";
+import { cosineTopK } from "./native/index.ts";
 import {
   getVecIndex,
   vecCount,
@@ -862,15 +864,46 @@ function runHybridSearch(
   const { idf, avgLen } = inverseDocumentFrequencies(index);
   const byId = new Map(list(store).map((e) => [e.id, e]));
   const scored: ScoredCandidate[] = [];
-  for (const [id, indexed] of Object.entries(index.entries)) {
-    const entry = byId.get(id);
-    if (!entry) continue;
-    if (!passesRowFilter(entry, options, now)) continue;
-    scored.push({
-      entry,
-      cosine: cosineSimilarity(qVec, indexed.vector),
-      bm25: bm25Score(qTf, indexed, idf, avgLen),
-    });
+  const useNativeAcceleration = Boolean(getSettings(memoryDir).retrieval?.nativeAcceleration);
+
+  if (useNativeAcceleration) {
+    const filtered: Array<{ entry: MemoryEntry; indexed: IndexedEntry }> = [];
+    for (const [id, indexed] of Object.entries(index.entries)) {
+      const entry = byId.get(id);
+      if (!entry) continue;
+      if (!passesRowFilter(entry, options, now)) continue;
+      if (indexed.vector.length !== DIMS) continue;
+      filtered.push({ entry, indexed });
+    }
+    if (filtered.length > 0) {
+      const matrix = new Float32Array(filtered.length * DIMS);
+      for (let i = 0; i < filtered.length; i++) {
+        matrix.set(filtered[i]!.indexed.vector, i * DIMS);
+      }
+      const qF32 = Float32Array.from(qVec);
+      const { hits } = cosineTopK(qF32, matrix, filtered.length, DIMS, filtered.length, {
+        useNative: true,
+      });
+      for (const hit of hits) {
+        const item = filtered[hit.index]!;
+        scored.push({
+          entry: item.entry,
+          cosine: hit.score,
+          bm25: bm25Score(qTf, item.indexed, idf, avgLen),
+        });
+      }
+    }
+  } else {
+    for (const [id, indexed] of Object.entries(index.entries)) {
+      const entry = byId.get(id);
+      if (!entry) continue;
+      if (!passesRowFilter(entry, options, now)) continue;
+      scored.push({
+        entry,
+        cosine: cosineSimilarity(qVec, indexed.vector),
+        bm25: bm25Score(qTf, indexed, idf, avgLen),
+      });
+    }
   }
   stats.mode = "index_json";
   stats.candidates = scored.length;

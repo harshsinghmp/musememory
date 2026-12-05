@@ -29,9 +29,24 @@ export function loadSettings(memoryDir?: string): SettingsStore {
   try {
     const raw = readFileSync(filePath, "utf8");
     const parsed = JSON.parse(raw);
+    const parsedGlobal = parsed.global || {};
+    const mergedGlobal: GlobalSettings = {
+      ...DEFAULT_SETTINGS,
+      ...parsedGlobal,
+      retrieval: {
+        ...DEFAULT_SETTINGS.retrieval,
+        ...(parsedGlobal.retrieval || {}),
+      },
+      intelligence: {
+        llm: {
+          ...DEFAULT_SETTINGS.intelligence!.llm,
+          ...(parsedGlobal.intelligence?.llm || {}),
+        },
+      },
+    };
     return {
       version: parsed.version || 1,
-      global: { ...DEFAULT_SETTINGS, ...(parsed.global || {}) },
+      global: mergedGlobal,
       projects: parsed.projects || {},
     };
   } catch {
