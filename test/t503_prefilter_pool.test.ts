@@ -47,7 +47,7 @@ describe("T-503: pre-filter candidate pool expansion verification", () => {
           project: "core",
           status: "confirmed",
           trust: "trusted",
-          type: "note",
+          type: "discovery",
           created_at: newIso,
           updated_at: newIso,
           valid_from: newIso,
@@ -118,7 +118,7 @@ describe("T-503: pre-filter candidate pool expansion verification", () => {
           project: "core",
           status: "candidate",
           trust: "candidate",
-          type: "note",
+          type: "discovery",
           created_at: newIso,
           updated_at: newIso,
         });
@@ -171,7 +171,7 @@ describe("T-503: pre-filter candidate pool expansion verification", () => {
           project: "core",
           status: "superseded",
           trust: "trusted",
-          type: "note",
+          type: "discovery",
           created_at: newIso,
           updated_at: newIso,
         });
