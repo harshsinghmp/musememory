@@ -8,6 +8,7 @@ node_modules/
 dist/
 build/
 *.tsbuildinfo
+crates/*/target/
 
 # Local Memory Stores & Runtime Artifacts
 .memory/

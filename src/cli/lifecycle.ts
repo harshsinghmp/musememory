@@ -23,6 +23,11 @@ import { collectNudges, renderNudges, dueEntries } from "../nudge.ts";
 import { loadRoutines, runRoutine, crontabLine, type Routine } from "../routines.ts";
 import { distillSkills } from "../distill.ts";
 import { runDistillRouter } from "../cognition/distill_router.ts";
+import {
+  buildDailySummary,
+  distillSkillsWithLlm,
+  synthesizeDailySummaryWithLlm,
+} from "../intelligence/workflows.ts";
 import { verifyEntry, verifyStrictIntegrity } from "../verify.ts";
 import { validateStore } from "../schema.ts";
 import { exportSnapshot, importSnapshot } from "../snapshot.ts";
@@ -574,11 +579,19 @@ export async function handleDistillCommand({ flags }: ParsedArgs): Promise<numbe
   const ctx = requireRoot(flags);
   if (!ctx) return 1;
   const minCount = flags["min-count"] ? parseInt(flags["min-count"], 10) : undefined;
+  const dryRun = flags["dry-run"] === "true";
+  const useLlm = flags["llm"] === "true";
   try {
-    const report = distillSkills(ctx.store, ctx.root, {
-      minCount,
-      dryRun: flags["dry-run"] === "true",
-    });
+    const report = useLlm
+      ? await distillSkillsWithLlm(ctx.store, ctx.root, {
+          minCount,
+          dryRun,
+          model: flags["model"],
+        })
+      : distillSkills(ctx.store, ctx.root, {
+          minCount,
+          dryRun,
+        });
     for (const c of report.created) {
       console.log(`[skill] ${c.slug} (${c.path}) <- ${c.members.join(", ")}`);
     }
@@ -591,6 +604,34 @@ export async function handleDistillCommand({ flags }: ParsedArgs): Promise<numbe
     if (report.created.length === 0 && report.skippedExisting.length === 0) {
       console.log("No recurring fix patterns found.");
     }
+    return 0;
+  } catch (err: unknown) {
+    return fail(err instanceof Error ? err.message : String(err));
+  }
+}
+
+export async function handleDailySummaryCommand({ flags }: ParsedArgs): Promise<number> {
+  const ctx = requireRoot(flags);
+  if (!ctx) return 1;
+  const useLlm = flags["llm"] === "true";
+  try {
+    const summary = useLlm
+      ? await synthesizeDailySummaryWithLlm(ctx.store, ctx.root, ctx.memoryDir, {
+          date: flags["date"],
+          project: flags["project"],
+          model: flags["model"],
+        })
+      : buildDailySummary(ctx.store, ctx.root, ctx.memoryDir, {
+          date: flags["date"],
+          project: flags["project"],
+        });
+
+    if (flags["json"] === "true") {
+      console.log(JSON.stringify(summary, null, 2));
+      return 0;
+    }
+
+    console.log(summary.markdown.trimEnd());
     return 0;
   } catch (err: unknown) {
     return fail(err instanceof Error ? err.message : String(err));

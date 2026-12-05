@@ -14,7 +14,7 @@
 | [`architecture.md`](./architecture.md) | Dual-Scope storage (`.memory/`), SQLite DB, retrieval scoring formula, and file layout | System design, file locations, state machine, and data flow |
 | [`brand.md`](./brand.md) | Persona profiles (`USER.md` archetypes), voice, and presentation rules | Writing prompts, terminal output copy, and user documentation |
 | [`current.md`](./current.md) | Current shipped state (**v3.6.0** + active local wave status), test coverage, and active constraints | Before starting work on bugs, features, or refactors |
-| [`decisions.md`](./decisions.md) | Locked architectural decisions (ADR-001 through ADR-016) and governance notes | Evaluating technical choices or refactors |
+| [`decisions.md`](./decisions.md) | Locked architectural decisions (ADR-001 through ADR-018) and governance notes | Evaluating technical choices or refactors |
 | [`roadmap.md`](./roadmap.md) | Milestones R14–R32, archived research conclusions (2026-12-06), and backlog boundary | Scoping new capabilities |
 | [`ticket-plan.md`](./ticket-plan.md) | Active v4 register (`T-501`–`T-516`) — local intelligence, native acceleration, and hygiene | Planning or executing a v4 wave ticket |
 | [`evidence-ledger.md`](./evidence-ledger.md) | Published claim verification ledger (`EVD-001`–`EVD-008`) | Checking empirical backing for product claims |

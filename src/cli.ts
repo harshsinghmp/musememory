@@ -29,12 +29,14 @@ import {
   handleHooksCommand,
   handleHarvestAutoCommand,
   handleReindexCommand,
+  handleAskCommand,
 } from "./cli/retrieval.ts";
 import { handleEnclaveCommand } from "./cli/enclave.ts";
 import { handleOverlayCommand } from "./cli/branch.ts";
 import { handleAttestCommand } from "./cli/attest.ts";
 import { handleMerge3Command } from "./cli/merge3.ts";
 import { handleProjectCommand } from "./cli/project.ts";
+import { handleProjectsCommand } from "./cli/projects.ts";
 import { handleIoCommand } from "./cli/io.ts";
 import { handleSentryCommand, handleTestFeedbackCommand, handleFlakyCommand, handleRemediationCommand } from "./cli/test_feedback.ts";
 import { handleCurrentCommand, handleUserCommand, handleCoreCommand } from "./cli/persona.ts";
@@ -68,6 +70,7 @@ import {
   handleRoutineCommand,
   handleDistillCommand,
   handleDistillRouteCommand,
+  handleDailySummaryCommand,
   handleVerifyCommand,
   handleSessionCommand,
 } from "./cli/lifecycle.ts";
@@ -130,7 +133,8 @@ Core Memory Lifecycle Commands:
   nudge                         Proactive attention list: overdue/due-soon entries, stale-by-policy, open loops
   routine run <name>            Execute a routine's steps from .memory/routines.yaml
   routine install [name]        Print crontab line(s) for routines (user installs; no system mutation)
-  distill [--min-count N] [--dry-run]  Distill recurring fix patterns into .agents/skills/ folders
+  distill [--min-count N] [--dry-run] [--llm] [--model M] Distill recurring fix patterns into .agents/skills/ folders
+  daily-summary [--date YYYY-MM-DD] [--json] [--llm] [--model M] Deterministic daily summary (optional opt-in --llm synthesis)
   verify <id> [--timeout S] [--strict] Execute test_command or run full strict integrity gate
   briefing [--limit N]          Executive summary of active and stale memories
   test-feedback --command C --exit-code N [--memory ID,...]  Reinforce/penalize applied memories from a real test run
@@ -148,12 +152,14 @@ Evidence, Provenance & Cognitive Governance:
 
 Context & Retrieval Commands:
   context [query] [--limit N] [--token-budget N] [--depth L1|L2|L3] [--tier 0|1|2] Top-ranked prompt context
+  ask <question> [--context N] [--json] [--model M] Opt-in LLM Q&A over retrieved context with [id] citations (no writes)
   search <query> [--limit N] [--token-budget N] [--hybrid] [--candidates vec|union] [--scoring fusion|additive] [--include-drifted] [--include-untrusted] [--min-veracity <class|weight>] [--tree] Scored token retrieval (hybrid: vector+BM25, candidates: vec = vector index only, union = lexical+semantic union, scoring: fusion = cosine/BM25 fusion, additive = the get_context multi-factor scorer; tree: hierarchical reasoning)
   reindex                       Rebuild the local vector index (.memory/index.json) for hybrid search
   embed [status|build|reindex]  Manage semantic embeddings (llama.cpp / OpenAI-compatible endpoint; opt-in)
   recall [query]                Search active/confirmed memories with filters
   preflight [files...]           Speculative context for the files being edited
   project [name]                 Show or set the configured project identity
+  projects [list|add|remove|open] Manage ~/.config/musememory/projects.json registry & launch Studio
   search-transcript <query> [file.jsonl] [--window N] Full-text transcript search with bookends
 
 Wiki & Entity Knowledge Compounding:
@@ -190,7 +196,7 @@ Ecosystem, Migration & Connectivity:
   sync [status|broadcast|ingest|pool] Cross-agent knowledge sync & P2P gossip mesh
   mesh [query|check|link|unlink|propagate] Multi-repo & monorepo cross-project mesh
   health [--project P]         Run unified 5-pillar architectural health evaluation; --project scopes it to one memory project
-  conflicts [--dry-run]        Inspect recorded contradictions; --dry-run previews what would be flagged
+  conflicts [--dry-run] [--llm] [--model M] Inspect recorded contradictions; --dry-run previews; --llm gives read-only advice
   reconcile [--prune] [--stale] Reconcile orphaned & drifted code anchors across memories
   adr list [--status S] [--json] List Architecture Decision Records (proposed|accepted|superseded|rejected)
   adr create --title T --context C --decision D --consequences C [--status S] [--supersedes ID|N] [--number N]
@@ -276,6 +282,8 @@ export async function main(argv: string[]): Promise<number> {
     // Context & Retrieval
     case "context":
       return handleContextCommand(parsed);
+    case "ask":
+      return handleAskCommand(parsed);
     case "search":
       return handleSearchCommand(parsed);
     case "recall":
@@ -284,6 +292,8 @@ export async function main(argv: string[]): Promise<number> {
       return handlePreflightCommand(parsed);
     case "project":
       return handleProjectCommand(parsed);
+    case "projects":
+      return handleProjectsCommand(parsed);
     case "search-transcript":
     case "search-transcripts":
       return handleSearchTranscriptCommand(parsed);
@@ -376,6 +386,8 @@ export async function main(argv: string[]): Promise<number> {
       return handleDistillCommand(parsed);
     case "distill-route":
       return handleDistillRouteCommand(parsed);
+    case "daily-summary":
+      return handleDailySummaryCommand(parsed);
     case "verify":
       return handleVerifyCommand(parsed);
     case "session":

@@ -1,52 +1,46 @@
-# 🤝 Wave 1 Handoff — v4 Cleanup, Register Refresh, Docker & Attribution Ledger
+# 🤝 Wave 2 Handoff — Opt-In LLM Adapter, Rust Native Core Scaffold & Project Registry
 
 > **Date**: 2026-12-06
-> **Branch**: `chore/v4-ticket-refresh-cleanup` (off `dev` @ `ec466f7`)
-> **Status**: Wave 1 complete locally; PR opened against `dev` (awaiting review/merge before `bun run check:landed`).
+> **Branch**: `feat/v4-llm-native-adapter` (off `dev` @ `f4a512f`)
+> **Status**: Wave 2 complete locally; PR opened against `dev` (awaiting review/merge before `bun run check:landed`).
 > **Product baseline**: `v3.6.0` (package `musememory`, zero-daemon SQLite + YAML mirror).
 
 ---
 
-## 1. Completed in Wave 1
+## 1. Completed vs Blocked in Wave 2
 
-- **`T-515` (Archive & Root Cleanup)**:
-  - Archived completed Wave 23–27 artifacts, debt ledgers, gauntlet packets, handoffs, and `MISSING_RECEIPTS_REPORT.md` to `.agents/archive/artifacts-2026-12-06/` with index `README.md`.
-  - Archived completed October 2026 research briefs, teardowns, four `deep-research-*.md` files, and `docs/sow-memai-parity.md` to `.agents/archive/research-2026-12-06/` with index `README.md` (recording `SOW-101`–`SOW-106` dispositions).
-  - Archived completed implementation plans to `.agents/archive/plans-2026-12-06/` with index `README.md`, and archived the historical 751-line ticket register to `.agents/archive/ticket-plan-r17-r18-2026-10-14.md`.
-  - Added `.agents/goals/README.md`, `.agents/plans/README.md`, and `.agents/research/README.md`; cleaned `.codegraph/`, `.commandcode/`, `.crush/`, `.docs.hash`, `dist/`, and empty `.worktrees/`.
-  - Preserved `.memory/**`, Syncthing metadata (`.stfolder`, `.stignore`, `.stversions`), `node_modules/`, and untracked `docs/reviews/`.
+- **`T-513` (Opt-in LLM adapter — `DONE` local, PR pending)**:
+  - Added `intelligence.llm` settings (`url`, `model`, `apiKeyEnv`, `timeoutMs`, `maxTokens`, `temperature`) and `validateLlmUrl` SSRF defense in `src/settings/schema.ts`.
+  - Implemented `src/intelligence/llm.ts` (OpenAI-compatible `/chat/completions`, no vendor SDK, `AbortController` timeout, 1 MiB response cap, API key redaction, tool-call rejection) and `src/intelligence/workflows.ts`.
+  - Added `memory ask <question> [--context N] [--json] [--model <id>]` (read-only retrieval via `queryContext(..., { recordAccess: false })`, fenced `<muse-memory>` context, verified `[id]` citations, zero writes, zero network when unconfigured).
+  - Added deterministic `memory daily-summary [--date] [--json]` with optional `--llm` synthesis, `--llm` support on `memory distill`, and read-only advisory `memory conflicts --llm`.
+  - Added `docs/llm-adapter.md`, ADR-017 in `.agents/context/decisions.md`, and `test/llm_adapter.test.ts` (11 pass / 0 fail, including refused redirects).
 
-- **`T-516` (Competition-Attribution Ledger & Scrub)**:
-  - Designated [`docs/research/musememory-comparison.html`](../../docs/research/musememory-comparison.html) as the sole competition-attribution ledger with the canonical HTML comment immediately after `<!DOCTYPE html>`.
-  - Replaced attribution/competitor comments across `src/` with neutral mechanism descriptions and scrubbed competitor names from active docs, `README.md`, `apps/website/src/pages/docs.astro`, and `.agents/context/`.
-  - Preserved functional interoperability identifiers (`src/migrator/*`, `src/agents/registry.ts`, `src/settings/defaults.ts` `allowedProviders`, `src/harness/*`) and `CHANGELOG.md` history.
-  - Added `scripts/check-attribution.ts` and `bun run attribution:check`.
+- **`T-511` (Hybrid Rust native core Phase 1 — `BLOCKED` on missing local Rust toolchain)**:
+  - Added `crates/muse-core` (`cdylib` + `staticlib`, pure `std` Rust) implementing `muse_cosine_topk`, `muse_sha256`, and Phase 1b `muse_scan_secrets`.
+  - Added `src/native/index.ts` (`bun:ffi` `dlopen` returning `null` when absent + pure-TS fallback) and gated `retrieval.nativeAcceleration` integration in `src/vector.ts`.
+  - Added `scripts/build-native.ts`, `package.json` `native:build` / `native:test`, `.github/workflows/native.yml` (Ubuntu/macOS/Windows matrix), `docs/native-core.md`, ADR-018, and `test/native_core.test.ts` (6 pass / 0 fail).
+  - **Exact local blocker**: `cargo --version` is missing locally, so `bun run native:build` exits `1` (`Cannot run 'cargo build --release --manifest-path crates/muse-core/Cargo.toml'`). Native parity is verified by `.github/workflows/native.yml` in CI.
 
-- **`T-514` (Docker Runtime & Compose Refresh)**:
-  - Rewrote `Dockerfile` as a multi-stage `builder` / `prod-deps` / `runtime` build (no `bun test` or `tsc --noEmit` in image build, production dependencies only, non-root `muse` UID `10001`, `MEMORY_DIR=/data/.memory`, `ENTRYPOINT ["bun", "/app/dist/index.js"]`, `CMD ["mcp"]`).
-  - Updated `docker-compose.yml` to mount `./.memory:/data/.memory` with `MEMORY_DIR=/data/.memory` (no `MUSE_HOME`), keeping `stdin_open`/`tty` and `command: ["mcp"]`.
-  - Added `.dockerignore`, `test/dockerfile_contract.test.ts`, and corrected Docker sections in `README.md` and `docs/team-getting-started.md`.
-
-- **v4 Register & Context Refresh**:
-  - Replaced `.agents/context/ticket-plan.md` with the precise v4 register (`T-501`–`T-516`, plus deferred `SOW-101`–`SOW-106` dispositions).
-  - Updated `.agents/context/current.md`, `index.md`, `roadmap.md`, `decisions.md`, and `CHANGELOG.md` (`[Unreleased]`).
+- **`T-512` (Project-selector Phase 1 — `DONE` local, PR pending; Phase 2 Tauri widget queued)**:
+  - Added `memory projects list|add|remove|open` (`src/projects/registry.ts`, `src/cli/projects.ts`) backed by `~/.config/musememory/projects.json`, discovering `~/.memory` and current `.memory` via bounded scan without whole-home crawl or direct `.memory` writes.
+  - Covered by `test/projects_registry.test.ts` (2 pass / 0 fail).
 
 ---
 
-## 2. Next Up (Wave 2 & Open Backlog)
+## 2. Next Up (Wave 3 & Open Backlog)
 
-1. **Wave 2 (`feat/v4-llm-native-adapter`, isolated worktree off `dev`)**:
-   - **`T-513` (Opt-in LLM adapter)**: `intelligence.llm` settings, SSRF-validated `src/intelligence/llm.ts`, `memory ask`, `--llm` flags on `distill`/`daily-summary`/`conflicts`, tests, `docs/llm-adapter.md`, decision record.
-   - **`T-511` (Hybrid Rust native core, phase 1)**: `crates/muse-core` C ABI + `src/native/index.ts` `bun:ffi` facade + pure-TS fallback + `.github/workflows/native.yml` + `docs/native-core.md`. Note: `cargo`/`rustc` are not installed locally — keep `T-511` marked `BLOCKED` on local toolchain unless built in CI; never fake native parity receipts.
-   - **`T-512` (Project-selector widget, phase 1)**: `memory projects list|add|remove|open` if time permits.
-2. **Wave 1 Code (`T-501`) & Remaining Backlog (`T-502`–`T-510`)**:
-   - Prioritize `T-501` (P0 global CLI SQLite bind crash in `recordAccess -> getMemoryById`) on its own branch off `dev`.
+1. **Wave 3 Review & Integration**:
+   - Review Wave 2 PR against `.agents/artifacts/2026-12-06-v4-orchestration-brief.md` and observe `.github/workflows/native.yml` matrix pass on CI.
+   - Merge to `dev` and run `bun run check:landed`.
+2. **Remaining Backlog**:
+   - `T-501` (P0 global CLI SQLite bind crash) and `T-502`–`T-510` in `.agents/context/ticket-plan.md`.
+   - `T-512` Phase 2 (Tauri 2 tray/popover widget) once Rust toolchain is available.
 
 ---
 
-## 3. Invariants for Next Worker
+## 3. Invariants
 
 - Never touch `.memory/**` or delete `docs/reviews/`.
 - Never `git add -A`; stage explicit paths only.
-- Run `bun run claims:generate` after any CLI/MCP/test-file change before running the gates (`bun test --timeout 20000`, `bunx tsc --noEmit`, `bun run build`, `bun run docs:check`, `bun run claims:check`, `bun run cli:check`, `bun run changelog:check`, `bun run attribution:check`).
-- Do not claim work is landed before merging to `dev` and running `bun run check:landed`.
+- Never claim work is landed before merging to `dev` and running `bun run check:landed`.

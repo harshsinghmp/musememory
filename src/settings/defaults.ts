@@ -10,6 +10,7 @@ export const DEFAULT_SETTINGS: GlobalSettings = {
     enableLLMReasoning: false,
     hybridVectorWeight: 0.5,
     hybridTreeWeight: 0.5,
+    nativeAcceleration: false,
   },
   wiki: {
     autoCompile: false,
@@ -72,6 +73,14 @@ export const DEFAULT_SETTINGS: GlobalSettings = {
     confirmPrompt: true,
     verboseByDefault: false,
     outputFormat: "table",
+  },
+  intelligence: {
+    llm: {
+      apiKeyEnv: "MUSE_LLM_API_KEY",
+      timeoutMs: 30000,
+      maxTokens: 1024,
+      temperature: 0.2,
+    },
   },
 };
 
