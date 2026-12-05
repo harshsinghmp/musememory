@@ -35,7 +35,9 @@ const SKIP_DIRS = new Set([
 ]);
 
 /** Path prefixes (relative to ROOT) that are excluded from the scan. */
-const SKIP_PREFIXES: string[] = [];
+const SKIP_PREFIXES: string[] = [
+  ".agents/archive",
+];
 
 const LINK_RE = /\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 

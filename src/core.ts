@@ -2,7 +2,7 @@ import { chmodSync, readFileSync, writeFileSync, existsSync, mkdirSync } from "n
 import { join } from "node:path";
 import { scanSecrets } from "./secrets.ts";
 
-/** Letta/MemGPT-style permanent operating guideline tiers stored in CORE.md. */
+/** Tiered permanent operating guideline blocks stored in CORE.md. */
 export const CORE_TIERS = ["identity", "directives", "conventions", "context"] as const;
 export type CoreTier = (typeof CORE_TIERS)[number];
 

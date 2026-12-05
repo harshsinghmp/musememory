@@ -38,7 +38,7 @@ Captures associative relationships at ingest time without expensive graph passes
 - Stored as a dedicated SQLite column `linked_memory_ids` and indexed via `idx_memories_linked_ids`.
 - Explicit IDs can be passed via `opts.linked_memory_ids`, or automatically computed based on tag and lexical co-occurrence.
 
-### 2.2 HyAtlas Supersede-not-Delete & Hidden-Count Over-Fetch (T-096)
+### 2.2 Supersede-not-Delete & Hidden-Count Over-Fetch (T-096)
 Enforces the immutable knowledge invariant: old decisions are never deleted.
 - Memories replaced via `opts.supersedes` transition to `status: 'superseded'`, set `valid_to` and `valid_to_exact: true`.
 - SQLite FTS and hybrid retrieval engines over-fetch by `limit + hidden_count` to guarantee full page budgets even when superseded items match query terms.

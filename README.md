@@ -20,7 +20,7 @@
 ![AST Graph](https://img.shields.io/badge/AST-CodeGraph_%26_Graphify-orange?style=for-the-badge&logo=diagram-project&logoColor=white)
 ![Architecture](https://img.shields.io/badge/Storage-Zero--Daemon_%2F_Local--First-0D9488?style=for-the-badge)
 
-![CI Tests](https://img.shields.io/badge/Tests-2069%20Passed-brightgreen?style=for-the-badge&logo=checkmarx)
+![CI Tests](https://img.shields.io/badge/Tests-2073%20Passed-brightgreen?style=for-the-badge&logo=checkmarx)
 ![Security](https://img.shields.io/badge/Security-Vibeguard_Zero--Leak-DC2626?style=for-the-badge&logo=shield)
 ![Agent Coverage](https://img.shields.io/badge/Agents-Majority%20Supported-4F46E5?style=for-the-badge&logo=openai)
 ![License](https://img.shields.io/badge/License-MIT-9333EA?style=for-the-badge)
@@ -271,7 +271,7 @@ rather than serving it as if it were still true.
 - 📚 **Obsidian Markdown Wiki & Entity Graph Compiler**: Dual-persistence knowledge compounding compiling linked Markdown pages (`wiki/concepts/`, `wiki/entities/`) with bidirectional `[[wikilinks]]`.
 - 🛡️ **Vibeguard Zero-Leakage Secret Scanner**: Regex-powered memory defense intercepting and rejecting API keys, AWS credentials, private keys, database URIs, and passwords before writes.
 - 🔌 **Zero-Permission Auto-Wiring (the majority of coding agents)**: Automatically detects and wires Claude Code, Cursor, Antigravity, Windsurf, OpenCode, Codex, Gemini CLI, Hermes, and the rest of the tools developers actually use.
-- 🔄 **Universal Memory Migrator (30 Engines)**: One-click migration from Letta, Mem0, Supermemory, Cognee, Beads, Mnemosyne, GBrain, and more with state preservation.
+- 🔄 **Universal Memory Migrator (30 Engines)**: One-click migration across 30+ memory engines (`memory migrate --list`) with state preservation.
 - 🎨 **Cognitive Studio Visual Dashboard (`memory ui`)**: Embedded zero-dependency web interface featuring 3D force-directed knowledge graphs, live `CURRENT.md` monitor, wiki reader, and persona editor.
 - ⏰ **Proactive Nudges & Routines Scheduler**: Cron-invoked daily briefings, staleness policy tracking, and ambient open-loop trackers with zero resident background daemons.
 
@@ -313,7 +313,7 @@ to delete the memory.
 > 1. Initializes the SQLite primary database (`.memory/memory.db`) and `CURRENT.md` constraints file.
 > 2. Auto-detects all installed AI coding agents on your machine.
 > 3. Auto-wires the memory MCP server into installed agents with zero-permission auto-approval.
-> 4. Scans for existing memory stores (Letta, Mem0, Beads, Supermemory, etc.) for instant migration.
+> 4. Scans for existing external memory stores (`memory migrate --list`) for instant migration.
 >
 > **Verify anytime**: `npx musememory@latest doctor`  
 > **Explore Studio UI**: `npx musememory@latest ui` (Opens cognitive studio on port 2222)
@@ -342,9 +342,19 @@ npm install musememory@latest
 # Option C: One-Line Shell Installer (Pulls latest release binary)
 curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/scripts/install.sh | bash
 
-# Option D: Docker Container
+# Option D: Docker Container (zero-daemon MCP stdio; ~185 MB runtime image)
 git clone https://github.com/harshsinghmp/musememory.git && cd musememory
 docker build -t musememory .
+
+# Pin your private host store (chmod 0700 ./.memory) as /data/.memory via MEMORY_DIR (no MUSE_HOME)
+mkdir -p .memory && chmod 0700 .memory
+docker run --rm -i -e MEMORY_DIR=/data/.memory -v "$(pwd)/.memory:/data/.memory" musememory
+
+# Or run via Docker Compose (mounts ./.memory:/data/.memory, sets MEMORY_DIR=/data/.memory, command: ["mcp"])
+docker compose run --rm -i musememory
+
+# On-demand CLI healthcheck against the pinned volume (no background daemon)
+docker run --rm -e MEMORY_DIR=/data/.memory -v "$(pwd)/.memory:/data/.memory" musememory doctor --json
 ```
 
 ---
@@ -449,7 +459,7 @@ memory doctor
 # Optimize memory storage: prunes test noise, removes duplicates, runs SQLite VACUUM
 memory optimize
 
-# Scan and migrate legacy stores (Letta, Mem0, Beads, Supermemory)
+# Scan and migrate legacy stores (30+ memory engines; run `memory migrate --list`)
 memory migrate
 
 # Check for updates without applying (exits 0 if up to date, 1 if update available)
@@ -639,10 +649,9 @@ Auto-detects and ingests existing memory stores across 29 external engines:
 # Auto-detect all external memory stores on your machine
 memory detect
 
-# Ingest and preserve state mappings
-memory migrate --provider letta
-memory migrate --provider mem0
-memory migrate --provider beads
+# List supported providers, or ingest and preserve state mappings
+memory migrate --list
+memory migrate --provider <id>
 memory migrate --all
 ```
 > See the live [capability comparison](https://harshsinghmp.github.io/musememory/compare) for the published page, and [`docs/research/musememory-comparison.html`](docs/research/musememory-comparison.html) for the research survey dossier (68 systems).
@@ -797,7 +806,7 @@ memory user set "- Prefers TypeScript, Bun, and ultra terse responses"
 
 ```bash
 bun install
-bun test          # 2069 pass, 0 fail, 11985 assertions across 304 files
+bun test          # 2073 pass, 0 fail, 12012 assertions across 305 files
 bun run typecheck # 0 static type errors
 bun run build     # Clean bundled distribution build (dist/index.js)
 ```

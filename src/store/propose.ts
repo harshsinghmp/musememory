@@ -350,7 +350,7 @@ export function propose(
     }
   }
 
-  // T-095: linked_memory_ids write-time edges seeded during capture (mem0 pattern)
+  // T-095: linked_memory_ids write-time associative edges seeded during capture
   let linked_memory_ids: string[] = [];
   if (Array.isArray(opts.linked_memory_ids) || Array.isArray(opts.linkedMemoryIds)) {
     const rawIds = (opts.linked_memory_ids ?? opts.linkedMemoryIds ?? []).map(String).filter(Boolean);

@@ -655,7 +655,7 @@ function queryContextImpl(
   const results: ScoredEntry[] = [];
   let totalTokensUsed = 0;
 
-  // T-097: Hindsight recall-time dedup scoped to top-2x limit/budget window
+  // T-097: Observation-biased recall-time dedup scoped to top-2x limit/budget window
   const preferObs = Boolean(options.prefer_observations ?? options.preferObservations);
   let dedupedCandidates = scored;
   let deduped_count = 0;

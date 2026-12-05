@@ -919,7 +919,7 @@ export interface FactProvenanceRow {
 /**
  * T-099 / #504: Appends an assertion for a canonical triple.
  *
- * A fact may be re-asserted — Graphiti-style edges carry `valid_at`/`invalid_at`, so a
+ * A fact may be re-asserted — bi-temporal edges carry `valid_from`/`valid_to`, so a
  * relationship can be superseded. Instead of the old `INSERT OR IGNORE` (which silently
  * dropped every re-assertion because of the unique triple index), this closes the previous
  * open assertion at the new assertion's timestamp and inserts the new row as the open one.

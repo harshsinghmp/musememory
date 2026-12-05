@@ -275,7 +275,7 @@ export interface ScoreFactors {
   source_channels?: RetrievalSourceChannel[];
   /** T-314: Additive score bonus from candidate origin source channels. */
   sourceBonus?: number;
-  /** T-315: LangMem logarithmic frequency score [0.0 - 0.30]. */
+  /** T-315: Logarithmic frequency score [0.0 - 0.30]. */
   frequencyScore?: number;
   totalScore: number;
   decayScore?: number;
@@ -449,7 +449,7 @@ export function computeFactors(
   const accessBoost = Math.min(0.2, (entry.access_count ?? 0) * 0.02);
   const recentAccessBoost = entry.last_accessed_at && daysSince(entry.last_accessed_at, now) <= 7 ? 0.1 : 0;
 
-  // T-315: LangMem logarithmic frequency axis
+  // T-315: Logarithmic frequency axis
   const effectiveCount = (entry.access_count ?? 0) + 2 * (entry.utility?.successful_applications ?? 0);
   let frequencyScore = 0;
   if (effectiveCount > 0) {

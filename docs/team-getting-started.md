@@ -86,6 +86,30 @@ curl -X POST http://<SERVER-IP>:31338/mcp \
 ```
 You will receive an HTTP 200 response with `capabilities` and an `mcp-session-id` header.
 
+### Step 2.4: Optional Docker Deployment (Pinned Store)
+
+If you run musememory inside a container, mount the store directory directly and pin it with `MEMORY_DIR=/data/.memory` (there is **no** `MUSE_HOME` environment variable; `src/root.ts` reads `MEMORY_DIR` / `MUSEMEMORY_DIR` and `MUSEMEMORY_GLOBAL_DIR` / `MEMORY_GLOBAL_DIR`). Because `MEMORY_DIR` resolves directly to the mounted store root, the container never relies on an upward `.memory` scan.
+
+Keep the host `./.memory` directory private (`chmod 0700 ./.memory`). The multi-stage `Dockerfile` runs as non-root `muse` (UID `10001`) with `ENTRYPOINT ["bun", "/app/dist/index.js"]` and `CMD ["mcp"]`, with zero background daemon:
+
+```bash
+# Build the multi-stage runtime image (prod dependencies + dist bundle only)
+docker build -t musememory .
+
+# Run MCP stdio against the pinned host store
+mkdir -p .memory && chmod 0700 .memory
+docker run --rm -i -e MEMORY_DIR=/data/.memory -v "$(pwd)/.memory:/data/.memory" musememory
+
+# Or use docker-compose.yml (mounts ./.memory:/data/.memory with MEMORY_DIR=/data/.memory)
+docker compose run --rm -i musememory
+
+# Run the healthcheck against the mounted store
+docker run --rm -e MEMORY_DIR=/data/.memory -v "$(pwd)/.memory:/data/.memory" musememory doctor --json
+```
+
+> [!NOTE]
+> If your host user UID differs from `10001` on a `0700` `./.memory` mount, pass `--user "$(id -u):$(id -g)"` to `docker run` or adjust ownership of the dedicated host store directory so the container process can read/write SQLite WAL files cleanly.
+
 ---
 
 ## 3. Generating Team Member Recipes

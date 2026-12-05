@@ -11,7 +11,7 @@ Production AI agents and multi-agent agency teams face four critical failure mod
 
 1. **Temporal Flattening & Anachronisms**: When an agent queries memory with "How did we configure database connection pooling last quarter before the migration?", traditional vector stores return current pool settings or blend obsolete and contemporary settings together. Without bi-temporal awareness, agents cannot reconstruct historical system states.
 2. **Date Invention & Observation Lag**: When an architectural rule ceased to apply between two known commits, naive systems invent an arbitrary date or drop candidate memories completely. An honest memory system must report what was definitely valid, what was definitely invalid, and what is *undetermined* due to observation lag.
-3. **Over-Eager Invalidation & Graphiti Collisions**: When an agent notes that development runs on port 3000 while production runs on port 443, naive contradiction checkers flag a mutual conflict and overwrite one with the other (the Graphiti #1728 failure). Distinct truths with distinct environmental or platform scopes must peacefully coexist.
+3. **Over-Eager Invalidation & Scoped Collisions**: When an agent notes that development runs on port 3000 while production runs on port 443, naive scope-blind contradiction checkers flag a mutual conflict and overwrite one with the other. Distinct truths with distinct environmental or platform scopes must peacefully coexist.
 4. **Destructive Conflict Resolution**: When two distributed subagents arrive at conflicting recommendations, deleting or overwriting one recommendation destroys historical auditability and causes oscillation. Both perspectives must be preserved in a durable conflicts ledger until explicitly resolved.
 5. **Agent Inbreeding & Poisoning**: Agent-generated inferences competing on equal footing with direct human principal instructions lead to model drift. High-veracity user directives must deterministically break ties and outrank autonomous inferences.
 
@@ -109,7 +109,7 @@ Exposed via the `memory_lifecycle` MCP tool and `store.ts` APIs.
 
 ### C. Keep-Both Conflicts Ledger (`T-086`)
 
-Following the Graphiti and Mnemosyne architecture principles, **musememory never deletes conflicting memories**. Contradictions are first-class data citizens.
+Following bi-temporal conflict preservation principles, **musememory never deletes conflicting memories**. Contradictions are first-class data citizens.
 
 #### SQLite `conflicts` Table (Migration v6)
 ```sql
@@ -142,7 +142,7 @@ When an agent flags a contradiction via `flagConflict()`:
 
 ### D. Scoped Invalidation Engine (`T-087`)
 
-A major defect in earlier agent memory engines is false-positive contradiction across disjoint scopes (Graphiti #1728):
+A major defect in naive contradiction engines is false-positive invalidation across disjoint scopes:
 > *Memory A: "Development server binds to port 3000"*  
 > *Memory B: "Production server binds to port 443"*  
 > *Naive Engine: "Conflict detected on port! Invalidate Memory A!"*

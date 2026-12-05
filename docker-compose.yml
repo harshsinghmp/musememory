@@ -3,8 +3,12 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    environment:
+      # MEMORY_DIR pins the mounted directory as the resolved store root.
+      # Keep host ./.memory private (chmod 0700).
+      MEMORY_DIR: /data/.memory
     volumes:
-      - ./.musememory:/app/.musememory
+      - ./.memory:/data/.memory
     stdin_open: true
     tty: true
     command: ["mcp"]

@@ -7,7 +7,7 @@ import { computeStructuralHash, extractSymbolBody } from "../anchors/fingerprint
 /**
  * Recall-Time Freshness Gate (GAP-3)
  *
- * Kage-pattern recall gate: memories whose code anchors no longer match the live
+ * Anchor-verified recall gate: memories whose code anchors no longer match the live
  * filesystem are WITHHELD from fused context by default instead of merely being
  * down-ranked. musememory already verifies at write time (see verify-write.ts); this
  * gate closes the loop at recall time, because code moves *after* a memory is
@@ -21,8 +21,8 @@ import { computeStructuralHash, extractSymbolBody } from "../anchors/fingerprint
  *
  * A withheld memory is reported in `freshness.withheld` (id + reason), never
  * silently dropped. With `include_drifted: true`, drifted memories come back
- * WITH an explicit provenance warning appended to their content (deja-vu
- * pattern: "4 files this session touched have changed since") — surfaced, never
+ * WITH an explicit provenance warning appended to their content (e.g.,
+ * "4 files this session touched have changed since") — surfaced, never
  * silently served as truth.
  */
 

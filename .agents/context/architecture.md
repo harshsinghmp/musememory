@@ -88,7 +88,7 @@ musememory/
 │   ├── user.ts             # Persona & working preference engine
 │   ├── agents/             # Workstation coding agents detection & registry (52 platforms)
 │   └── migrator/           # Multi-provider auto-detection & migration engine (30 providers)
-├── test/                   # Automated Bun test suites (2,069 tests across 304 suites)
+├── test/                   # Automated Bun test suites (2,073 tests across 305 suites)
 ├── package.json            # Package metadata & dependencies (v3.6.0)
 └── dist/                   # Compiled Node/Bun bundle
 ```
