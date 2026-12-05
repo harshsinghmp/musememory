@@ -12,6 +12,7 @@ import { searchTranscriptWithBookends } from "../transcript.ts";
 import { DEFAULT_CONTEXT_LIMIT, type VeracityClass } from "../types.ts";
 import { resolveAgentFile, parseAgentMemoryContract } from "../agentcontract.ts";
 import { askMemoryQuestion } from "../intelligence/workflows.ts";
+import { buildHitReceipts, resolveHitReceipt, serializeScoredHitsWithReceipts } from "../retrieval/receipts.ts";
 import { requireRoot, printEntry, usageError, fail, type ParsedArgs } from "./shared.ts";
 
 export async function handleContextCommand({ positional, flags }: ParsedArgs): Promise<number> {
@@ -101,7 +102,23 @@ export async function handleContextCommand({ positional, flags }: ParsedArgs): P
     status: flags["status"],
     verified: flags["verified"] === "true",
   });
-  for (const r of res.results) printEntry(r.entry, false, expiryClock);
+  if (flags["json"] === "true") {
+    console.log(
+      JSON.stringify(
+        {
+          entries: serializeScoredHitsWithReceipts(res.results, ctx.memoryDir),
+          source: res.source,
+          stale: res.stale,
+          total_tokens_used: res.totalTokensUsed ?? 0,
+        },
+        null,
+        2,
+      ),
+    );
+    return 0;
+  }
+  const receipts = buildHitReceipts(res.results, ctx.memoryDir);
+  for (const r of res.results) printEntry(r.entry, false, expiryClock, resolveHitReceipt(r, receipts));
   return 0;
 }
 
@@ -205,12 +222,32 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
     if (!hybrid) {
       console.error("no vector index found — run 'memory reindex' first; falling back to live scoring");
     } else {
+      if (flags["json"] === "true") {
+        const asScored = hybrid.map((r) => ({ entry: r.entry, score: r.score }));
+        console.log(
+          JSON.stringify(
+            {
+              results: serializeScoredHitsWithReceipts(asScored, ctx.memoryDir),
+              source: "hybrid",
+              count: hybrid.length,
+            },
+            null,
+            2,
+          ),
+        );
+        return 0;
+      }
+      const asScored = hybrid.map((r) => ({ entry: r.entry, score: r.score }));
+      const receipts = buildHitReceipts(asScored, ctx.memoryDir);
       for (const r of hybrid) {
         const expired = isExpired(r.entry, expiryClock);
         const statusBadge = r.entry.status !== "active" && r.entry.status !== "expired" ? ` [${r.entry.status}]` : "";
         const expiredBadge = expired ? " [EXPIRED]" : "";
+        const receipt = resolveHitReceipt({ entry: r.entry, score: r.score }, receipts);
+        const merklePart = receipt.merkle_proof ? ` merkle_root=${receipt.merkle_proof.root}` : "";
         console.log(`- ${r.entry.id}${statusBadge}${expiredBadge} score=${r.score.toFixed(3)} cos=${r.cosine.toFixed(3)} bm25=${r.bm25.toFixed(3)} (${r.entry.project}) ${r.entry.title}`);
         console.log(`  ${r.entry.content}`);
+        console.log(`  receipt: content_hash=${receipt.content_hash} audit_seq=${receipt.audit_seq ?? "none"}${merklePart}`);
       }
       console.log(`source=hybrid count=${hybrid.length}`);
       return 0;
@@ -229,12 +266,32 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
     status: flags["status"],
     verified: flags["verified"] === "true",
   });
+  if (flags["json"] === "true") {
+    console.log(
+      JSON.stringify(
+        {
+          results: serializeScoredHitsWithReceipts(res.results, ctx.memoryDir),
+          source: res.source,
+          stale: res.stale,
+          total_tokens_used: res.totalTokensUsed ?? 0,
+          count: res.results.length,
+        },
+        null,
+        2,
+      ),
+    );
+    return 0;
+  }
+  const receipts = buildHitReceipts(res.results, ctx.memoryDir);
   for (const r of res.results) {
     const expired = r.expired || isExpired(r.entry, expiryClock);
     const statusBadge = r.entry.status !== "active" && r.entry.status !== "expired" ? ` [${r.entry.status}]` : "";
     const expiredBadge = expired ? " [EXPIRED]" : "";
+    const receipt = resolveHitReceipt(r, receipts);
+    const merklePart = receipt.merkle_proof ? ` merkle_root=${receipt.merkle_proof.root}` : "";
     console.log(`- ${r.entry.id}${statusBadge}${expiredBadge} score=${r.score.toFixed(3)} (${r.entry.project}) ${r.entry.title}`);
     console.log(`  ${r.entry.content}`);
+    console.log(`  receipt: content_hash=${receipt.content_hash} audit_seq=${receipt.audit_seq ?? "none"}${merklePart}`);
   }
   console.log(`source=${res.source} stale=${res.stale} count=${res.results.length}${res.totalTokensUsed ? ` tokens=${res.totalTokensUsed}` : ""}`);
   return 0;
@@ -268,7 +325,24 @@ export async function handleRecallCommand({ positional, flags }: ParsedArgs): Pr
     verified: flags["verified"] === "true",
     associative: flags["associative"] === "true",
   });
-  for (const r of res.results) printEntry(r.entry, false, expiryClock);
+  if (flags["json"] === "true") {
+    console.log(
+      JSON.stringify(
+        {
+          results: serializeScoredHitsWithReceipts(res.results, ctx.memoryDir),
+          associated: res.associated,
+          source: res.source,
+          stale: res.stale,
+          total_tokens_used: res.totalTokensUsed ?? 0,
+        },
+        null,
+        2,
+      ),
+    );
+    return 0;
+  }
+  const receipts = buildHitReceipts(res.results, ctx.memoryDir);
+  for (const r of res.results) printEntry(r.entry, false, expiryClock, resolveHitReceipt(r, receipts));
   if (res.associated && res.associated.length > 0) {
     console.log("associated:");
     for (const node of res.associated) console.log(`  ${node.id} (depth ${node.depth})`);
@@ -362,9 +436,16 @@ export async function handleHookCommand({ positional, flags }: ParsedArgs): Prom
  */
 export async function handleHooksCommand({ positional, flags }: ParsedArgs): Promise<number> {
   const sub = positional[0] ?? "install";
-  const { installHookPack, uninstallHookPack, runSessionStartHook, runPreToolUseHook, runPostToolUseHook, runStopHook } = await import(
-    "../hooks/pack.ts"
-  );
+  const {
+    installHookPack,
+    uninstallHookPack,
+    runSessionStartHook,
+    runUserPromptSubmitHook,
+    runPreToolUseHook,
+    runPostToolUseHook,
+    runStopHook,
+    promptAutoSaveConsent,
+  } = await import("../hooks/pack.ts");
 
   switch (sub) {
     case "install": {
@@ -400,6 +481,9 @@ export async function handleHooksCommand({ positional, flags }: ParsedArgs): Pro
     case "session-start":
       await runSessionStartHook();
       return 0;
+    case "user-prompt-submit":
+      runUserPromptSubmitHook();
+      return 0;
     case "pre-tool-use":
       runPreToolUseHook();
       return 0;
@@ -409,8 +493,15 @@ export async function handleHooksCommand({ positional, flags }: ParsedArgs): Pro
     case "stop":
       runStopHook();
       return 0;
+    case "consent": {
+      const ctx = requireRoot(flags);
+      if (!ctx) return 1;
+      const res = await promptAutoSaveConsent(ctx.memoryDir, { project: flags["project"] });
+      console.log(`autoSave=${String(res.state)} (${res.reason})`);
+      return 0;
+    }
     default:
-      return usageError(`unknown hooks subcommand '${sub}' (expected install | uninstall | session-start | pre-tool-use | post-tool-use | stop)`);
+      return usageError(`unknown hooks subcommand '${sub}' (expected install | uninstall | session-start | user-prompt-submit | pre-tool-use | post-tool-use | stop | consent)`);
   }
 }
 

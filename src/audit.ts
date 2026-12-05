@@ -68,7 +68,7 @@ export function getAuditStorageStats(memoryDir: string): AuditStorageStats {
   return { files: segments.length, bytes, anchor_hash: readAuditAnchor(memoryDir) };
 }
 
-/** Hash of the last entry removed by pruning; the retained window starts from it. */
+/** Hash (and sequence) of the last entry removed by pruning; the retained window starts from it. */
 export function readAuditAnchor(memoryDir: string): string {
   const path = auditAnchorFilePath(memoryDir);
   if (!existsSync(path)) return GENESIS_HASH;
@@ -80,12 +80,40 @@ export function readAuditAnchor(memoryDir: string): string {
   }
 }
 
-function writeAuditAnchor(memoryDir: string, anchorHash: string): void {
+function readAuditAnchorSeq(memoryDir: string): number {
+  const path = auditAnchorFilePath(memoryDir);
+  if (!existsSync(path)) return 0;
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as { anchor_seq?: unknown };
+    return typeof parsed.anchor_seq === "number" && Number.isFinite(parsed.anchor_seq) ? parsed.anchor_seq : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeAuditAnchor(memoryDir: string, anchorHash: string, anchorSeq?: number): void {
   mkdirSync(memoryDir, { recursive: true, mode: 0o700 });
   const path = auditAnchorFilePath(memoryDir);
   const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify({ anchor_hash: anchorHash }, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+  const payload: { anchor_hash: string; anchor_seq?: number } = { anchor_hash: anchorHash };
+  if (typeof anchorSeq === "number" && Number.isFinite(anchorSeq)) {
+    payload.anchor_seq = anchorSeq;
+  }
+  writeFileSync(tmp, JSON.stringify(payload, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
   renameSync(tmp, path);
+}
+
+function lastEntryInFile(path: string): AuditEntry | null {
+  try {
+    const lines = readFileSync(path, "utf8").split("\n").map((line) => line.trim()).filter(Boolean);
+    for (let i = lines.length - 1; i >= 0; i--) {
+      try {
+        const parsed = JSON.parse(lines[i]) as AuditEntry;
+        if (parsed && typeof parsed === "object") return parsed;
+      } catch {}
+    }
+  } catch {}
+  return null;
 }
 
 function lastHashInFile(path: string): string | null {
@@ -101,15 +129,23 @@ function lastHashInFile(path: string): string | null {
   return null;
 }
 
+function archiveAuditSegment(memoryDir: string, oldest: string): void {
+  const last = lastEntryInFile(oldest);
+  const anchor = last?.hash && typeof last.hash === "string" ? last.hash : lastHashInFile(oldest);
+  if (anchor) {
+    const seq = typeof last?.seq === "number" ? last.seq : undefined;
+    writeAuditAnchor(memoryDir, anchor, seq);
+  }
+  rmSync(oldest, { force: true });
+}
+
 function pruneAuditArchives(memoryDir: string): string[] {
   const removed: string[] = [];
-  let archives = listAuditArchives(memoryDir);
+  const archives = listAuditArchives(memoryDir);
   const max = auditMaxSegments();
   while (archives.length > max) {
     const oldest = archives.shift()!;
-    const anchor = lastHashInFile(oldest);
-    if (anchor) writeAuditAnchor(memoryDir, anchor);
-    rmSync(oldest, { force: true });
+    archiveAuditSegment(memoryDir, oldest);
     removed.push(oldest);
   }
   return removed;
@@ -146,12 +182,10 @@ export function rotateAuditIfNeeded(memoryDir: string): boolean {
 export function pruneAuditLedger(memoryDir: string, options: { maxSegments?: number } = {}): string[] {
   if (options.maxSegments === undefined) return pruneAuditArchives(memoryDir);
   const removed: string[] = [];
-  let archives = listAuditArchives(memoryDir);
+  const archives = listAuditArchives(memoryDir);
   while (archives.length > options.maxSegments) {
     const oldest = archives.shift()!;
-    const anchor = lastHashInFile(oldest);
-    if (anchor) writeAuditAnchor(memoryDir, anchor);
-    rmSync(oldest, { force: true });
+    archiveAuditSegment(memoryDir, oldest);
     removed.push(oldest);
   }
   return removed;
@@ -255,6 +289,41 @@ function getLastAuditHash(memoryDir: string): string {
   return readAuditAnchor(memoryDir);
 }
 
+function getNextAuditSeq(memoryDir: string): number {
+  const active = auditFilePath(memoryDir);
+  const activeLast = existsSync(active) ? lastEntryInFile(active) : null;
+  if (activeLast && typeof activeLast.seq === "number" && Number.isFinite(activeLast.seq)) {
+    return activeLast.seq + 1;
+  }
+  const archives = listAuditArchives(memoryDir);
+  for (let i = archives.length - 1; i >= 0; i--) {
+    const archLast = lastEntryInFile(archives[i]);
+    if (archLast && typeof archLast.seq === "number" && Number.isFinite(archLast.seq)) {
+      // Count any lines in segments after archives[i] that lacked explicit seq
+      let trailing = 0;
+      for (let j = i + 1; j < archives.length; j++) {
+        try {
+          trailing += readFileSync(archives[j], "utf8").split("\n").filter((l) => l.trim()).length;
+        } catch {}
+      }
+      if (existsSync(active)) {
+        try {
+          trailing += readFileSync(active, "utf8").split("\n").filter((l) => l.trim()).length;
+        } catch {}
+      }
+      return archLast.seq + trailing + 1;
+    }
+  }
+  const baseSeq = readAuditAnchorSeq(memoryDir);
+  let total = 0;
+  for (const seg of listAuditSegments(memoryDir)) {
+    try {
+      total += readFileSync(seg, "utf8").split("\n").filter((l) => l.trim()).length;
+    } catch {}
+  }
+  return baseSeq + total + 1;
+}
+
 /**
  * Appends a structured audit event to the append-only audit ledger (.memory/audit.jsonl).
  * T-044: Guarantees fsync crash durability on every event line written.
@@ -282,6 +351,7 @@ export function recordAuditEvent(
   const saltDate = timestamp.slice(0, 10);
   const salt = getDailySalt(memoryDir, saltDate);
   const prevHash = getLastAuditHash(memoryDir);
+  const seq = getNextAuditSeq(memoryDir);
 
   const partialEntry = {
     prev_hash: prevHash,
@@ -298,6 +368,7 @@ export function recordAuditEvent(
   const hash = computeAuditEntryHash(partialEntry, salt);
 
   const entry: AuditEntry = {
+    seq,
     ...partialEntry,
     hash,
   };
@@ -597,6 +668,86 @@ export function createSessionMerkleCheckpoint(
   });
 
   return checkpoint;
+}
+
+export interface EntryAuditReceipt {
+  audit_seq: number;
+  merkle_proof?: MerkleProof;
+}
+
+/**
+ * T-507: Resolves the latest audit sequence number and optional Merkle inclusion
+ * proof (from `.memory/checkpoints.jsonl`) for a set of memory IDs.
+ */
+export function getAuditReceipts(
+  memoryDir: string,
+  entryIds: string[],
+): Map<string, EntryAuditReceipt> {
+  const result = new Map<string, EntryAuditReceipt>();
+  if (!memoryDir || entryIds.length === 0) return result;
+  const targetIds = new Set(entryIds);
+
+  const latestByEntry = new Map<string, { seq: number; hash?: string }>();
+  let runningSeq = readAuditAnchorSeq(memoryDir);
+  for (const seg of listAuditSegments(memoryDir)) {
+    let lines: string[];
+    try {
+      lines = readFileSync(seg, "utf8").split("\n").map((l) => l.trim()).filter(Boolean);
+    } catch {
+      continue;
+    }
+    for (const line of lines) {
+      runningSeq += 1;
+      try {
+        const parsed = JSON.parse(line) as AuditEntry;
+        const seq = typeof parsed.seq === "number" && Number.isFinite(parsed.seq) ? parsed.seq : runningSeq;
+        if (seq > runningSeq) runningSeq = seq;
+        if (parsed.entry_id && targetIds.has(parsed.entry_id)) {
+          latestByEntry.set(parsed.entry_id, { seq, hash: parsed.hash });
+        }
+      } catch {
+        // Ignore corrupt line
+      }
+    }
+  }
+
+  if (latestByEntry.size === 0) return result;
+
+  // Build hash -> proof lookup from checkpoints.jsonl (newest checkpoint wins)
+  const proofByHash = new Map<string, MerkleProof>();
+  const chkPath = checkpointsFilePath(memoryDir);
+  if (existsSync(chkPath)) {
+    const neededHashes = new Set<string>();
+    for (const info of latestByEntry.values()) {
+      if (info.hash) neededHashes.add(info.hash);
+    }
+    if (neededHashes.size > 0) {
+      try {
+        const chkLines = readFileSync(chkPath, "utf8").split("\n").map((l) => l.trim()).filter(Boolean);
+        for (let i = chkLines.length - 1; i >= 0; i--) {
+          try {
+            const cp = JSON.parse(chkLines[i]) as MerkleCheckpoint;
+            if (!Array.isArray(cp.leaves) || cp.leaves.length === 0) continue;
+            for (let idx = 0; idx < cp.leaves.length; idx++) {
+              const leaf = cp.leaves[idx]!;
+              if (neededHashes.has(leaf) && !proofByHash.has(leaf)) {
+                proofByHash.set(leaf, generateMerkleProof(cp.leaves, idx));
+              }
+            }
+          } catch {}
+        }
+      } catch {}
+    }
+  }
+
+  for (const [id, info] of latestByEntry.entries()) {
+    const proof = info.hash ? proofByHash.get(info.hash) : undefined;
+    result.set(id, {
+      audit_seq: info.seq,
+      ...(proof ? { merkle_proof: proof } : {}),
+    });
+  }
+  return result;
 }
 
 /**

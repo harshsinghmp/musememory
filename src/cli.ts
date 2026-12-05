@@ -90,7 +90,7 @@ import {
   handlePrContextCommand,
 } from "./cli/health.ts";
 import { handleAdrCommand } from "./cli/adr.ts";
-import { handleMetricsCommand } from "./cli/observability.ts";
+import { handleMetricsCommand, handleTracesCommand } from "./cli/observability.ts";
 import { handlePlaybookCommand } from "./cli/playbook.ts";
 import { handleConflictsCommand } from "./cli/conflicts.ts";
 import { handleSyncCommand } from "./cli/sync.ts";
@@ -122,7 +122,7 @@ Core Memory Lifecycle Commands:
   mark-stale <id> [--reason R]  Deprecate decaying knowledge
   reject <id>                   Reject candidate entry
   delete <id> [--reason R]      Tombstone entry (soft delete), log audit, restorable
-  restore <id> [--replay [--apply]]  Restore a tombstoned entry; --replay rebuilds content from audit.jsonl
+  restore <id> [--replay [--apply]] | --from-mirror [--json]  Restore a tombstoned entry, replay from audit, or rebuild missing DB/index rows from YAML mirror
   list / ls [--status S] [--type T] [--project P] List memory entries with multi-field filtering
   stats                         Display total memory counts and status/type distribution
   io [--json]                   Process read/write counters and on-disk store usage
@@ -180,7 +180,7 @@ Persona, Settings & Constraints Commands:
 Ecosystem, Migration & Connectivity:
   connect [agent|all] [--force] [--with-hooks] [--harness H]
                                  Auto-wire MCP into detected coding agents; --with-hooks also installs
-                                 the lifecycle hook pack (SessionStart/PostToolUse/Stop) into .agents/hooks.json;
+                                 the lifecycle hook pack (SessionStart/UserPromptSubmit/PreToolUse/PostToolUse/Stop) into .agents/hooks.json;
                                  --harness claude is the explicit opt-in for harness-specific paths like ~/.claude
   agents / detect-agents        Scan workstation for detected coding agent platforms
   detect                        Scan machine for external memory formats to migrate
@@ -208,6 +208,7 @@ Ecosystem, Migration & Connectivity:
   adr record ...                Alias of "adr create"; both verbs are supported
   benchmark [--iterations N]    Run microsecond speed, quality & token economy benchmark suite
   metrics [--json] [--limit N]  Per-tool MCP latency from <memoryDir>/metrics.jsonl (MUSE_METRICS=1 to record)
+  traces ingest [--file F] [--slow-ms N] [--costly-tokens N] [--json] Ingest OTel traces.ndjson error/slow/costly spans into deduplicated memories
   playbook [--list|--tag T|<id>] [--success|--fail] Procedural playbooks: list, inspect or record an outcome
   scan-secrets [dir] [--json]   Native Vibeguard secret scanner (zero external dependencies)
   terrain [--workspace] [--out]  Machine terrain, or --workspace for the six workspace maps
@@ -437,6 +438,8 @@ export async function main(argv: string[]): Promise<number> {
       return handleBenchmarkCommand(parsed);
     case "metrics":
       return handleMetricsCommand(parsed);
+    case "traces":
+      return handleTracesCommand(parsed);
     case "playbook":
       return handlePlaybookCommand(parsed);
     case "scan-secrets":

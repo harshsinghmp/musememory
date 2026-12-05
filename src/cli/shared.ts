@@ -1,7 +1,8 @@
 import { join } from "node:path";
 import { findOrCreateProjectRoot } from "../root.ts";
-import { openStore, type Store } from "../store.ts";
+import { openStore, type Store, type StoreOptions } from "../store.ts";
 import { isExpired } from "../retrieval/validity.ts";
+import type { HitReceipt } from "../retrieval/receipts.ts";
 import type { MemoryEntry } from "../types.ts";
 
 export interface ParsedArgs {
@@ -46,11 +47,14 @@ export function parseFlags(args: string[]): ParsedArgs {
   return { positional, flags };
 }
 
-export function requireRoot(flags: Record<string, string> = {}): { root: string; memoryDir: string; store: Store } | null {
+export function requireRoot(
+  flags: Record<string, string> = {},
+  storeOptions?: StoreOptions,
+): { root: string; memoryDir: string; store: Store } | null {
   const isGlobal = flags["global"] === "true";
   const startDir = flags["dir"] || process.cwd();
   const { root, memoryDir } = findOrCreateProjectRoot(startDir, { global: isGlobal });
-  return { root, memoryDir, store: openStore(memoryDir) };
+  return { root, memoryDir, store: openStore(memoryDir, storeOptions) };
 }
 
 export function usageError(msg: string): number {
@@ -63,7 +67,7 @@ export function fail(msg: string): number {
   return 1;
 }
 
-export function printEntry(e: MemoryEntry, badge = false, now = Date.now()): void {
+export function printEntry(e: MemoryEntry, badge = false, now = Date.now(), receipt?: HitReceipt): void {
   const expired = isExpired(e, now);
   const status = e.status === "active" || e.status === "expired" ? "" : ` [${e.status}]`;
   const expiredBadge = expired ? " [EXPIRED]" : "";
@@ -77,4 +81,8 @@ export function printEntry(e: MemoryEntry, badge = false, now = Date.now()): voi
   if (e.related_memory_ids?.length) console.log(`  related: ${e.related_memory_ids.join(", ")}`);
   if (e.session_id) console.log(`  session: ${e.session_id}`);
   if (e.graph?.provider) console.log(`  graph: provider=${e.graph.provider}${e.graph.symbol_names ? ` symbols=[${e.graph.symbol_names.join(",")}]` : ""}`);
+  if (receipt) {
+    const merklePart = receipt.merkle_proof ? ` merkle_root=${receipt.merkle_proof.root}` : "";
+    console.log(`  receipt: content_hash=${receipt.content_hash} audit_seq=${receipt.audit_seq ?? "none"}${merklePart}`);
+  }
 }

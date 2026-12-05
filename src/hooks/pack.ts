@@ -1,15 +1,29 @@
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync } from "node:fs";
 import { join, dirname, basename } from "node:path";
 import { homedir } from "node:os";
+import { createHash } from "node:crypto";
+import { createInterface } from "node:readline";
 import { findProjectRoot } from "../root.ts";
 import { openStore, type Store } from "../store.ts";
 import { parseCurrentFile } from "../governor.ts";
 import { rankAndRetrieveMemories } from "../retrieval/ranking.ts";
+import { queryContext } from "../retrieval.ts";
+import { isTrivialQuery } from "../orchestrator/trivial_gate.ts";
 import { recordObservation, listObservations } from "../learning/observation.ts";
 import { preflightContext } from "./preflight.ts";
 import { sanitizeContextForAgent } from "../security/context_sanitizer.ts";
+import { sanitizeMemoryContextContent, wrapMemoryContext } from "../security/fencing.ts";
+import { redactSecrets, scanSecrets } from "../secrets.ts";
 import { distillObservationsToCandidates } from "../learning/distill.ts";
 import { recordAuditEvent } from "../audit.ts";
+import {
+  getSettings,
+  getProjectSettings,
+  setSettings,
+  setProjectSettings,
+  resolveAutoSaveState,
+  type AutoSaveState,
+} from "../settings.ts";
 
 /**
  * Claude Code Hook Pack (GAP-2)
@@ -30,7 +44,7 @@ import { recordAuditEvent } from "../audit.ts";
  * harness-independent by default — see {@link resolveHookSettingsPath}.
  */
 
-export type MuseHookEvent = "SessionStart" | "PreToolUse" | "PostToolUse" | "Stop";
+export type MuseHookEvent = "SessionStart" | "UserPromptSubmit" | "PreToolUse" | "PostToolUse" | "Stop";
 
 export interface HookPackReport {
   event: MuseHookEvent;
@@ -41,12 +55,13 @@ export interface HookPackReport {
 
 const HOOK_COMMANDS: Record<MuseHookEvent, string> = {
   SessionStart: "memory hooks session-start",
+  UserPromptSubmit: "memory hooks user-prompt-submit",
   PreToolUse: "memory hooks pre-tool-use",
   PostToolUse: "memory hooks post-tool-use",
   Stop: "memory hooks stop",
 };
 
-const HOOK_EVENTS: MuseHookEvent[] = ["SessionStart", "PreToolUse", "PostToolUse", "Stop"];
+const HOOK_EVENTS: MuseHookEvent[] = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"];
 
 /** Timeout so a hung memory command can never stall the agent loop. */
 const HOOK_TIMEOUT_SECONDS = 10;
@@ -220,6 +235,9 @@ export function uninstallHookPack(
 interface HookStdinPayload {
   session_id?: string;
   cwd?: string;
+  prompt?: string;
+  user_prompt?: string;
+  message?: string;
   tool_name?: string;
   tool_response?: string;
   tool_input?: Record<string, any>;
@@ -257,16 +275,118 @@ function failOpen(scope: string, err: unknown): void {
 }
 
 /**
- * Strips/neutralizes <muse-memory> delimiters and pseudo-system instruction tags
- * so malicious memory content cannot break out of prompt context blocks (T-388).
+ * Strips/neutralizes <muse-memory>, <memory-context> delimiters and pseudo-system
+ * instruction tags so malicious memory content cannot break out of prompt context blocks (T-388, T-508).
  */
 export function sanitizeHookContextBlock(text: string): string {
   if (!text) return "";
   return text
     .replace(/<\/muse-memory>/gi, "[/muse-memory]")
-    .replace(/<muse-memory>/gi, "[muse-memory]")
+    .replace(/<muse-memory(?:\s+[^>]*)?>/gi, "[muse-memory]")
+    .replace(/<\/memory-context>/gi, "[/memory-context]")
+    .replace(/<memory-context(?:\s+[^>]*)?>/gi, "[memory-context]")
     .replace(/<\/?instructions?(?:\s+[^>]*)?>/gi, "")
     .replace(/<\/?(?:system-message|system)(?:\s+[^>]*)?>/gi, "");
+}
+
+/**
+ * T-508: UserPromptSubmit hook — injects top relevant hits inside a fenced
+ * `<memory-context>` block with injection markup stripped/escaped. Skips
+ * trivial prompts (greetings, acknowledgments, empty prompts).
+ */
+export function runUserPromptSubmitHook(stdinOverride?: HookStdinPayload): void {
+  try {
+    const payload = stdinOverride ?? readStdinJson();
+    const promptText = String(payload.prompt ?? payload.user_prompt ?? payload.message ?? "").trim();
+    if (!promptText || isTrivialQuery(promptText)) return;
+
+    const ctx = resolveHookContext(payload.cwd);
+    if (!ctx) return;
+
+    const res = queryContext(ctx.store, promptText, {
+      limit: 5,
+      tokenBudget: 1000,
+      project: ctx.project,
+      recordAccess: false,
+      syncConstraints: false,
+    });
+    if (res.results.length === 0) return;
+
+    const lines = res.results.map((r) => {
+      const typeLabel = sanitizeMemoryContextContent(r.entry.type ?? "memory", 64);
+      const title = sanitizeMemoryContextContent(r.entry.title, 200);
+      const content = sanitizeMemoryContextContent(r.entry.content.slice(0, 240), 480);
+      return `- [${typeLabel}] ${title}: ${content}`;
+    });
+
+    process.stdout.write(wrapMemoryContext(lines.join("\n")) + "\n");
+  } catch (err) {
+    failOpen("user-prompt-submit", err);
+  }
+}
+
+export interface AutoSaveConsentOptions {
+  isTTY?: boolean;
+  project?: string;
+  promptFn?: (question: string) => Promise<string> | string;
+}
+
+export interface AutoSaveConsentResult {
+  state: AutoSaveState;
+  changed: boolean;
+  reason: "tty_accepted" | "tty_declined" | "non_tty" | "env_disabled";
+}
+
+async function askTtyQuestion(question: string): Promise<string> {
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    return await new Promise<string>((resolve) => {
+      rl.question(question, (answer) => resolve(answer));
+    });
+  } finally {
+    rl.close();
+  }
+}
+
+/**
+ * T-508: Interactive TTY-only consent prompt for `autoSave`.
+ * Non-TTY sessions NEVER flip `autoSave` to `true`; `MUSE_AUTO_SAVE=0`
+ * overrides any repo config and keeps auto-save disabled.
+ */
+export async function promptAutoSaveConsent(
+  memoryDir: string,
+  options: AutoSaveConsentOptions = {},
+): Promise<AutoSaveConsentResult> {
+  const current = resolveAutoSaveState(memoryDir, options.project);
+  if (current.envDisabled) {
+    return { state: false, changed: false, reason: "env_disabled" };
+  }
+
+  const interactive = options.isTTY ?? (Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY));
+  if (!interactive) {
+    return { state: current.effective, changed: false, reason: "non_tty" };
+  }
+
+  const promptFn = options.promptFn ?? askTtyQuestion;
+  const answer = String(await promptFn("Enable automatic memory saving in hooks? [y/N]: ")).trim().toLowerCase();
+  const granted = answer === "y" || answer === "yes";
+  const currentHooks = getSettings(memoryDir).hooks ?? { autoSave: "pending" };
+
+  if (options.project) {
+    setProjectSettings(memoryDir, options.project, {
+      hooks: { ...currentHooks, autoSave: granted },
+    });
+  } else {
+    setSettings(memoryDir, {
+      hooks: { ...currentHooks, autoSave: granted },
+    });
+  }
+
+  return {
+    state: granted,
+    changed: granted !== current.configured,
+    reason: granted ? "tty_accepted" : "tty_declined",
+  };
 }
 
 /** SessionStart: emit a compact context block on stdout; Claude Code feeds it into the session. */
@@ -348,13 +468,112 @@ export function runPreToolUseHook(): void {
   }
 }
 
-/** PostToolUse: capture the tool result as an ephemeral, Vibeguard-scanned observation (including tool_name and session_id metadata). */
-export function runPostToolUseHook(): void {
+export const POST_TOOL_NARRATION_DEDUP_TTL_MS = 10_000;
+
+export interface PostToolUseOptions {
+  dedupTtlMs?: number;
+  nowMs?: number;
+}
+
+function buildPostToolNarrationLine(payload: HookStdinPayload): string {
+  const toolName = String(payload.tool_name ?? "tool").replace(/[\r\n]+/g, " ").trim() || "tool";
+  const input = payload.tool_input ?? {};
+  const inputHint =
+    typeof input.file_path === "string"
+      ? input.file_path
+      : typeof input.filePath === "string"
+      ? input.filePath
+      : typeof input.path === "string"
+      ? input.path
+      : typeof input.command === "string"
+      ? input.command
+      : "";
+  const responseLine = String(payload.tool_response ?? "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find(Boolean) ?? "";
+
+  const rawDetail = (inputHint || responseLine).replace(/[\r\n\t]+/g, " ").trim().slice(0, 120);
+  const redactedDetail = redactSecrets(sanitizeHookContextContentForLine(rawDetail));
+  const safeDetail = scanSecrets(redactedDetail).length > 0 ? "[redacted]" : redactedDetail;
+  const line = safeDetail ? `[muse] ${toolName}: ${safeDetail}` : `[muse] ${toolName} completed`;
+  const finalRedacted = redactSecrets(line);
+  return scanSecrets(finalRedacted).length > 0 ? `[muse] ${toolName}: [redacted]` : finalRedacted;
+}
+
+function sanitizeHookContextContentForLine(text: string): string {
+  return sanitizeHookContextBlock(text).replace(/[\r\n]+/g, " ").trim();
+}
+
+function shouldEmitPostToolNarration(
+  memoryDir: string,
+  dedupKey: string,
+  ttlMs: number,
+  nowMs: number,
+): boolean {
+  const lockPath = join(memoryDir, ".post_tool_narration.lock.json");
+  let entries: Record<string, number> = {};
+  if (existsSync(lockPath)) {
+    try {
+      const parsed = JSON.parse(readFileSync(lockPath, "utf8")) as { entries?: Record<string, number> };
+      if (parsed?.entries && typeof parsed.entries === "object") {
+        for (const [k, ts] of Object.entries(parsed.entries)) {
+          if (typeof ts === "number" && Number.isFinite(ts) && nowMs - ts < ttlMs) {
+            entries[k] = ts;
+          }
+        }
+      }
+    } catch {
+      entries = {};
+    }
+  }
+
+  const prevTs = entries[dedupKey];
+  if (typeof prevTs === "number" && nowMs - prevTs < ttlMs) {
+    return false;
+  }
+
+  entries[dedupKey] = nowMs;
   try {
-    const payload = readStdinJson();
+    mkdirSync(memoryDir, { recursive: true, mode: 0o700 });
+    const tmpPath = `${lockPath}.${process.pid}.tmp`;
+    writeFileSync(tmpPath, JSON.stringify({ entries }), { encoding: "utf8", mode: 0o600 });
+    renameSync(tmpPath, lockPath);
+  } catch {
+    // Fail-open: lockfile write error must never block the turn
+  }
+  return true;
+}
+
+/** PostToolUse: capture the tool result as an ephemeral, Vibeguard-scanned observation (including tool_name and session_id metadata). */
+export function runPostToolUseHook(stdinOverride?: HookStdinPayload, options: PostToolUseOptions = {}): void {
+  try {
+    const payload = stdinOverride ?? readStdinJson();
     if (!payload.tool_name || !payload.tool_response) return;
     const ctx = resolveHookContext(payload.cwd);
     if (!ctx) return;
+
+    const settings = getProjectSettings(ctx.memoryDir, ctx.project);
+    if (settings.hooks?.postToolUseNarration === true) {
+      const summary = buildPostToolNarrationLine(payload);
+      const envTtl = Number(process.env.MUSE_POST_TOOL_NARRATION_TTL_MS);
+      const ttlMs =
+        options.dedupTtlMs !== undefined
+          ? options.dedupTtlMs
+          : Number.isFinite(envTtl) && envTtl > 0
+          ? envTtl
+          : POST_TOOL_NARRATION_DEDUP_TTL_MS;
+      const nowMs = options.nowMs ?? Date.now();
+      const dedupKey = createHash("sha256")
+        .update(`${payload.session_id ?? ""}|${payload.tool_name}|${summary}`, "utf8")
+        .digest("hex");
+      if (shouldEmitPostToolNarration(ctx.memoryDir, dedupKey, ttlMs, nowMs)) {
+        process.stdout.write(JSON.stringify({ systemMessage: summary }) + "\n");
+      }
+    }
+
+    const autoSave = resolveAutoSaveState(ctx.memoryDir, ctx.project);
+    if (!autoSave.allowed) return;
 
     recordObservation(ctx.store, {
       source: "tool",
@@ -369,11 +588,14 @@ export function runPostToolUseHook(): void {
 }
 
 /** Stop: distill the session's unprocessed observations into candidate memories. */
-export function runStopHook(): void {
+export function runStopHook(stdinOverride?: HookStdinPayload): void {
   try {
-    const payload = readStdinJson();
+    const payload = stdinOverride ?? readStdinJson();
     const ctx = resolveHookContext(payload.cwd);
     if (!ctx) return;
+
+    const autoSave = resolveAutoSaveState(ctx.memoryDir, ctx.project);
+    if (!autoSave.allowed) return;
 
     const unprocessed = listObservations(ctx.store, { processed: false, project: ctx.project });
     if (unprocessed.length === 0) return;

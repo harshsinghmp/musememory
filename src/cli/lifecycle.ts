@@ -12,6 +12,7 @@ import {
   restoreEntry,
   replayFromAudit,
 } from "../store.ts";
+import { restoreFromMirror } from "../store/lifecycle.ts";
 import { stalePolicyDays } from "../retrieval.ts";
 import { listObservations } from "../learning/observation.ts";
 import { episodesFromObservations } from "../cognition/episodes.ts";
@@ -178,10 +179,27 @@ export async function handleDeleteCommand({ positional, flags }: ParsedArgs): Pr
  * for entries whose row and YAML mirror are gone instead of merely tombstoned.
  */
 export async function handleRestoreCommand({ positional, flags }: ParsedArgs): Promise<number> {
+  if (flags["from-mirror"] !== undefined) {
+    const ctx = requireRoot(flags, { skipHydrate: true });
+    if (!ctx) return 1;
+    const report = restoreFromMirror(ctx.store);
+    if (flags["json"] === "true") {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.log(
+        `restore --from-mirror: restored=${report.restored} skipped=${report.skipped} failed=${report.failed} (total=${report.total})`,
+      );
+      for (const e of report.errors) {
+        console.error(`  failed: ${e.file} — ${e.reason}`);
+      }
+    }
+    return report.failed > 0 ? 1 : 0;
+  }
+
   const ctx = requireRoot(flags);
   if (!ctx) return 1;
   const id = positional[0];
-  if (!id) return usageError("restore requires <id>");
+  if (!id) return usageError("restore requires <id> or --from-mirror");
   const replay = flags["replay"] !== undefined;
 
   if (!replay) {
