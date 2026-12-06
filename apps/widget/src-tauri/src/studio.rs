@@ -92,7 +92,9 @@ impl StudioManager {
                     };
                     *guard = Some(prev);
                     if open_browser {
-                        open_url_in_browser(&info.url)?;
+                        if let Err(err) = open_url_in_browser(&info.url) {
+                            eprintln!("{err}");
+                        }
                     }
                     return Ok(info);
                 }
@@ -203,8 +205,12 @@ impl StudioManager {
             });
         }
 
+        // Studio is already running at this point; a missing browser launcher
+        // (e.g. headless box without `xdg-open`) is a warning, not a failure.
         if open_browser {
-            open_url_in_browser(&url)?;
+            if let Err(err) = open_url_in_browser(&url) {
+                eprintln!("{err}");
+            }
         }
 
         Ok(StudioInfo {
@@ -406,5 +412,12 @@ mod tests {
         assert_eq!(extract_studio_url("http://localhost:70000"), None);
         assert_eq!(extract_studio_url("http://localhost:3000.evil.example"), None);
         assert_eq!(extract_studio_url("http://example.com:3000"), None);
+    }
+
+    #[test]
+    fn browser_opener_refuses_non_loopback_or_invalid_urls() {
+        assert!(open_url_in_browser("http://example.com:8080").is_err());
+        assert!(open_url_in_browser("https://localhost:8080").is_err());
+        assert!(open_url_in_browser("http://localhost:0").is_err());
     }
 }
