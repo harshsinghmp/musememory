@@ -530,10 +530,11 @@ export async function handleUiCommand({ flags }: ParsedArgs): Promise<number> {
   const ctx = requireRoot(flags);
   if (!ctx) return 1;
   let port: number | undefined = undefined;
-  if (flags["port"]) {
-    const parsed = parseInt(flags["port"], 10);
-    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
-      console.error(`Error: Invalid port "${flags["port"]}". Port must be an integer between 1 and 65535.`);
+  if (flags["port"] !== undefined) {
+    const rawPort = flags["port"].trim();
+    const parsed = /^\d+$/.test(rawPort) ? Number(rawPort) : NaN;
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {
+      console.error(`Error: Invalid port "${flags["port"]}". Port must be an integer between 0 and 65535.`);
       return 1;
     }
     port = parsed;
