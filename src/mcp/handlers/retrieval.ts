@@ -45,15 +45,12 @@ import { buildPageIndex, searchPageIndex, loadPageIndex, deletePageIndex } from 
 import { recordRetrievals } from "../../quality/index.ts";
 import type { MemoryEntry } from "../../types.ts";
 import type { ScoredEntry } from "../../retrieval/contracts.ts";
+import { serializeScoredHitsWithReceipts } from "../../retrieval/receipts.ts";
 import { toolResult, toolResultStructured, toolError, parseRequiredId, type ToolResultLike } from "../tool-result.ts";
 import type { DispatchContext } from "./context.ts";
 
-function serializeScoredEntry(r: ScoredEntry): Record<string, unknown> {
-  return {
-    ...r.entry,
-    score: r.score,
-    ...(r.expired ? { expired: true, expired_label: r.expired_label ?? "[EXPIRED]" } : {}),
-  };
+function serializeScoredEntries(entries: ScoredEntry[], memoryDir?: string): Array<Record<string, unknown>> {
+  return serializeScoredHitsWithReceipts(entries, memoryDir);
 }
 
 /**
@@ -202,7 +199,7 @@ export async function handleRetrievalTool(
     // the text block can never drift apart.
     return toolResultStructured({
       markdown: finalMarkdown,
-      entries: formatted.entries.map(serializeScoredEntry),
+      entries: serializeScoredEntries(formatted.entries, activeMemoryDir),
       total_tokens_used: formatted.totalTokensUsed,
       constraints: formatted.constraints,
       user_profile: formatted.userProfile,
@@ -211,7 +208,7 @@ export async function handleRetrievalTool(
       mode: formatted.mode,
       no_confident_match: formatted.no_confident_match,
       as_of: formatted.as_of,
-      undetermined: formatted.undetermined?.map(serializeScoredEntry),
+      undetermined: formatted.undetermined ? serializeScoredEntries(formatted.undetermined, activeMemoryDir) : undefined,
     });
   }
   case "memory_checkpoint": {
@@ -272,7 +269,7 @@ export async function handleRetrievalTool(
       // #495: the `at_time` branch returns the same object shape minus
       // `withheld`, so it shares the search output schema.
       return toolResultStructured({
-        results: res.results.map(serializeScoredEntry),
+        results: serializeScoredEntries(res.results, activeMemoryDir),
         source: res.mode,
         stale: res.stale ?? false,
         from_cache: res.fromCache ?? false,
@@ -281,7 +278,7 @@ export async function handleRetrievalTool(
         mode: res.confidence_mode ?? (res.no_confident_match ? "no_confident_match" : "confident_match"),
         no_confident_match: res.no_confident_match ?? false,
         as_of: res.as_of,
-        undetermined: res.undetermined?.map(serializeScoredEntry),
+        undetermined: res.undetermined ? serializeScoredEntries(res.undetermined, activeMemoryDir) : undefined,
       });
     }
     const mode = a.hybrid === true ? "hybrid" : a.tree === true ? "tree" : "auto";
@@ -311,7 +308,7 @@ export async function handleRetrievalTool(
     // withheld; `withheld` is optional in the output schema for exactly this
     // reason (the `at_time` branch above does not set it).
     return toolResultStructured({
-      results: res.results.map(serializeScoredEntry),
+      results: serializeScoredEntries(res.results, activeMemoryDir),
       source: res.mode,
       stale: res.stale ?? false,
       from_cache: res.fromCache ?? false,
@@ -320,7 +317,7 @@ export async function handleRetrievalTool(
       mode: res.confidence_mode ?? (res.no_confident_match ? "no_confident_match" : "confident_match"),
       no_confident_match: res.no_confident_match ?? false,
       as_of: res.as_of,
-      undetermined: res.undetermined?.map(serializeScoredEntry),
+      undetermined: res.undetermined ? serializeScoredEntries(res.undetermined, activeMemoryDir) : undefined,
       withheld: res.withheld,
     });
   }

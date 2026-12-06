@@ -1,10 +1,15 @@
-import { existsSync, unlinkSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
+import * as yaml from "js-yaml";
 import type { MemoryEntry } from "../types.ts";
 import type { Store } from "../store.ts";
 import { recordAuditEvent, getAuditTrail } from "../audit.ts";
 import { syncConstraints } from "../current.ts";
 import { determineQuality } from "../quality/index.ts";
-import { getMemoryById } from "../sqlite.ts";
+import { redactSecrets } from "../secrets.ts";
+import { getMemoryById, insertOrReplaceMemory } from "../sqlite.ts";
+import { indexFilePath, loadIndex, upsertIndexEntry } from "../vector.ts";
+import { getVecIndex, vecHas } from "../vector/vec-index.ts";
 import { storeKernel } from "./kernel.ts";
 import { fileForId } from "./mirror.ts";
 
@@ -239,4 +244,193 @@ export function replayFromAudit(store: Store, id: string, options: { apply?: boo
     }
   }
   return { ok: true, entry, reconstructed, missing };
+}
+
+export interface MirrorRestoreError {
+  file: string;
+  reason: string;
+}
+
+export interface MirrorRestoreReport {
+  skipped: number;
+  restored: number;
+  failed: number;
+  total: number;
+  errors: MirrorRestoreError[];
+}
+
+function enforceStorePermissions(store: Store): void {
+  const dirs = [store.memoryDir, store.dir].filter((d): d is string => Boolean(d));
+  for (const d of dirs) {
+    try {
+      if (existsSync(d)) chmodSync(d, 0o700);
+    } catch {}
+  }
+  const files = [
+    store.layout?.dbPath,
+    store.memoryDir ? indexFilePath(store.memoryDir) : undefined,
+  ].filter((f): f is string => Boolean(f));
+  for (const f of files) {
+    try {
+      if (existsSync(f)) chmodSync(f, 0o600);
+    } catch {}
+  }
+}
+
+function parseMirrorYamlStrict(filePath: string): { ok: true; entry: MemoryEntry } | { ok: false; reason: string } {
+  let raw: string;
+  try {
+    raw = readFileSync(filePath, "utf8");
+  } catch (err: unknown) {
+    return { ok: false, reason: err instanceof Error ? err.message : String(err) };
+  }
+  let parsed: unknown;
+  try {
+    parsed = yaml.load(raw, { schema: yaml.JSON_SCHEMA });
+  } catch (err: unknown) {
+    return { ok: false, reason: `invalid YAML: ${err instanceof Error ? err.message : String(err)}` };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { ok: false, reason: "YAML root must be a mapping object" };
+  }
+  const entry = parsed as MemoryEntry;
+  const required = ["id", "title", "content", "project", "status", "created_at", "updated_at"] as const;
+  for (const field of required) {
+    const val = (entry as unknown as Record<string, unknown>)[field];
+    if (typeof val !== "string" || val.length === 0) {
+      return { ok: false, reason: `missing or non-string required field '${field}'` };
+    }
+  }
+  return { ok: true, entry };
+}
+
+/**
+ * T-507: Idempotent incremental restore from `.memory/memories/*.yaml`.
+ * Rebuilds only missing SQLite/FTS/vector index rows, never overwrites intact
+ * or tombstoned rows, preserves 0600/0700 permissions, and reports corrupt
+ * YAML files as `failed` without aborting the remaining entries.
+ */
+export function restoreFromMirror(store: Store): MirrorRestoreReport {
+  const { withTransaction } = storeKernel();
+  if (!store.db) {
+    return {
+      skipped: 0,
+      restored: 0,
+      failed: 1,
+      total: 0,
+      errors: [{ file: "<sqlite>", reason: "SQLite database handle unavailable" }],
+    };
+  }
+
+  enforceStorePermissions(store);
+
+  const memoriesDir = store.dir;
+  if (!existsSync(memoriesDir)) {
+    return { skipped: 0, restored: 0, failed: 0, total: 0, errors: [] };
+  }
+
+  const files = readdirSync(memoriesDir)
+    .filter((f) => f.endsWith(".yaml"))
+    .sort();
+
+  const db = store.db;
+  const memoryDir = store.memoryDir ?? memoriesDir;
+  const vec = getVecIndex(db, 256);
+  const hasJsonIndex = !vec && existsSync(indexFilePath(memoryDir));
+  const jsonIndex = hasJsonIndex ? loadIndex(memoryDir) : null;
+
+  let skipped = 0;
+  let restored = 0;
+  let failed = 0;
+  const errors: MirrorRestoreError[] = [];
+
+  for (const file of files) {
+    const fullPath = join(memoriesDir, file);
+    const parsed = parseMirrorYamlStrict(fullPath);
+    if (!parsed.ok) {
+      failed++;
+      errors.push({ file, reason: parsed.reason });
+      console.error(`[restore --from-mirror] failed on ${file}: ${parsed.reason}`);
+      continue;
+    }
+
+    const entry = parsed.entry;
+    try {
+      const existingRow = db
+        .query<{ id: string; deleted_at?: string | null }>("SELECT id, deleted_at FROM memories WHERE id = ?")
+        .get([entry.id]);
+
+      // Respect tombstones: a tombstoned row stays soft-deleted and is never overwritten.
+      if (existingRow?.deleted_at) {
+        skipped++;
+        continue;
+      }
+
+      const ftsRow = db
+        .query<{ id: string }>("SELECT id FROM memories_fts WHERE id = ?")
+        .get([entry.id]);
+
+      const vecPresent = vec
+        ? vecHas(vec, entry.id)
+        : jsonIndex
+        ? Boolean(jsonIndex.entries?.[entry.id])
+        : true;
+
+      if (existingRow && ftsRow && vecPresent) {
+        skipped++;
+        continue;
+      }
+
+      if (!existingRow) {
+        withTransaction(db, () => {
+          insertOrReplaceMemory(db, entry);
+        });
+        if (vec || jsonIndex) {
+          upsertIndexEntry(entry, memoryDir, db);
+        }
+        if (store.cache) store.cache.setEntry(entry);
+        restored++;
+      } else {
+        // Intact `memories` row exists: rebuild ONLY the missing index row(s), never overwrite `memories`.
+        if (!ftsRow) {
+          withTransaction(db, () => {
+            db.run(
+              `INSERT INTO memories_fts (id, title, content, tags) VALUES (?, ?, ?, ?)`,
+              [entry.id, redactSecrets(entry.title), redactSecrets(entry.content), (entry.tags ?? []).join(" ")],
+            );
+          });
+        }
+        if (!vecPresent && (vec || jsonIndex)) {
+          upsertIndexEntry(entry, memoryDir, db);
+        }
+        restored++;
+      }
+    } catch (err: unknown) {
+      failed++;
+      const reason = err instanceof Error ? err.message : String(err);
+      errors.push({ file, reason });
+      console.error(`[restore --from-mirror] failed on ${file}: ${reason}`);
+    }
+  }
+
+  enforceStorePermissions(store);
+
+  if (restored > 0 && store.memoryDir) {
+    try {
+      recordAuditEvent(store.memoryDir, {
+        operation: "restore",
+        entry_id: "mirror",
+        actor: "restore_from_mirror",
+        details: { from_mirror: true, restored, skipped, failed, total: files.length },
+      });
+    } catch {}
+  }
+
+  return {
+    skipped,
+    restored,
+    failed,
+    total: files.length,
+    errors,
+  };
 }

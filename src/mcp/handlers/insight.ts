@@ -39,7 +39,7 @@
  */
 import { get } from "../../store.ts";
 import { clampLimit } from "../../retrieval.ts";
-import { getSettings, setSettings, getProjectSettings, setProjectSettings } from "../../settings.ts";
+import { getSettings, setSettings, getProjectSettings, setProjectSettings, containsAutoSaveTrue } from "../../settings.ts";
 import { addSource, listSources } from "../../provenance.ts";
 import { recordClaim, listClaims } from "../../claims.ts";
 import { freezeExecutionSnapshot, listExecutionSnapshots } from "../../snapshot.ts";
@@ -68,6 +68,7 @@ import { rollupTemporal } from "../../compounding/temporal.ts";
 import { recordIteration, detectIterationStatus } from "../../iterations.ts";
 import { verifyStrictIntegrity } from "../../verify.ts";
 import { rankAndRetrieveMemories } from "../../retrieval/index.ts";
+import { buildHitReceipts, resolveHitReceipt } from "../../retrieval/receipts.ts";
 import { toolResult, toolResultStructured, toolError, parseRequiredId, type ToolResultLike } from "../tool-result.ts";
 import type { DispatchContext } from "./context.ts";
 
@@ -136,6 +137,9 @@ export async function handleInsightTool(
     return toolResult(settings);
   }
   case "memory_settings_set": {
+    if (containsAutoSaveTrue(a.settings)) {
+      return toolError("MCP tools cannot set autoSave to true; interactive TTY consent is required.");
+    }
     try {
       if (a.project) {
         const updated = setProjectSettings(activeMemoryDir, String(a.project), a.settings as any);
@@ -341,20 +345,27 @@ export async function handleInsightTool(
       targetSymbol: a.target_symbol ? String(a.target_symbol) : undefined,
       limit: clampLimit(a.limit, 10, 100, 1),
     });
+    const receipts = buildHitReceipts(results, activeMemoryDir);
     return toolResult({
       query: a.query,
       count: results.length,
-      results: results.map((r) => ({
-        id: r.entry.id,
-        title: r.entry.title,
-        project: r.entry.project,
-        type: r.entry.type,
-        status: r.entry.status,
-        temporal_mode: r.entry.temporal_mode,
-        score: Number(r.score.toFixed(3)),
-        factors: r.factors,
-        content: r.entry.content,
-      })),
+      results: results.map((r) => {
+        const receipt = resolveHitReceipt(r, receipts);
+        return {
+          id: r.entry.id,
+          title: r.entry.title,
+          project: r.entry.project,
+          type: r.entry.type,
+          status: r.entry.status,
+          temporal_mode: r.entry.temporal_mode,
+          score: Number(r.score.toFixed(3)),
+          factors: r.factors,
+          content: r.entry.content,
+          content_hash: receipt.content_hash,
+          audit_seq: receipt.audit_seq,
+          ...(receipt.merkle_proof ? { merkle_proof: receipt.merkle_proof } : {}),
+        };
+      }),
     });
   }
   case "memory_compaction_check": {

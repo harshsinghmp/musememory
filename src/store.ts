@@ -237,6 +237,11 @@ export interface StoreOptions extends StorageLayoutOptions {
    * either way; the mirror is the export/rollback surface.
    */
   yamlMirror?: boolean;
+  /**
+   * T-507: Skip automatic bulk hydration on empty DB open so incremental
+   * `restore --from-mirror` can measure and rebuild missing rows explicitly.
+   */
+  skipHydrate?: boolean;
 }
 
 export interface Store {
@@ -248,6 +253,11 @@ export interface Store {
   circuit?: CircuitBreaker;
   tenantId?: string;
   yamlMirror?: boolean;
+  /**
+   * T-507: Skip automatic bulk hydration on empty DB open so incremental
+   * `restore --from-mirror` can measure and rebuild missing rows explicitly.
+   */
+  skipHydrate?: boolean;
 }
 
 // --- T-030: tombstone marker ------------------------------------------------------
@@ -361,8 +371,8 @@ function warnDegradedStore(dbPath: string, err: unknown): void {
  */
 export function openStore(memoryDir: string, options?: StoreOptions): Store {
   const layout = getStorageLayout(memoryDir, options);
-  mkdirSync(layout.memoriesDir, { recursive: true });
-  mkdirSync(memoryDir, { recursive: true });
+  mkdirSync(layout.memoriesDir, { recursive: true, mode: 0o700 });
+  mkdirSync(memoryDir, { recursive: true, mode: 0o700 });
 
   let db: SqliteDatabase | undefined;
   try {
@@ -404,7 +414,7 @@ export function openStore(memoryDir: string, options?: StoreOptions): Store {
   }
 
   // Fast startup sync: only sync YAML files into SQLite database if DB is empty or missing entries
-  if (db && existsSync(layout.memoriesDir)) {
+  if (db && existsSync(layout.memoriesDir) && !options?.skipHydrate) {
     try {
       const memCountRow = db.query<{ count: number }>(`SELECT count(*) as count FROM memories`).get();
       const memCount = memCountRow?.count ?? 0;

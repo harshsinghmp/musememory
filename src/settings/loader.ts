@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { GlobalSettings, ProjectSettings, SettingsStore } from "./types.ts";
+import type { AutoSaveState, GlobalSettings, ProjectSettings, SettingsStore } from "./types.ts";
 import { DEFAULT_SETTINGS, DEFAULT_SETTINGS_STORE } from "./defaults.ts";
 import { validateSettings } from "./schema.ts";
 
@@ -43,6 +43,11 @@ export function loadSettings(memoryDir?: string): SettingsStore {
           ...(parsedGlobal.intelligence?.llm || {}),
         },
       },
+      hooks: {
+        ...DEFAULT_SETTINGS.hooks!,
+        ...(parsedGlobal.autoSave !== undefined ? { autoSave: parsedGlobal.autoSave } : {}),
+        ...(parsedGlobal.hooks || {}),
+      },
     };
     return {
       version: parsed.version || 1,
@@ -75,7 +80,14 @@ export function setSettings(memoryDir: string, partial: Partial<GlobalSettings>)
   }
 
   const store = loadSettings(memoryDir);
-  store.global = deepMerge(store.global, partial);
+  const normalized: Partial<GlobalSettings> = { ...partial };
+  if (normalized.autoSave !== undefined) {
+    normalized.hooks = { ...store.global.hooks!, ...normalized.hooks, autoSave: normalized.autoSave };
+  }
+  store.global = deepMerge(store.global, normalized);
+  if (normalized.hooks?.autoSave !== undefined && store.global.autoSave !== undefined) {
+    store.global.autoSave = normalized.hooks.autoSave;
+  }
   saveSettings(store, memoryDir);
   return store.global;
 }
@@ -98,7 +110,11 @@ export function setProjectSettings(
 
   const store = loadSettings(memoryDir);
   const existing = store.projects[project] ?? { project };
-  store.projects[project] = deepMerge(existing, partial);
+  const normalized: Partial<ProjectSettings> = { ...partial };
+  if (normalized.autoSave !== undefined) {
+    normalized.hooks = { ...store.global.hooks!, ...existing.hooks, ...normalized.hooks, autoSave: normalized.autoSave };
+  }
+  store.projects[project] = deepMerge(existing, normalized);
   saveSettings(store, memoryDir);
   return store.projects[project];
 }
@@ -140,6 +156,41 @@ export function importSettings(memoryDir: string, json: string): SettingsStore {
   }
   saveSettings(store, memoryDir);
   return store;
+}
+
+export interface AutoSaveResolution {
+  effective: AutoSaveState;
+  configured: AutoSaveState;
+  allowed: boolean;
+  envDisabled: boolean;
+}
+
+/**
+ * T-508: Resolves effective `autoSave` state.
+ * `MUSE_AUTO_SAVE=0` (or false/off/no) is a hard kill-switch that repo config
+ * cannot override. `"pending"` blocks auto-save until explicit TTY consent.
+ */
+export function resolveAutoSaveState(memoryDir?: string, project?: string): AutoSaveResolution {
+  const settings = project && memoryDir ? getProjectSettings(memoryDir, project) : getSettings(memoryDir);
+  const configured: AutoSaveState =
+    settings.hooks?.autoSave ?? settings.autoSave ?? "pending";
+
+  const rawEnv = (process.env.MUSE_AUTO_SAVE ?? "").trim().toLowerCase();
+  if (rawEnv === "0" || rawEnv === "false" || rawEnv === "no" || rawEnv === "off") {
+    return {
+      effective: false,
+      configured,
+      allowed: false,
+      envDisabled: true,
+    };
+  }
+
+  return {
+    effective: configured,
+    configured,
+    allowed: configured === true,
+    envDisabled: false,
+  };
 }
 
 function deepMerge<T extends Record<string, any>>(target: T, source: Partial<T>): T {
