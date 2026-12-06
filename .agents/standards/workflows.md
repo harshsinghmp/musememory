@@ -69,5 +69,6 @@ To balance velocity with rigor, overhead is strictly proportional to task risk:
    b. `updateagents` skill — all modes (AGENTS.md + `.agents/` context synchronization).
    c. `git` skill — end-to-end, **stopping before release**. Release cutting is principal-confirmed only; never auto-release.
    d. **The Landing Gate** — `bun run check:landed`. This is the step that proves the merge actually happened on the remote rather than being assumed. See [The Landing Gate](./landing-gate.md).
+   e. **Workspace cleanup** — remove regenerable build/test/scratch leftovers with explicit paths and record the reclaimed space. See [Workspace Cleanup](./workspace-cleanup.md).
 4. **Docs upkeep.** Update CHANGELOG.md, CONTRIBUTING.md, and credits (package.json author/contributors, README credits) whenever required: behavioral changes, new dependencies, new contributors, process changes.
 5. Gates unchanged: green per commit, Why/What/Verification commit bodies, zero secret exposure, English only.

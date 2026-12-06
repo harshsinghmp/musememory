@@ -6,6 +6,13 @@
 
 ---
 
+## 🧾 Session — Workspace Cleanup Invariant (2026-12-06)
+
+- Added core invariant 13 and [workspace-cleanup.md](../standards/workspace-cleanup.md): after every merge to `dev` and every release cut, sweep only regenerable build/test/scratch leftovers with explicit paths, preserving source, tracked files, `.memory/**`, durable `.agents/` docs, `docs/reviews/`, secrets, and live-process/global-install dependencies. Wired into the post-merge pipeline (`workflows.md` §3e) and the closeout checklist (`dox-hierarchy.md`).
+- First sweep under the rule: removed `apps/widget/src-tauri/target` (3.7 GB), `crates/muse-core/target` (8.2 MB), and `/tmp/muse-*` (58 MB); kept `node_modules`, `dist/` (global CLI symlink), and `docs/reviews/`.
+
+---
+
 ## 🧾 Session — v4 T-512 Phase 2: Tauri 2 Project-Selector Widget (2026-12-06, LANDED — PR #632)
 
 Merged to `dev` as `27afe19` (squash of PR #632, head `3ba266a`); `bun run check:landed` on `dev` → **LANDED** (`HEAD 27afe19 is an ancestor of origin/dev`). Final gate on the PR head: 8/8 checks, `2135 pass / 0 fail / 14256 assertions / 317 files`, `10 pass / 0 fail` Rust unit tests, typecheck/build/docs/claims/CLI/changelog/attribution green.

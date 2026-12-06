@@ -21,6 +21,7 @@
 | [`language-policy.md`](./language-policy.md) | English working language; narration between tool calls counts as output. |
 | [`git-workflow.md`](./git-workflow.md) | Branch lifecycle, commit standards, SemVer. |
 | [`landing-gate.md`](./landing-gate.md) | The delivery contract: a commit is not a delivery. `bun run check:landed` proves work reached the remote before *landed* may be used. |
+| [`workspace-cleanup.md`](./workspace-cleanup.md) | Post-merge and post-release cleanup of regenerable build, test, and cache leftovers without touching source or durable state. |
 | [`dox-hierarchy.md`](./dox-hierarchy.md) | Reading order, child document shape, the closeout checklist, the pruning loop. |
 | [`council-roles.md`](./council-roles.md) | Muse / Sol / Jasper / Crew / Nexus responsibilities and subagent dispatch policy. |
 | [`memory-context.md`](./memory-context.md) | Context hygiene, the `.memory` store lifecycle, durable proposals. |

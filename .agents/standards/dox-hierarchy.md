@@ -37,7 +37,8 @@ Update the closest owning `AGENTS.md` when a change affects:
 4. Remove stale or contradictory text immediately.
 5. Run existing verification when relevant.
 6. **Run the Landing Gate** — `bun run check:landed`. The closeout may not write remote-state language (*landed*, *shipped*, *verified on `dev`*) before this passes. If it fails, the entry says **local** and the report says what is missing. See [The Landing Gate](./landing-gate.md).
-7. Report any docs intentionally left unchanged and why.
+7. **Run the post-merge cleanup sweep** — remove regenerable build/test/scratch leftovers with explicit paths and record the reclaimed space. See [Workspace Cleanup](./workspace-cleanup.md).
+8. Report any docs intentionally left unchanged and why.
 
 ---
 
