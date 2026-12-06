@@ -6,6 +6,14 @@
 
 ---
 
+## 🧾 Session — v4 T-512 Phase 2: Tauri 2 Project-Selector Widget (2026-12-06, `feat/v4-tauri-widget`)
+
+- **Supporting CLI fix**: `handleUiCommand` (`src/cli/ecosystem.ts`) now accepts `--port 0` as an OS-assigned ephemeral port (`0-65535`) and logs the bound `http://localhost:<port>` URL (`test/ui.test.ts` regression test added).
+- **Widget app (`apps/widget`)**: Static frontend (`apps/widget/ui/`) + Tauri 2 Rust backend (`apps/widget/src-tauri/`) with tray icon and automatic window fallback when tray creation fails, read-only `projects.json` + symlink-safe `.yaml` store inspection, `MUSE_BIN` -> `musememory` -> `memory` CLI resolution, single-instance Studio child management with clean teardown on Stop/Quit/Exit, and `--self-test` JSON oracle.
+- **QA, docs & CI**: Added `apps/widget/scripts/qa-linux.sh`, `apps/widget/README.md`, `.github/workflows/widget.yml`, `package.json` `widget:build` / `widget:test` / `widget:qa` scripts, and `CHANGELOG.md` `[Unreleased]` entries. Measured Linux release QA: `4,919,616` bytes (`4.69 MiB` < `10 MB`), CLI `--version` startup `55 ms` (< `150 ms`), `--self-test` HTTP `200` (`316 ms` end-to-end), `0` orphan processes.
+
+---
+
 ## 🧾 Session — v4 T-511: Local Native Parity Closed (2026-12-06, LANDED — no code change)
 
 - User-approved rustup stable install (cargo/rustc `1.100.1`) unblocked the local native build. `bun run native:build` produced `dist/native/linux-x64/libmuse_core.so`; `bun run native:test` passed `6 pass / 0 fail / 58 assertions`; the `10k×256 top-10` benchmark measured TS 37.60 ms vs native 4.86 ms (**7.74×**, above the 2× acceptance floor).
