@@ -1139,10 +1139,48 @@ describe("issue #165: handleUiCommand port validation and signal teardown", () =
     const { handleUiCommand } = await import("../src/cli/ecosystem.ts");
     const root = makeTempRoot();
 
-    for (const port of ["not-a-number", "0", "65536", "-1"]) {
+    for (const port of ["not-a-number", "65536", "-1", "8080abc", ""]) {
       const code = await handleUiCommand({ positional: [], flags: { dir: root, port } });
       expect(code).toBe(1);
     }
+
+    cleanup(root);
+  });
+
+  test("port 0 binds an ephemeral non-zero port, prints its URL, and closes on SIGINT", async () => {
+    const { handleUiCommand } = await import("../src/cli/ecosystem.ts");
+    const root = makeTempRoot();
+
+    const logs: string[] = [];
+    const logSpy = spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+      logs.push(args.map(String).join(" "));
+    });
+
+    let exitCode: number | undefined;
+    let boundPort = 0;
+    try {
+      const cmdPromise = handleUiCommand({ positional: [], flags: { dir: root, port: "0" } });
+      const deadline = Date.now() + 5000;
+      while (!logs.some((l) => l.includes("[Studio]")) && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      const studioLine = logs.find((l) => l.includes("[Studio]")) ?? "";
+      const match = studioLine.match(/http:\/\/localhost:(\d+)/);
+      expect(match).not.toBeNull();
+      boundPort = Number(match![1]);
+      expect(boundPort).toBeGreaterThan(0);
+      expect(boundPort).toBeLessThanOrEqual(65535);
+      expect(await canConnect(boundPort)).toBe(true);
+
+      process.emit("SIGINT");
+      exitCode = await cmdPromise;
+    } finally {
+      logSpy.mockRestore();
+    }
+
+    expect(exitCode).toBe(0);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(await canConnect(boundPort)).toBe(false);
 
     cleanup(root);
   });

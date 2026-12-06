@@ -9,6 +9,8 @@ dist/
 build/
 *.tsbuildinfo
 crates/*/target/
+apps/widget/src-tauri/target/
+apps/widget/src-tauri/gen/
 
 # Local Memory Stores & Runtime Artifacts
 .memory/
