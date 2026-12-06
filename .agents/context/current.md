@@ -6,6 +6,18 @@
 
 ---
 
+## 🧾 Session — v4 Wave C: Verifiable Receipts, Prompt-Submit Recall & OTel Bridge (2026-12-06, LANDED — PR #631)
+
+Merged to `dev` as `d9ba4c0` (squash of PR #631, head `6caa607`); `bun run check:landed` on `dev` → **LANDED** (`HEAD d9ba4c0 is an ancestor of origin/dev`).
+
+- **T-507 — receipts and restore**: Added monotonic audit `seq` tracking plus `getAuditReceipts` (`src/audit.ts`), shared `src/retrieval/receipts.ts`, and additive `content_hash` / `audit_seq` / optional `merkle_proof` serialization on MCP (`search`, `memory_recall`, `get_context`, `memory_ranked_retrieval`) and CLI (`recall`, `search`, `context`) without changing existing `structuredContent` fields. Added `restoreFromMirror` (`src/store/lifecycle.ts`) and `memory restore --from-mirror [--json]`: repairs only missing `memories`/FTS/index rows, never overwrites intact rows, respects tombstones, fails loud per corrupt YAML file without aborting the rest, and re-enforces `0600`/`0700` permissions.
+- **T-508 — prompt-submit recall and TTY-only consent**: Added `UserPromptSubmit` recall that wraps top hits in a fenced `<memory-context data-not-instructions="true">` block, strips injection markup, redacts secrets, and skips trivial prompts via `isTrivialQuery`. Added `autoSave: true | false | "pending"` (default `"pending"`), `resolveAutoSaveState` (`MUSE_AUTO_SAVE=0` is an unoverrideable kill switch; `pending`/`false` block PostToolUse/Stop auto-save), `promptAutoSaveConsent` (interactive TTY only; non-TTY returns `non_tty` without writing), and `containsAutoSaveTrue` rejection in MCP `memory_settings_set`.
+- **T-509 — opt-in narration**: Added `hooks.postToolUseNarration` (default `false`); a single-line `systemMessage` is emitted at most once per (session, tool, summary) inside a 10 s TTL via an atomic `0600` lockfile (`.post_tool_narration.lock.json`), with fail-open error handling and Vibeguard redaction before output.
+- **T-510 — OTel span bridge**: Added `src/observability/bridge.ts` (`ingestTraceSpans`) and `memory traces ingest [--file] [--json]`: classifies error/slow/costly spans into deduplicated `failure` memories keyed by `sig=sha256(signature)`, reinforces Bayesian confidence on repeats, skips tombstoned rows, blocks span lines and formatted summaries through `scanSecrets` before persistence, and reports `{processed, created, reinforced, skipped, secretsBlocked, malformed}`. `memory daily-summary` remains deterministic (T-513) and `collectLoops` gained deterministic tie-breaking.
+- **Verification**: independent orchestrator gate on `6caa607` — `2134 pass / 0 fail / 14213 assertions / 317 files`; `tsc --noEmit`, `build`, `docs:check`, `claims:check`, `cli:check`, `changelog:check`, `attribution:check`, and the retrieval benchmark gate all green; PR #631 passed 7/7 checks.
+
+---
+
 ## 🧾 Session — v4 Wave B: OKF v0.2 Bundles & Expiry Policy Presets (2026-12-06, LANDED — PR #630)
 
 Merged to `dev` as `2873210` (squash of PR #630, head `ab0c873`); `bun run check:landed` on `dev` → **LANDED** (`HEAD 2873210 is an ancestor of origin/dev`).

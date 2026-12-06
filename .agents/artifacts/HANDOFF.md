@@ -1,8 +1,8 @@
-# 🤝 v4 Handoff — Wave A, Wave 2, T-501 & Remaining Backlog
+# 🤝 v4 Handoff — Waves A–C, Wave 2, T-501 & Remaining Backlog
 
 > **Date**: 2026-12-06
-> **Branch**: `dev` @ `2873210` (squash merge of PR #630; prior merges `702a400`, `67be81a`, `879ae1d`, `3db4dfd`, `363f401`)
-> **Status**: Wave A, Wave B, Wave 2, and T-501 **LANDED** — 7/7 checks on every PR, `bun run check:landed` on `dev` → LANDED.
+> **Branch**: `dev` @ `d9ba4c0` (squash merge of PR #631; prior merges `2873210`, `702a400`, `67be81a`, `879ae1d`, `3db4dfd`, `363f401`)
+> **Status**: Waves A–C, Wave 2, and T-501 **LANDED** — 7/7 checks on every PR, `bun run check:landed` on `dev` → LANDED.
 > **Product baseline**: `v3.6.0` (package `musememory`, zero-daemon SQLite + YAML mirror).
 
 ---
@@ -19,6 +19,13 @@
   - T-505: `src/okf.ts` plus `memory export --okf <dir> [--split auto|file|type]` and `memory migrate okf <dir> [--dry-run]`; `<type>/<slug>.md` with stacked `<type>.md` above 50 entries, bijective `<!-- okf-entry -->` escaping, `x_muse` metadata round-trip, auxiliary `daily-summaries/`, `sessions/`, and `metrics/overview.md`, and a bounded import (50 MB/file, 64 MB/bundle, 10k files, depth 32, symlink/traversal fail-closed, schema validation, Vibeguard scan, zero-write dry-run).
   - T-506: `confidence_below` and `provenance` matchers, `conservative`/`balanced`/`aggressive` presets, deterministic YAML serialization, policy diffing, `memory policy show`, and `memory policy apply-preset <name> [--dry-run]`, with pinned entries and timeless constraints unconditionally exempt.
   - Full gate: 2,116 pass / 0 fail / 14,050 assertions / 313 files. Review fix made `propose()` confidence typed and persisted, with a write-time `confidence_below` regression test.
+
+- **`T-507` / `T-508` / `T-509` / `T-510` (Wave C — `DONE`, landed via #631)**:
+  - T-507: monotonic audit `seq` + `getAuditReceipts`, shared `src/retrieval/receipts.ts`, additive `content_hash`/`audit_seq`/optional `merkle_proof` on MCP and CLI hits, and `memory restore --from-mirror [--json]` that repairs only missing DB/index rows, never overwrites intact rows, respects tombstones, fails loud per corrupt YAML, and re-enforces `0600`/`0700`.
+  - T-508: `UserPromptSubmit` recall in a fenced `<memory-context>` block (markup stripped, secrets redacted, trivial prompts skipped); `autoSave: true | false | "pending"` with `MUSE_AUTO_SAVE=0` as an unoverrideable kill switch, `pending`/`false` blocking PostToolUse/Stop auto-save, TTY-only `memory hooks consent`, and MCP `memory_settings_set` rejection of `autoSave: true`.
+  - T-509: `hooks.postToolUseNarration` (default `false`) emits one `systemMessage` line per 10 s TTL via an atomic `0600` lockfile, fail-open, Vibeguard-scrubbed.
+  - T-510: `src/observability/bridge.ts` (`ingestTraceSpans`) and `memory traces ingest [--file] [--json]` classify error/slow/costly spans into deduplicated `failure` memories keyed by `sig=sha256(signature)`, reinforce confidence on repeats, skip tombstones, and block secrets before persistence; `memory daily-summary` stays deterministic with deterministic `collectLoops` tie-breaking.
+  - Full gate: 2,134 pass / 0 fail / 14,213 assertions / 317 files; typecheck, build, docs, claims, CLI, changelog, attribution, and the retrieval benchmark green.
 
 - **`T-501` (Global CLI SQLite bind crash — `DONE`, landed via #628)**:
   - Root cause: `node:sqlite` rejects `undefined` parameters, and legacy YAML mirrors missing a string `id` reached `recordAccess -> getMemoryById`; a stale global install also carried the old `list()` sweep.
@@ -46,8 +53,9 @@
 
 ## 2. Next Up (Open Backlog)
 
-1. **Next code wave**: `T-507`–`T-510` in register order (receipts/restore, prompt-submit recall, narration, OTel bridge). Waves A and B are closed.
-2. **Toolchain follow-ups**: install Rust to close `T-511` locally (`bun run native:build` then parity) and unblock `T-512` Phase 2 (Tauri 2 tray/popover widget). CI parity is already green on all three operating systems.
+1. **Toolchain follow-ups (needs user approval)**: install Rust to close `T-511` locally (`bun run native:build` then parity) and install the Tauri 2 toolchain to unblock `T-512` Phase 2 (tray/popover widget). CI parity is already green on all three operating systems; these installs were not performed without user authorization.
+2. **Global install refresh**: reinstall the global `musememory` package so `/home/harsh/.bun/install/global/node_modules/musememory` stops carrying the October build.
+3. **Backlog**: no unstarted code tickets remain in the v4 register; new work requires a fresh register entry.
 
 ## 3. Landing Evidence
 
@@ -55,7 +63,8 @@
 - PR #628: 7/7 checks passed on `4a1483d`; squash-merged to `dev` as `3db4dfd`.
 - PR #629: 7/7 checks passed on `18261ba`; squash-merged to `dev` as `67be81a`.
 - PR #630: 7/7 checks passed on `ab0c873`; squash-merged to `dev` as `2873210`.
-- `bun run check:landed` on `dev`: `HEAD 2873210 is an ancestor of origin/dev`; no unpushed commits.
+- PR #631: 7/7 checks passed on `6caa607`; squash-merged to `dev` as `d9ba4c0`.
+- `bun run check:landed` on `dev`: `HEAD d9ba4c0 is an ancestor of origin/dev`; no unpushed commits.
 - **Global install caveat**: `/home/harsh/.bun/install/global/node_modules/musememory` still carries an October build; reinstall it to pick up the T-501 fix.
 
 ---
