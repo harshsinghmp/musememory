@@ -21,7 +21,7 @@
 | `T-508` | `UserPromptSubmit` auto-recall and TTY-only `autoSave` consent | P2 | Backlog | DONE (landed via #631) | F |
 | `T-509` | Opt-in `PostToolUse` narration | P3 | Backlog | DONE (landed via #631) | U |
 | `T-510` | OTel span bridge and deterministic daily summary | P2 | Backlog | DONE (landed via #631) | F |
-| `T-511` | Hybrid Rust native core (phase 1) | P1 | Wave 2 | BLOCKED (local toolchain; scaffold landed, 3-OS CI parity green) | F + native CI |
+| `T-511` | Hybrid Rust native core (phase 1) | P1 | Wave 2 | DONE (scaffold landed via #627; local parity verified 2026-12-06) | F + native CI |
 | `T-512` | Lightweight project-selector widget | P2 | Wave 2 (phase 1) | DONE (Phase 1 landed via #627; Phase 2 queued) | U / F |
 | `T-513` | Opt-in LLM adapter | P1 | Wave 2 | DONE (landed via #627) | F |
 | `T-514` | Docker reference and runtime image refresh | P1 | Wave 1 | DONE (landed via #626) | F (static) + Docker |
@@ -200,7 +200,7 @@
 
 ### `T-511` — Hybrid Rust native core (phase 1)
 
-- **Priority**: P1 · **Status**: `BLOCKED` (no local `cargo`/`rustc` toolchain) · **Wave**: Wave 2
+- **Priority**: P1 · **Status**: `DONE` (landed via #627; local parity verified 2026-12-06) · **Wave**: Wave 2
 - **Why**: cut cold-open, bulk hashing/scanning, and vector top-k time without rewriting the TypeScript product or breaking the fallback.
 - **Exact scope (phase 1)**:
   - New workspace `crates/muse-core` (`cdylib` + `staticlib`) with a stable C ABI:
@@ -222,7 +222,7 @@
   - If `cargo` is unavailable locally, the builder script exits with an actionable message and the ticket stays `BLOCKED`, not "done".
 - **Gate**: `F` + native CI.
 - **Dependencies / risks**: Local workstation lacks `cargo`/`rustc`; Wave 2 must not fake native test results.
-- **Evidence**: Phase 1 scaffold landed via PR #627 (`crates/muse-core`, `src/native/index.ts`, `scripts/build-native.ts`, `.github/workflows/native.yml`, `retrieval.nativeAcceleration`, `docs/native-core.md`, ADR-018). `bun run native:test` passed (`6 pass / 0 fail`), and the 3-OS native matrix (Ubuntu, macOS, Windows) passed `cargo test` plus FFI parity on the merged head `f71ef57`. Ticket remains `BLOCKED` per its contract because local `cargo`/`rustc` are absent (`bun run native:build` exits `1`: `Missing Rust toolchain: 'cargo --version' failed. Cannot run 'cargo build --release --manifest-path crates/muse-core/Cargo.toml'`); local parity must be re-run once Rust is installed.
+- **Evidence**: Phase 1 scaffold landed via PR #627 (`crates/muse-core`, `src/native/index.ts`, `scripts/build-native.ts`, `.github/workflows/native.yml`, `retrieval.nativeAcceleration`, `docs/native-core.md`, ADR-018). `bun run native:test` passed (`6 pass / 0 fail`), and the 3-OS native matrix (Ubuntu, macOS, Windows) passed `cargo test` plus FFI parity on the merged head `f71ef57`. Ticket remains `BLOCKED` per its contract because local `cargo`/`rustc` are absent (`bun run native:build` exits `1`: `Missing Rust toolchain: 'cargo --version' failed. Cannot run 'cargo build --release --manifest-path crates/muse-core/Cargo.toml'`); local parity must be re-run once Rust is installed. Local parity completed 2026-12-06 (user-approved rustup install): cargo/rustc `1.100.1`; `bun run native:build` produced `dist/native/linux-x64/libmuse_core.so`; `bun run native:test` passed `6 pass / 0 fail / 58 assertions`; benchmark `10k×256 top-10` measured TS 37.60 ms vs native 4.86 ms (**7.74×**, above the 2× acceptance floor, recorded not CI-asserted).
 
 ---
 

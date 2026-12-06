@@ -39,11 +39,11 @@
   - Added deterministic `memory daily-summary [--date] [--json]` with optional `--llm` synthesis, `--llm` support on `memory distill`, and read-only advisory `memory conflicts --llm`.
   - Added `docs/llm-adapter.md`, ADR-017 in `.agents/context/decisions.md`, and `test/llm_adapter.test.ts` (11 pass / 0 fail, including refused redirects).
 
-- **`T-511` (Hybrid Rust native core Phase 1 — scaffold landed via #627; ticket `BLOCKED` on missing local Rust toolchain)**:
+- **`T-511` (Hybrid Rust native core Phase 1 — `DONE`, landed via #627, local parity verified 2026-12-06)**:
   - Added `crates/muse-core` (`cdylib` + `staticlib`, pure `std` Rust) implementing `muse_cosine_topk`, `muse_sha256`, and Phase 1b `muse_scan_secrets`.
   - Added `src/native/index.ts` (`bun:ffi` `dlopen` returning `null` when absent + pure-TS fallback) and gated `retrieval.nativeAcceleration` integration in `src/vector.ts`.
   - Added `scripts/build-native.ts`, `package.json` `native:build` / `native:test`, `.github/workflows/native.yml` (Ubuntu/macOS/Windows matrix), `docs/native-core.md`, ADR-018, and `test/native_core.test.ts` (6 pass / 0 fail).
-  - **Exact local blocker**: `cargo --version` is missing locally, so `bun run native:build` exits `1` (`Cannot run 'cargo build --release --manifest-path crates/muse-core/Cargo.toml'`). Native parity is verified by `.github/workflows/native.yml` in CI, which passed `cargo test` and FFI parity on Ubuntu, macOS, and Windows for head `f71ef57`.
+  - **Local parity (2026-12-06)**: user-approved rustup install brought cargo/rustc `1.100.1`; `bun run native:build` produced `dist/native/linux-x64/libmuse_core.so`, `bun run native:test` passed `6 pass / 0 fail / 58 assertions`, and the `10k×256 top-10` benchmark measured TS 37.60 ms vs native 4.86 ms (**7.74×**). Native parity is also verified by `.github/workflows/native.yml` on Ubuntu, macOS, and Windows for head `f71ef57`.
 
 - **`T-512` (Project-selector Phase 1 — `DONE`, landed via #627; Phase 2 Tauri widget queued)**:
   - Added `memory projects list|add|remove|open` (`src/projects/registry.ts`, `src/cli/projects.ts`) backed by `~/.config/musememory/projects.json`, discovering `~/.memory` and current `.memory` via bounded scan without whole-home crawl or direct `.memory` writes.
@@ -53,7 +53,7 @@
 
 ## 2. Next Up (Open Backlog)
 
-1. **Toolchain follow-ups (needs user approval)**: install Rust to close `T-511` locally (`bun run native:build` then parity) and install the Tauri 2 toolchain to unblock `T-512` Phase 2 (tray/popover widget). CI parity is already green on all three operating systems; these installs were not performed without user authorization.
+1. **T-512 Phase 2 (tray/popover widget)**: Rust is installed and T-511 is closed locally; the remaining prerequisite is the Tauri 2 Linux system stack (`libwebkit2gtk-4.1-dev`, GTK3, appindicator, librsvg, patchelf), which needs a working sudo credential. Build the widget in a new wave once the packages are present.
 2. **Global install refresh**: reinstall the global `musememory` package so `/home/harsh/.bun/install/global/node_modules/musememory` stops carrying the October build.
 3. **Backlog**: no unstarted code tickets remain in the v4 register; new work requires a fresh register entry.
 

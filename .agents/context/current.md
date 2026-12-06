@@ -6,6 +6,13 @@
 
 ---
 
+## 🧾 Session — v4 T-511: Local Native Parity Closed (2026-12-06, LANDED — no code change)
+
+- User-approved rustup stable install (cargo/rustc `1.100.1`) unblocked the local native build. `bun run native:build` produced `dist/native/linux-x64/libmuse_core.so`; `bun run native:test` passed `6 pass / 0 fail / 58 assertions`; the `10k×256 top-10` benchmark measured TS 37.60 ms vs native 4.86 ms (**7.74×**, above the 2× acceptance floor).
+- `T-511` is now `DONE`; no `src/` change was required. The committed `crates/muse-core/Cargo.lock` (zero external dependencies) pins the local/CI build graph, and the 3-OS native CI matrix remains the cross-platform parity oracle.
+
+---
+
 ## 🧾 Session — v4 Wave C: Verifiable Receipts, Prompt-Submit Recall & OTel Bridge (2026-12-06, LANDED — PR #631)
 
 Merged to `dev` as `d9ba4c0` (squash of PR #631, head `6caa607`); `bun run check:landed` on `dev` → **LANDED** (`HEAD d9ba4c0 is an ancestor of origin/dev`).
