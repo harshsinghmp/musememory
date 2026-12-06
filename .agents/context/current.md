@@ -6,11 +6,13 @@
 
 ---
 
-## 🧾 Session — v4 T-512 Phase 2: Tauri 2 Project-Selector Widget (2026-12-06, `feat/v4-tauri-widget`)
+## 🧾 Session — v4 T-512 Phase 2: Tauri 2 Project-Selector Widget (2026-12-06, LANDED — PR #632)
+
+Merged to `dev` as `27afe19` (squash of PR #632, head `3ba266a`); `bun run check:landed` on `dev` → **LANDED** (`HEAD 27afe19 is an ancestor of origin/dev`). Final gate on the PR head: 8/8 checks, `2135 pass / 0 fail / 14256 assertions / 317 files`, `10 pass / 0 fail` Rust unit tests, typecheck/build/docs/claims/CLI/changelog/attribution green.
 
 - **Supporting CLI fix**: `handleUiCommand` (`src/cli/ecosystem.ts`) now accepts `--port 0` as an OS-assigned ephemeral port (`0-65535`) and logs the bound `http://localhost:<port>` URL (`test/ui.test.ts` regression test added).
 - **Widget app (`apps/widget`)**: Static frontend (`apps/widget/ui/`) + Tauri 2 Rust backend (`apps/widget/src-tauri/`) with tray icon and automatic window fallback when tray creation fails, read-only `projects.json` + symlink-safe `.yaml` store inspection, `MUSE_BIN` -> `musememory` -> `memory` CLI resolution, single-instance Studio child management with clean teardown on Stop/Quit/Exit, and `--self-test` JSON oracle.
-- **QA, docs & CI**: Added `apps/widget/scripts/qa-linux.sh`, `apps/widget/README.md`, `.github/workflows/widget.yml`, `package.json` `widget:build` / `widget:test` / `widget:qa` scripts, and `CHANGELOG.md` `[Unreleased]` entries. Measured Linux release QA: `4,919,616` bytes (`4.69 MiB` < `10 MB`), CLI `--version` startup `55 ms` (< `150 ms`), `--self-test` HTTP `200` (`316 ms` end-to-end), `0` orphan processes.
+- **QA, docs & CI**: Added `apps/widget/scripts/qa-linux.sh`, `apps/widget/README.md`, `.github/workflows/widget.yml`, `package.json` `widget:build` / `widget:test` / `widget:qa` scripts, and `CHANGELOG.md` `[Unreleased]` entries. Measured Linux release QA: `4,919,600` bytes (`4.69 MiB` < `10 MB`), CLI `--version` startup `58 ms` (< `150 ms`), `--self-test` HTTP `200` + `0` orphan processes, `10` Rust unit tests, and a 5 s Xvfb GUI launch/close smoke. Review fix: a failed browser handoff is a warning after Studio starts, not a launch failure.
 
 ---
 

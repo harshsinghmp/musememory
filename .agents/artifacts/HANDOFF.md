@@ -1,8 +1,8 @@
 # 🤝 v4 Handoff — Waves A–C, Wave 2, T-501 & Remaining Backlog
 
 > **Date**: 2026-12-06
-> **Branch**: `dev` @ `d9ba4c0` (squash merge of PR #631; prior merges `2873210`, `702a400`, `67be81a`, `879ae1d`, `3db4dfd`, `363f401`)
-> **Status**: Waves A–C, Wave 2, and T-501 **LANDED** — 7/7 checks on every PR, `bun run check:landed` on `dev` → LANDED.
+> **Branch**: `dev` @ `27afe19` (squash merge of PR #632; prior merges `d9ba4c0`, `2873210`, `702a400`, `67be81a`, `879ae1d`, `3db4dfd`, `363f401`)
+> **Status**: Waves A–C, Wave 2, T-501, and T-512 Phase 2 **LANDED** — 8/8 checks on PR #632, `bun run check:landed` on `dev` → LANDED.
 > **Product baseline**: `v3.6.0` (package `musememory`, zero-daemon SQLite + YAML mirror).
 
 ---
@@ -45,17 +45,17 @@
   - Added `scripts/build-native.ts`, `package.json` `native:build` / `native:test`, `.github/workflows/native.yml` (Ubuntu/macOS/Windows matrix), `docs/native-core.md`, ADR-018, and `test/native_core.test.ts` (6 pass / 0 fail).
   - **Local parity (2026-12-06)**: user-approved rustup install brought cargo/rustc `1.100.1`; `bun run native:build` produced `dist/native/linux-x64/libmuse_core.so`, `bun run native:test` passed `6 pass / 0 fail / 58 assertions`, and the `10k×256 top-10` benchmark measured TS 37.60 ms vs native 4.86 ms (**7.74×**). Native parity is also verified by `.github/workflows/native.yml` on Ubuntu, macOS, and Windows for head `f71ef57`.
 
-- **`T-512` (Project-selector Phase 1 — `DONE`, landed via #627; Phase 2 Tauri widget queued)**:
-  - Added `memory projects list|add|remove|open` (`src/projects/registry.ts`, `src/cli/projects.ts`) backed by `~/.config/musememory/projects.json`, discovering `~/.memory` and current `.memory` via bounded scan without whole-home crawl or direct `.memory` writes.
-  - Covered by `test/projects_registry.test.ts` (2 pass / 0 fail).
+- **`T-512` (Project-selector widget — `DONE`, Phase 1 via #627; Phase 2 landed via #632)**:
+  - Phase 1: `memory projects list|add|remove|open` (`src/projects/registry.ts`, `src/cli/projects.ts`) backed by `~/.config/musememory/projects.json`, discovering `~/.memory` and current `.memory` via bounded scan without whole-home crawl or direct `.memory` writes. Covered by `test/projects_registry.test.ts` (2 pass / 0 fail).
+  - Phase 2 (PR #632, head `3ba266a`, squash `27afe19`): Tauri 2 tray/popover widget in `apps/widget` (static `ui/` + `src-tauri/`), tray with window fallback, read-only registry/status/count inspection (symlink-safe), `MUSE_BIN` → `musememory` → `memory` resolution with argv-only spawning, single Studio child per app with teardown on Stop/Quit/Exit, `memory studio --port 0` ephemeral-port support (`src/cli/ecosystem.ts`, `test/ui.test.ts`), `--self-test` JSON oracle, `apps/widget/scripts/qa-linux.sh`, `.github/workflows/widget.yml`, and README/CHANGELOG docs.
+  - Final gate on `3ba266a`: 8/8 CI checks; `2135 pass / 0 fail / 14256 assertions / 317 files`; typecheck/build/docs/claims/CLI/changelog/attribution green; `10 pass / 0 fail` Rust tests; release binary `4,919,600` bytes (`4.69 MiB`), `--version` startup `58 ms`, `--self-test` HTTP `200` + `0` orphans, 5 s Xvfb GUI launch/close smoke. Review fix `3ba266a`: browser-handoff failure is a warning after Studio starts, not a launch failure, guarded by a loopback-URL test.
 
 ---
 
 ## 2. Next Up (Open Backlog)
 
-1. **T-512 Phase 2 (tray/popover widget)**: Rust is installed and T-511 is closed locally; the remaining prerequisite is the Tauri 2 Linux system stack (`libwebkit2gtk-4.1-dev`, GTK3, appindicator, librsvg, patchelf), which needs a working sudo credential. Build the widget in a new wave once the packages are present.
-2. **Global install refresh**: reinstall the global `musememory` package so `/home/harsh/.bun/install/global/node_modules/musememory` stops carrying the October build.
-3. **Backlog**: no unstarted code tickets remain in the v4 register; new work requires a fresh register entry.
+1. **Global install**: refreshed 2026-12-06 with `bun add -g musememory@file:/home/harsh/projects/github/musememory`; `memory current get`, `memory search "auth token"`, and `memory context "session orientation"` exit 0 with no SQLite bind errors. Known caveat: bun symlinks `dist/index.js` and `package.json` back to this checkout.
+2. **Backlog**: no unstarted code tickets remain in the v4 register; new work requires a fresh register entry.
 
 ## 3. Landing Evidence
 
@@ -64,8 +64,9 @@
 - PR #629: 7/7 checks passed on `18261ba`; squash-merged to `dev` as `67be81a`.
 - PR #630: 7/7 checks passed on `ab0c873`; squash-merged to `dev` as `2873210`.
 - PR #631: 7/7 checks passed on `6caa607`; squash-merged to `dev` as `d9ba4c0`.
-- `bun run check:landed` on `dev`: `HEAD d9ba4c0 is an ancestor of origin/dev`; no unpushed commits.
-- **Global install caveat**: `/home/harsh/.bun/install/global/node_modules/musememory` still carries an October build; reinstall it to pick up the T-501 fix.
+- PR #632: 8/8 checks passed on `3ba266a` (review fix); squash-merged to `dev` as `27afe19`.
+- `bun run check:landed` on `dev`: `HEAD 27afe19 is an ancestor of origin/dev`; no unpushed commits.
+- **Global install**: refreshed from this checkout on 2026-12-06; bun symlinks `dist/index.js` and `package.json` back to the repo.
 
 ---
 

@@ -22,7 +22,7 @@
 | `T-509` | Opt-in `PostToolUse` narration | P3 | Backlog | DONE (landed via #631) | U |
 | `T-510` | OTel span bridge and deterministic daily summary | P2 | Backlog | DONE (landed via #631) | F |
 | `T-511` | Hybrid Rust native core (phase 1) | P1 | Wave 2 | DONE (scaffold landed via #627; local parity verified 2026-12-06) | F + native CI |
-| `T-512` | Lightweight project-selector widget | P2 | Wave 2 (phase 1 + phase 2) | DONE (Phase 1 landed via #627; Phase 2 implemented on `feat/v4-tauri-widget`) | F |
+| `T-512` | Lightweight project-selector widget | P2 | Wave 2 (phase 1 + phase 2) | DONE (Phase 1 landed via #627; Phase 2 landed via #632) | F |
 | `T-513` | Opt-in LLM adapter | P1 | Wave 2 | DONE (landed via #627) | F |
 | `T-514` | Docker reference and runtime image refresh | P1 | Wave 1 | DONE (landed via #626) | F (static) + Docker |
 | `T-515` | Archive and project-directory cleanup | P0 | Wave 1 | DONE (landed via #626) | F |
@@ -228,7 +228,7 @@
 
 ### `T-512` — Lightweight project-selector widget
 
-- **Priority**: P2 · **Status**: `DONE (Phase 1 landed via #627; Phase 2 Tauri widget on feat/v4-tauri-widget)` · **Wave**: Wave 2 (phase 1 + phase 2)
+- **Priority**: P2 · **Status**: `DONE (Phase 1 landed via #627; Phase 2 landed via #632)` · **Wave**: Wave 2 (phase 1 + phase 2)
 - **Why**: launch the right project's memory UI without a resident daemon.
 - **Exact scope**:
   - Phase 1: `memory projects list|add|remove|open` with a registry at `~/.config/musememory/projects.json`; discover `~/.memory` and the current `.memory`; bounded scan (no whole-home crawl).
@@ -238,7 +238,7 @@
 - **Acceptance criteria**: registry/discovery unit tests; manual Linux QA for launch/close; startup <150 ms and binary <10 MB target recorded; app exits with zero orphan processes.
 - **Gate**: `U` + manual QA; Phase 2 `F`.
 - **Dependencies / risks**: Phase 2 desktop shell depends on Rust/Tauri toolchain; Phase 1 CLI/registry can ship in pure TypeScript.
-- **Evidence**: Phase 1 landed via PR #627 in `src/projects/registry.ts` and `src/cli/projects.ts` (`memory projects list|add|remove|open` backed by `~/.config/musememory/projects.json`, bounded discovery of `~/.memory` and current `.memory`, zero direct `.memory` writes). Verified by `test/projects_registry.test.ts` (`2 pass / 0 fail`). Phase 2 implemented on `feat/v4-tauri-widget`: `apps/widget` Tauri 2 app (`src-tauri` + static `ui/`), `handleUiCommand` `--port 0` support (`src/cli/ecosystem.ts`, `test/ui.test.ts`), `--self-test` JSON oracle, `apps/widget/scripts/qa-linux.sh` (measured release binary `4,919,616` bytes / `4.69 MiB`, CLI `--version` startup `55 ms`, `--self-test` HTTP `200` + `0` orphan processes under `xvfb-run`), `apps/widget/README.md`, and `.github/workflows/widget.yml` (`9 pass / 0 fail` Rust unit tests).
+- **Evidence**: Phase 1 landed via PR #627 in `src/projects/registry.ts` and `src/cli/projects.ts` (`memory projects list|add|remove|open` backed by `~/.config/musememory/projects.json`, bounded discovery of `~/.memory` and current `.memory`, zero direct `.memory` writes). Verified by `test/projects_registry.test.ts` (`2 pass / 0 fail`). Phase 2 landed via PR #632 (head `3ba266a`, squash `27afe19`): `apps/widget` Tauri 2 app (`src-tauri` + static `ui/`), `handleUiCommand` `--port 0` support (`src/cli/ecosystem.ts`, `test/ui.test.ts`), `--self-test` JSON oracle, `apps/widget/scripts/qa-linux.sh`, `apps/widget/README.md`, and `.github/workflows/widget.yml`. Final gate on `3ba266a`: 8/8 CI checks, `2135 pass / 0 fail / 14256 assertions / 317 files`, typecheck/build/docs/claims/CLI/changelog/attribution green, `10 pass / 0 fail` Rust unit tests, release binary `4,919,600` bytes (`4.69 MiB` < `10 MB`), CLI `--version` startup `58 ms` (< `150 ms`), `--self-test` HTTP `200` + `0` orphan processes, and a 5 s Xvfb GUI launch/close smoke. Review fix: browser handoff (`xdg-open`/`open`/`cmd`) failure is now a warning after Studio starts, not a launch failure, with a loopback-URL guard test.
 
 ---
 
