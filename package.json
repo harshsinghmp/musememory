@@ -43,7 +43,10 @@
     "showreel:hash": "bun scripts/showreel-hash.ts",
     "showreel:hash:write": "bun scripts/showreel-hash.ts --write",
     "native:build": "bun scripts/build-native.ts",
-    "native:test": "bun test test/native_core.test.ts"
+    "native:test": "bun test test/native_core.test.ts",
+    "widget:build": "cargo build --release --manifest-path apps/widget/src-tauri/Cargo.toml",
+    "widget:test": "cargo test --manifest-path apps/widget/src-tauri/Cargo.toml",
+    "widget:qa": "bash apps/widget/scripts/qa-linux.sh"
   },
   "bin": {
     "memory": "dist/index.js",
