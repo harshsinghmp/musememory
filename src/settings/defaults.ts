@@ -74,6 +74,10 @@ export const DEFAULT_SETTINGS: GlobalSettings = {
     verboseByDefault: false,
     outputFormat: "table",
   },
+  context: {
+    originalsRetentionDays: 7,
+    originalsMaxMb: 500,
+  },
   intelligence: {
     llm: {
       apiKeyEnv: "MUSE_LLM_API_KEY",

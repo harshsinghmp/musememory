@@ -133,6 +133,18 @@ export interface CommandSettings {
   outputFormat: "table" | "json" | "yaml";
 }
 
+/**
+ * T-602: retention settings for the content-addressed originals store. The
+ * store is a recovery buffer, not a second memory system: entries expire on a
+ * fixed clock and the whole store stays under a disk ceiling.
+ */
+export interface ContextSettings {
+  /** Days a stored original stays recoverable (1, 7 or 30). Default 7. */
+  originalsRetentionDays: number;
+  /** Soft disk ceiling for stored originals, in megabytes. Default 500. */
+  originalsMaxMb: number;
+}
+
 export interface GlobalSettings {
   version: number;
   retrieval: RetrievalSettings;
@@ -144,6 +156,7 @@ export interface GlobalSettings {
   skills: SkillSettings;
   imports: ImportSettings;
   commands: CommandSettings;
+  context?: ContextSettings;
   intelligence?: IntelligenceSettings;
   hooks?: HookSettings;
   autoSave?: AutoSaveState;

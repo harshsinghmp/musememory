@@ -138,7 +138,7 @@ Version Control (R23):
 
 ## MCP tools
 
-**126 tools** are registered, exposed through **7 task-focused profiles** (`core`, `coding`, `debugging`, `review`, `architecture`, `maintenance`, `full`). The authoritative machine-readable list is [`mcp-tool-matrix.json`](./mcp-tool-matrix.json).
+**128 tools** are registered, exposed through **7 task-focused profiles** (`core`, `coding`, `debugging`, `review`, `architecture`, `maintenance`, `full`). The authoritative machine-readable list is [`mcp-tool-matrix.json`](./mcp-tool-matrix.json).
 
 Select a profile with the `MUSE_MCP_PROFILE` environment variable. Call `muse_profile_list` for the live mapping.
 
@@ -222,7 +222,7 @@ Select a profile with the `MUSE_MCP_PROFILE` environment variable. Call `muse_pr
 | `memory_negative_capture` | `title`, `failed_approach`, `failure_reason`, `project` | Record a first-class negative memory (DO_NOT_USE, FAILED_APPROACH, BUG_PRONE_PATTERN) to prevent recurring mistakes |
 | `memory_enrich` | `id` | Enrich an existing memory entry with code intelligence symbol evidence |
 | `memory_compaction_check` | `used_tokens` | Evaluate context usage against the 70% threshold and prompt if compaction is needed |
-| `memory_compact_handoff` | `high_level_goal`, `current_architecture`, `completed_tasks`, `open_tasks`, `next_concrete_task` | Lock the 5 mandatory invariants and write an interruption-proof session handoff to CURRENT.md before context reset |
+| `memory_compact_handoff` | `label`, `text` | Lock the 5 mandatory invariants and write an interruption-proof session handoff to CURRENT.md before context reset |
 | `memory_harvest_turn` | `text`, `project` | Continuous conversational harvester: automatically extract architectural decisions, fixes, and negative lessons from turn text |
 | `memory_evaluate_promotion` | `id` | Evaluate a memory entry for promotion along the ladder: LOCAL -> PROJECT -> GLOBAL (5x success rule, zero regressions, zero conflicts, generalization) |
 | `memory_promote` | `id` | Execute promotion of a memory entry (LOCAL -> PROJECT or PROJECT -> GLOBAL) with generalization and audit logging. Can optionally stage in pending tier for session-end flush. |
@@ -302,7 +302,9 @@ Select a profile with the `MUSE_MCP_PROFILE` environment variable. Call `muse_pr
 | `muse_enclave_recall` | `client` | Read-only: decrypt and return entries from one client enclave vault. Requires an explicit client; every read is audit-logged. |
 | `muse_overlay_status` | `public_key` | Read-only: list branch memory overlays and their entry counts, or inspect one branch overlay's entries |
 | `muse_attestation_verify` | `public_key` | Read-only: verify a packet attestation (registry-dispatched; Ed25519 today) or an attestation chain against an inline public key |
+| `memory_more` | `handle` | Read-only: recover part of a shortened output by handle — page lines, grep with context, ask 'about' for omitted paragraphs, or read structured JSON via item/record/field/path |
+| `memory_describe` | `tool` | Read-only: return the full catalog entry (description and input schema) for one MCP tool |
 
 ---
 
-Counts in this file are generated from the same source as [`claims.json`](../claims.json): 126 tools, 7 profiles, 30 import formats, 8 credential rule families.
+Counts in this file are generated from the same source as [`claims.json`](../claims.json): 128 tools, 7 profiles, 30 import formats, 8 credential rule families.

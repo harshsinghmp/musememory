@@ -43,6 +43,8 @@ import { compileWiki, listWikiPages, getWikiPage } from "../../wiki/index.ts";
 import { loadEntities, findEntity, findRelatedEntities } from "../../entities/index.ts";
 import { buildPageIndex, searchPageIndex, loadPageIndex, deletePageIndex } from "../../pageindex/index.ts";
 import { recordRetrievals } from "../../quality/index.ts";
+import { recoverOriginal } from "../../context/recover.ts";
+import { ANNOTATED_TOOL_CATALOG } from "../annotations.ts";
 import type { MemoryEntry } from "../../types.ts";
 import type { ScoredEntry } from "../../retrieval/contracts.ts";
 import { serializeScoredHitsWithReceipts } from "../../retrieval/receipts.ts";
@@ -89,6 +91,8 @@ export const RETRIEVAL_TOOL_NAMES: ReadonlySet<string> = new Set([
   "memory_pageindex_search",
   "memory_pageindex_import",
   "memory_disconnect_pageindex",
+  "memory_more",
+  "memory_describe",
 ]);
 
 export async function handleRetrievalTool(
@@ -188,7 +192,23 @@ export async function handleRetrievalTool(
     let finalMarkdown = formatted.markdown;
     if (a.compress === true) {
       const { compressPromptContext } = await import("../../compress.ts");
-      finalMarkdown = compressPromptContext(finalMarkdown).compressed;
+      const { produceShortenedView } = await import("../../context/producers.ts");
+      const compressed = compressPromptContext(finalMarkdown);
+      // T-601: a compressed get_context view declares its contract in the
+      // markdown so the reader can tell formatting-only from lossy and knows
+      // where the original lives.
+      const produced = produceShortenedView(activeStore, {
+        text: finalMarkdown,
+        shown: compressed.compressed,
+        source: "get_context",
+        project: a.project ? String(a.project) : undefined,
+        level: compressed.contract.level,
+        kind: "formatting only",
+        kept: `kept ${compressed.compressedTokens} of ${compressed.originalTokens} tokens`,
+        omitted: compressed.contract.omitted,
+        declaredFormatting: compressed.contract.declaredFormatting,
+      });
+      finalMarkdown = `${compressed.compressed}\n\n${produced.note}`;
     }
 
     enqueueWrites(deferredWrites);
@@ -493,6 +513,42 @@ export async function handleRetrievalTool(
       a.indexId ? String(a.indexId) : undefined,
     );
     return toolResult({ success: true, deletedIndexes: res.deletedCount });
+  }
+  // T-603: recover part of a shortened output by handle. Read-only: paging,
+  // grep with context, `about` over paragraphs the view did not show, and
+  // structured JSON access. The rendering is text, not JSON, so the content
+  // block carries it directly.
+  case "memory_more": {
+    const num = (v: unknown): number | undefined =>
+      v === undefined || v === null || v === "" ? undefined : Number(v);
+    const result = recoverOriginal(activeStore, {
+      handle: String(a.handle ?? ""),
+      start_line: num(a.start_line),
+      max_lines: num(a.max_lines),
+      grep: a.grep !== undefined && a.grep !== null ? String(a.grep) : undefined,
+      about: a.about !== undefined && a.about !== null ? String(a.about) : undefined,
+      item: num(a.item),
+      record: a.record !== undefined && a.record !== null ? String(a.record) : undefined,
+      field:
+        a.field === undefined || a.field === null
+          ? undefined
+          : typeof a.field === "string"
+            ? a.field === "true" || a.field === ""
+              ? true
+              : a.field
+            : true,
+      path: a.path !== undefined && a.path !== null ? String(a.path) : undefined,
+    });
+    if (!result.ok) return toolError(result.error ?? "could not recover original");
+    return { content: [{ type: "text", text: result.text }] };
+  }
+  // T-613: full catalog entry for one tool, so a client running with lazy
+  // tool descriptions can fetch the real schema on demand.
+  case "memory_describe": {
+    const toolName = String(a.tool ?? "");
+    const entry = ANNOTATED_TOOL_CATALOG.find((tool) => tool.name === toolName);
+    if (!entry) return toolError(`unknown tool ${toolName}`);
+    return toolResult(entry);
   }
   default:
     // Same wording the dispatcher produced before the split: an unclaimed

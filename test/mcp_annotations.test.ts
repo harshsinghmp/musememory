@@ -15,8 +15,8 @@ import { makeTempRoot, cleanup } from "./helpers.ts";
  * #495: every tool the server advertises carries MCP safety hints.
  *
  * The catalog names are the contract: `test/marketing_claims.test.ts` and
- * `claims.json` publish 126 tools, so the annotation map has to hold exactly
- * those 126 names — no missing tool (silently unannotated) and no extra name
+ * `claims.json` publish 128 tools, so the annotation map has to hold exactly
+ * those 128 names — no missing tool (silently unannotated) and no extra name
  * (a hint for a tool that does not exist is dead weight that hides a typo).
  *
  * Note on names: issue #495 phrases some expectations as `memory_search` /
@@ -56,12 +56,12 @@ const DESTRUCTIVE_TOOLS = [
 ] as const;
 
 describe("TOOL_ANNOTATIONS coverage", () => {
-  test("covers exactly the catalog's 126 tool names — no missing, no extra", () => {
+  test("covers exactly the catalog's 128 tool names — no missing, no extra", () => {
     const mapped = Object.keys(TOOL_ANNOTATIONS).sort();
     const catalog = [...CATALOG_NAMES].sort();
 
-    expect(mapped.length).toBe(126);
-    expect(catalog.length).toBe(126);
+    expect(mapped.length).toBe(128);
+    expect(catalog.length).toBe(128);
     expect(new Set(mapped).size).toBe(mapped.length); // no duplicate keys
     expect(mapped).toEqual(catalog);
     expect(mapped.filter((name) => !catalog.includes(name))).toEqual([]);
@@ -185,7 +185,7 @@ describe("tools/list over the real server", () => {
 
   test("every advertised tool carries annotations", async () => {
     const { tools } = await client.listTools();
-    expect(tools.length).toBe(126);
+    expect(tools.length).toBe(128);
     const unannotated = tools.filter((tool) => tool.annotations === undefined).map((tool) => tool.name);
     expect(unannotated).toEqual([]);
     // …and they are the hints from the map, not a per-request invention.

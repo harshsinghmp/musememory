@@ -16,6 +16,7 @@ import {
   handleCompressCommand,
 } from "./cli/ecosystem.ts";
 import { handleUpgradeCommand, getCurrentVersion } from "./cli/upgrade.ts";
+import { handleMoreCommand, handleOriginalsCommand } from "./cli/context.ts";
 import { handleLearnCommand } from "./harvester.ts";
 import {
   handleContextCommand,
@@ -275,6 +276,10 @@ export async function main(argv: string[]): Promise<number> {
       return handleDriftCommand(parsed);
     case "compress":
       return handleCompressCommand(parsed);
+    case "more":
+      return handleMoreCommand(parsed);
+    case "originals":
+      return handleOriginalsCommand(parsed);
     case "mcp":
       return handleMcpCommand(parsed);
     case "serve":

@@ -17,6 +17,7 @@
 | [`decisions.md`](./decisions.md) | Locked architectural decisions (ADR-001 through ADR-018) and governance notes | Evaluating technical choices or refactors |
 | [`roadmap.md`](./roadmap.md) | Milestones R14–R32, archived research conclusions (2026-12-06), and backlog boundary | Scoping new capabilities |
 | [`ticket-plan.md`](./ticket-plan.md) | Active v4 register (`T-501`–`T-516`) — local intelligence, native acceleration, and hygiene | Planning or executing a v4 wave ticket |
+| [`ticket-plan-context-economy.md`](./ticket-plan-context-economy.md) | Context-economy register (`T-601`–`T-625`); Wave 1 (`T-601`, `T-602`, `T-603`, `T-605`, `T-606`, `T-607`, `T-608`, `T-613`) filed as issues #637–#644 | Context-budget and recovery work |
 | [`evidence-ledger.md`](./evidence-ledger.md) | Published claim verification ledger (`EVD-001`–`EVD-008`) | Checking empirical backing for product claims |
 | [`../artifacts/bench-graph-baseline.md`](../artifacts/bench-graph-baseline.md) | Measured graph/dashboard baseline at 100/1k/10k memories, hypothesis verdicts, and the fix order for the instant-graph workstream | Before changing `src/ui.ts`, `src/graph.ts`, or the dashboard render path |
 

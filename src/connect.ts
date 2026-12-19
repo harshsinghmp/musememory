@@ -61,6 +61,8 @@ export const ALL_MEMORY_TOOLS = [
   "memory_settings_set",
   "memory_drift",
   "memory_compress",
+  "memory_more",
+  "memory_describe",
   "memory_source_add",
   "memory_source_list",
   "memory_claim_record",

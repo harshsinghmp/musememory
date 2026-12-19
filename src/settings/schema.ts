@@ -248,6 +248,23 @@ export function validateSettings(settings: Partial<GlobalSettings>): { valid: bo
     }
   }
 
+  // T-602: Validate context originals settings
+  if (settings.context) {
+    const c = settings.context;
+    if (
+      c.originalsRetentionDays !== undefined &&
+      ![1, 7, 30].includes(c.originalsRetentionDays)
+    ) {
+      errors.push(`context.originalsRetentionDays must be 1, 7 or 30`);
+    }
+    if (
+      c.originalsMaxMb !== undefined &&
+      (typeof c.originalsMaxMb !== "number" || !Number.isFinite(c.originalsMaxMb) || c.originalsMaxMb <= 0)
+    ) {
+      errors.push(`context.originalsMaxMb must be a positive number`);
+    }
+  }
+
   // T-508: Validate autoSave and hooks settings
   const isValidAutoSave = (val: unknown): boolean => val === true || val === false || val === "pending";
   if (settings.autoSave !== undefined && !isValidAutoSave(settings.autoSave)) {

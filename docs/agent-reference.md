@@ -307,6 +307,28 @@ argument.
 
 `muse_profile_list` returns the live profile→tool mapping.
 
+### Tool description modes
+
+Sessions pay for every tool description and input schema on each connection.
+Set `MUSE_TOOL_DESCRIPTIONS` to trim that cost without removing any tool:
+
+| Mode | What the server advertises |
+| --- | --- |
+| `full` (default) | The complete catalog, exactly as documented. |
+| `compact` | One-line descriptions with schema prose stripped but structure kept. |
+| `lazy` | One-line descriptions and a generic `{ "type": "object" }` input schema, for large agent sessions. |
+
+Every tool stays callable in every mode — `lazy` only defers the schema shape,
+and the server still receives arguments normally. When an agent needs the full
+schema, call `memory_describe(tool)`; it returns the same complete entry that
+`full` mode advertises (including `inputSchema` and `outputSchema`). Invalid
+`MUSE_TOOL_DESCRIPTIONS` values fall back to `full`. `memory doctor` prints the
+measured tool count and token cost per profile for the active mode.
+
+For recoverable shortened views, call `memory_more(handle, …)` (or CLI
+`memory more <handle>`) to page, grep, search by `about`, or query JSON
+originals stored by the compression producers.
+
 ### Tools that are mandatory, optional, and forbidden
 
 | Kind | Tools |

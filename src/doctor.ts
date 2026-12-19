@@ -68,6 +68,11 @@ export interface DoctorReport {
     codeVersion: number;
     upToDate: boolean;
   };
+  /** T-613: measured token cost of the MCP tool list per profile. */
+  tools?: {
+    mode: string;
+    profiles: Record<string, { count: number; tokens: number }>;
+  };
 }
 
 /**
@@ -195,8 +200,19 @@ export async function runDoctor(targetDir?: string, options: { global?: boolean 
     }
   }
 
+  // 7. T-613: MCP tool surface cost per profile under the active description mode
+  let toolsReport: DoctorReport["tools"] = undefined;
+  try {
+    const { getToolDescriptionMode, toolSurfaceByProfile } = await import("./mcp/descriptions.ts");
+    const mode = getToolDescriptionMode();
+    toolsReport = { mode, profiles: await toolSurfaceByProfile(mode) };
+  } catch {
+    // ignore: doctor still reports everything else
+  }
+
   return {
     embeddings: embeddingsReport,
+    tools: toolsReport,
     storage: {
       type: options.global ? "global" : (isInitialized ? "local" : "uninitialized"),
       path: storagePath,
@@ -336,6 +352,15 @@ export function printDoctorReport(report: DoctorReport): void {
     console.log(`  [INFO] Global binary not in PATH (you can use 'npx musememory <cmd>' or 'bunx musememory <cmd>')`);
   }
   console.log(`  [OK] NPX One-Line Command: 'npx musememory <command>' ready.`);
+
+  // T-613: tool surface cost per profile
+  if (report.tools) {
+    console.log(`\n[TOOLS] MCP Tool Surface (descriptions: ${report.tools.mode}):`);
+    console.log(`  Set MUSE_TOOL_DESCRIPTIONS=compact|lazy to reduce token cost per session.`);
+    for (const [profile, surface] of Object.entries(report.tools.profiles)) {
+      console.log(`  ${profile.padEnd(12)} ${String(surface.count).padStart(3)} tools  ~${surface.tokens} tokens`);
+    }
+  }
 
   // Schema Version
   console.log(`\n[SCHEMA] Store Migration Stamp (T-368):`);

@@ -1,3 +1,6 @@
+/** T-601: compression contract type is owned by `src/context/contract.ts`, re-exported here. */
+export type { CompressionContract, ContractLevel } from "../context/contract.ts";
+
 export interface CompactionInvariants {
   /** 1. High level goal of your build spec */
   highLevelGoal: string;
@@ -50,10 +53,26 @@ export type PreCompressHook = (
   store?: any,
 ) => Promise<HarvestedMemory[] | void> | HarvestedMemory[] | void;
 
+/** T-608: one recovery reference written into the handoff's Recoverable context section. */
+export interface RecoverableContextRef {
+  /** Human label, e.g. "Full pre-compaction transcript". */
+  label: string;
+  /** Handle that resolves via `tool`; null when the payload was not stored. */
+  handle: string | null;
+  /** Recovery tool name; defaults to "memory_more". */
+  tool?: string;
+  /** Optional hint echoed into the call. */
+  about?: string;
+  /** Shown instead of a handle when the payload was not stored (e.g. secret). */
+  note?: string;
+}
+
 export interface HandoffOptions {
   agent?: string;
   sessionId?: string;
   project?: string;
   store?: any;
   onPreCompress?: PreCompressHook;
+  /** T-608: pre-compaction payloads stored as originals for later recovery. */
+  recoverable?: RecoverableContextRef[];
 }
