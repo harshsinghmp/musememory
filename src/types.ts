@@ -460,7 +460,9 @@ export type AuditOperation =
   | "strike_decay"
   | "test_feedback"
   | "dispute_triggered"
-  | "policy_apply";
+  | "policy_apply"
+  | "context_original_put"
+  | "context_original_forget";
 
 export interface AuditEntry {
   seq?: number;

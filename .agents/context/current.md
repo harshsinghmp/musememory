@@ -6,6 +6,23 @@
 
 ---
 
+## 🧾 Session — Context-Economy Wave 1: Recoverable Compression Core (T-601–T-607), Recoverable Handoff (T-608), Lazy Tool Descriptions (T-613) (2026-12-19, branch `feat/context-recovery`)
+
+Implemented the eight approved Wave 1 tickets (GitHub issues #637–#644) from `.agents/context/ticket-plan-context-economy.md`:
+
+- **T-601 contract notes**: `src/context/contract.ts` defines `CompressionContract` (re-exported from `src/compaction/types.ts`) and the single `[muse: level N, …]` note builder for levels 1–3; level 1 rejects omissions, level 2 only counts repeats, level 3 throws without a handle (or a `no copy kept` note). Producers (`compress.ts`, `memory_compress`, `get_context(compress=true)`, tiered context, CLI `compress`) emit notes.
+- **T-602 originals store**: `context_originals` table in `src/sqlite.ts`, `src/context/originals.ts` (SHA-256-16 handles, 7-day renewing expiry, 500 MB cap, hourly no-daemon sweep, protected recent entries, 256 KiB spill to `.memory/originals/` with `0700`/`0600`, put/forget audit events, `context.originalsRetentionDays` / `context.originalsMaxMb` settings). CLI `memory originals list|forget|sweep`.
+- **T-603 recovery**: `memory_more` MCP tool (read-only) and `memory more` CLI with bounded paging, grep (2 before/3 after, phrase → `a|b` → all-words fallbacks), `about` skipping already-shown paragraphs, and JSON item/record/field/path selectors.
+- **T-605 audit**: `src/context/verify.ts` deterministic contract verifier; `memory_audit mode='compression'` / `memory audit --compression` (exit 1 on failure) and `store_integrity` health-pillar metrics/remediation.
+- **T-606 invariants**: deterministic never-larger/never-empty compression with fuzz coverage (10k inputs), identity fallback on unsafe transforms.
+- **T-607 secrets**: fail-closed whole-output rejection in `putOriginal`/`produceShortenedView`; secret-bearing originals store nothing and emit `no copy kept`; a secret-bearing shown view is dropped while a clean original may still be stored. Partial `<<kept-line-N>>` masking was not adopted.
+- **T-608 handoff**: `memory_compact_handoff` stores optional `pre_compaction_context` / `tool_results` (or explicit `recoverable` refs) and writes `## Recoverable context` with `memory_more(handle='…')` lines; required handoff fields remain validated; secret payloads say not stored.
+- **T-613 tool descriptions**: `MUSE_TOOL_DESCRIPTIONS=full|compact|lazy` (invalid → `full`), `memory_describe(tool)` returns the full annotated catalog entry in every mode, `memory doctor` prints per-profile tool counts and token cost, and `docs/agent-reference.md` documents the modes.
+
+Verification on this branch: `bunx tsc --noEmit`, `bun run build`, `bun run docs:check`, `bun run attribution:check`, `bun run cli:check`, `bun run changelog:check` all pass; full suite `2220 pass / 0 fail / 324 files` (after README claims sync); `claims.json` regenerated to 128 tools / 2220 tests / 115713 assertions / 324 files. Landing gate pending merge.
+
+---
+
 ## 🧾 Session — Workspace Cleanup Invariant (2026-12-06)
 
 - Added core invariant 13 and [workspace-cleanup.md](../standards/workspace-cleanup.md): after every merge to `dev` and every release cut, sweep only regenerable build/test/scratch leftovers with explicit paths, preserving source, tracked files, `.memory/**`, durable `.agents/` docs, `docs/reviews/`, secrets, and live-process/global-install dependencies. Wired into the post-merge pipeline (`workflows.md` §3e) and the closeout checklist (`dox-hierarchy.md`).

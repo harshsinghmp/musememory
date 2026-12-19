@@ -43,6 +43,10 @@ export function loadSettings(memoryDir?: string): SettingsStore {
           ...(parsedGlobal.intelligence?.llm || {}),
         },
       },
+      context: {
+        ...DEFAULT_SETTINGS.context!,
+        ...(parsedGlobal.context || {}),
+      },
       hooks: {
         ...DEFAULT_SETTINGS.hooks!,
         ...(parsedGlobal.autoSave !== undefined ? { autoSave: parsedGlobal.autoSave } : {}),

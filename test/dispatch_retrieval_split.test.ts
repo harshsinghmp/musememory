@@ -2,7 +2,7 @@
  * Pins the fourth step of the dispatch split: the retrieval / context /
  * knowledge-read domain.
  *
- * `src/mcp/dispatch.ts` now routes the twenty-seven retrieval names to
+ * `src/mcp/dispatch.ts` now routes the twenty-nine retrieval names to
  * `handleRetrievalTool` in `src/mcp/handlers/retrieval.ts` before its switch.
  * Those names share no prefix, so the claim is an explicit `Set`
  * (`RETRIEVAL_TOOL_NAMES`) rather than a `startsWith` test. The tests hold the
@@ -55,6 +55,8 @@ const CLAIMED = [
   "memory_pageindex_search",
   "memory_pageindex_import",
   "memory_disconnect_pageindex",
+  "memory_more",
+  "memory_describe",
 ];
 
 /**
@@ -91,7 +93,7 @@ describe("dispatch domain split: retrieval / context / knowledge-read tools", ()
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("RETRIEVAL_TOOL_NAMES equals the catalog's entries for exactly these twenty-seven names", () => {
+  it("RETRIEVAL_TOOL_NAMES equals the catalog's entries for exactly these twenty-nine names", () => {
     const catalogRetrieval: string[] = MCP_TOOL_CATALOG.map((tool) => tool.name)
       .filter((name) => CLAIMED.includes(name))
       .sort();
@@ -104,7 +106,7 @@ describe("dispatch domain split: retrieval / context / knowledge-read tools", ()
     expect(RETRIEVAL_TOOL_NAMES.size).toBe(CLAIMED.length);
   });
 
-  it("claims every one of the twenty-seven names, in the module and through the dispatcher", async () => {
+  it("claims every one of the twenty-nine names, in the module and through the dispatcher", async () => {
     const unclaimedByModule: string[] = [];
     const unrouted: string[] = [];
     for (const name of RETRIEVAL_TOOL_NAMES) {

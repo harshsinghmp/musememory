@@ -6,6 +6,7 @@ import type {
   HandoffResult,
   HandoffOptions,
   HarvestedMemory,
+  RecoverableContextRef,
 } from "./types.ts";
 import { recordAuditEvent } from "../audit.ts";
 import type { Store } from "../store.ts";
@@ -147,7 +148,7 @@ export function evaluateContextUsage(
  */
 function renderCurrentMdContent(
   invariants: CompactionInvariants,
-  options?: { agent?: string; sessionId?: string; project?: string },
+  options?: { agent?: string; sessionId?: string; project?: string; recoverable?: RecoverableContextRef[] },
 ): string {
   const timestamp = new Date().toISOString();
   const agent = options?.agent ?? "musememory";
@@ -217,6 +218,24 @@ function renderCurrentMdContent(
   if (options?.sessionId) lines.push(`- **Session ID**: ${options.sessionId}`);
   lines.push(`- **Handoff Directive**: Next session starts by executing: "${invariants.nextConcreteTask.trim()}"`);
   lines.push("");
+
+  // T-608: the pre-compaction payloads that were stored as originals. This
+  // section is additive; the required invariants above are unchanged, and a
+  // payload that was not stored (secret) says so rather than naming a handle.
+  if (options?.recoverable && options.recoverable.length > 0) {
+    lines.push("## Recoverable context");
+    for (const ref of options.recoverable) {
+      if (ref.handle) {
+        const tool = ref.tool ?? "memory_more";
+        const args = [`handle='${ref.handle}'`];
+        if (ref.about) args.push(`about='${ref.about.replace(/'/g, "\\'")}'`);
+        lines.push(`- ${ref.label}: ${tool}(${args.join(", ")})`);
+      } else {
+        lines.push(`- ${ref.label}: not stored (${ref.note ?? "no copy kept"})`);
+      }
+    }
+    lines.push("");
+  }
 
   return lines.join("\n");
 }

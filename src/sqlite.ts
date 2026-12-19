@@ -313,6 +313,31 @@ function initSchema(db: SqliteDatabase): void {
     CREATE INDEX IF NOT EXISTS idx_fact_provenance_triple_created ON fact_provenance(entity, relation, target, created_at);
   `);
 
+  // T-602: content-addressed originals store. A shortened view keeps a
+  // recovery pointer here; `memory_more` reads it back. Additive only — an
+  // existing store gains the table on the next open with no migration step.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS context_originals (
+      handle TEXT PRIMARY KEY,
+      content_hash TEXT NOT NULL,
+      bytes INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      renewed_at TEXT NOT NULL,
+      project TEXT,
+      source TEXT NOT NULL,
+      shown TEXT,
+      secret INTEGER NOT NULL DEFAULT 0,
+      contract_level INTEGER NOT NULL DEFAULT 1,
+      contract TEXT,
+      note TEXT,
+      content TEXT,
+      content_path TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_context_originals_expires ON context_originals(expires_at);
+    CREATE INDEX IF NOT EXISTS idx_context_originals_renewed ON context_originals(renewed_at);
+  `);
+
   // T-402: Only create indexes on post-v0 columns if those columns actually exist (or have been migrated)
   try {
     const cols = db.query<{ name: string }>(`PRAGMA table_info(memories)`).all().map((c) => c.name);

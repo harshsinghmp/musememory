@@ -763,12 +763,36 @@ export async function handleCompressCommand({ positional, flags }: ParsedArgs): 
   const level = flags["aggressive"] === "true" ? "aggressive" : "light";
   const result = compressPromptContext(text, { level });
 
+  // T-601 / T-602: keep the original and declare the contract in the output.
+  let note = result.note;
+  let recovery: { handle: string; tool: string } | null = null;
+  const ctx = requireRoot(flags);
+  if (ctx && text.trim()) {
+    const { produceShortenedView } = await import("../context/producers.ts");
+    const produced = produceShortenedView(ctx.store, {
+      text,
+      shown: result.compressed,
+      source: "memory_compress",
+      level: result.contract.level,
+      kind: result.contract.level === 1 ? "formatting only" : "repeats only",
+      kept: `kept ${result.compressedTokens} of ${result.originalTokens} tokens`,
+      omitted: result.contract.omitted,
+      declaredFormatting: result.contract.declaredFormatting,
+    });
+    note = produced.note;
+    recovery = produced.handle ? { handle: produced.handle, tool: "memory_more" } : null;
+  }
+
   if (flags["json"] === "true") {
-    console.log(JSON.stringify(result, null, 2));
+    console.log(JSON.stringify({ ...result, note, recovery }, null, 2));
     return 0;
   }
 
   console.log(`[Prompt Compression] Tokens: ${result.originalTokens} ➔ ${result.compressedTokens} (${result.savingsPercent}% savings)\n`);
   console.log(result.compressed);
+  console.log(`\n${note}`);
+  if (recovery) {
+    console.log(`full text: memory_more(handle='${recovery.handle}')`);
+  }
   return 0;
 }

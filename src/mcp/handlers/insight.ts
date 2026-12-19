@@ -157,7 +157,28 @@ export async function handleInsightTool(
     const text = String(a.text ?? "");
     const level = a.level === "aggressive" ? "aggressive" : "light";
     const result = compressPromptContext(text, { level });
-    return toolResult(result);
+    if (!text || !text.trim()) return toolResult(result);
+    // T-601 / T-602: this is a shortened view, so it declares its contract and
+    // keeps the original in the recovery buffer. The handle is returned as
+    // `recovery` so a caller that wants the pre-formatting text can ask for it
+    // with memory_more even though nothing was omitted at level 1 or 2.
+    const { produceShortenedView } = await import("../../context/producers.ts");
+    const produced = produceShortenedView(activeStore, {
+      text,
+      shown: result.compressed,
+      source: "memory_compress",
+      project: typeof a.project === "string" ? a.project : undefined,
+      level: result.contract.level,
+      kind: result.contract.level === 1 ? "formatting only" : "repeats only",
+      kept: `kept ${result.compressedTokens} of ${result.originalTokens} tokens`,
+      omitted: result.contract.omitted,
+      declaredFormatting: result.contract.declaredFormatting,
+    });
+    return toolResult({
+      ...result,
+      note: produced.note,
+      recovery: produced.handle ? { handle: produced.handle, tool: "memory_more" } : null,
+    });
   }
   case "memory_source_add": {
     const source = addSource(activeMemoryDir, {
@@ -376,6 +397,48 @@ export async function handleInsightTool(
     return toolResult(evaluation);
   }
   case "memory_compact_handoff": {
+    const project = a.project ? String(a.project) : undefined;
+    // T-608: store the pre-compaction payloads as originals and list their
+    // handles in the handoff's `## Recoverable context` section, so a detail
+    // the summary dropped can still be fetched back after compaction.
+    const { produceShortenedView, SECRET_NO_COPY_NOTE } = await import(
+      "../../context/producers.ts"
+    );
+    const recoverable: Array<{
+      label: string;
+      handle: string | null;
+      tool?: string;
+      note?: string;
+    }> = [];
+    const storePayload = (label: string, text: string) => {
+      if (!text || !text.trim()) return;
+      const produced = produceShortenedView(activeStore, {
+        text,
+        shown: "",
+        source: "compaction_handoff",
+        project,
+        level: 3,
+        kind: "pre-compaction",
+        kept: "stored for recovery",
+        omitted: { characters: text.length },
+      });
+      if (produced.handle) {
+        recoverable.push({ label, handle: produced.handle, tool: "memory_more" });
+      } else {
+        recoverable.push({ label, handle: null, note: SECRET_NO_COPY_NOTE });
+      }
+    };
+    if (typeof a.pre_compaction_context === "string") {
+      storePayload("Full pre-compaction context", a.pre_compaction_context);
+    }
+    if (Array.isArray(a.tool_results)) {
+      for (const item of a.tool_results) {
+        if (!item || typeof item !== "object") continue;
+        const record = item as Record<string, unknown>;
+        storePayload(String(record.label ?? "Tool result"), String(record.text ?? ""));
+      }
+    }
+
     const result = generateSessionHandoff(
       activeMemoryDir,
       {
@@ -390,7 +453,8 @@ export async function handleInsightTool(
       {
         agent: a.agent ? String(a.agent) : undefined,
         sessionId: a.session_id ? String(a.session_id) : undefined,
-        project: a.project ? String(a.project) : undefined,
+        project,
+        recoverable,
       },
     );
     return toolResult(result);

@@ -235,6 +235,20 @@ export async function handleRestoreCommand({ positional, flags }: ParsedArgs): P
 export async function handleAuditCommand({ flags }: ParsedArgs): Promise<number> {
   const ctx = requireRoot(flags);
   if (!ctx) return 1;
+  // T-605: `memory audit --compression` verifies every stored original's view
+  // against its declared contract instead of reading the audit trail.
+  if (flags["compression"] === "true" || flags["mode"] === "compression") {
+    const { auditCompressionContracts, formatCompressionAuditReport } = await import(
+      "../context/verify.ts"
+    );
+    const report = auditCompressionContracts(ctx.store);
+    if (flags["json"] === "true") {
+      console.log(JSON.stringify(report, null, 2));
+      return report.fail > 0 ? 1 : 0;
+    }
+    console.log(formatCompressionAuditReport(report));
+    return report.fail > 0 ? 1 : 0;
+  }
   const limit = flags["limit"] ? parseInt(flags["limit"], 10) : 50;
   const trail = getAuditTrail(ctx.memoryDir, {
     operation: flags["operation"],

@@ -10,6 +10,7 @@ import {
   SUPPORTED_PROTOCOL_VERSIONS,
 } from "@modelcontextprotocol/sdk/types.js";
 import { ANNOTATED_TOOL_CATALOG } from "./mcp/annotations.ts";
+import { getToolDescriptionMode, projectToolForMode } from "./mcp/descriptions.ts";
 import { dispatchToolCall } from "./mcp/dispatch.ts";
 import { toolError } from "./mcp/tool-result.ts";
 import { STATIC_MCP_RESOURCES, readMcpResource } from "./mcp/resources.ts";
@@ -175,13 +176,21 @@ You are equipped with musememory, an autonomous persistent cognitive memory syst
     // must never be served without them (a name missing from the map still gets
     // `defaultAnnotation()`, which is conservative rather than silent).
     const filteredByProfile = filterToolsForProfile(ANNOTATED_TOOL_CATALOG, activeProfile);
+    // T-613: `MUSE_TOOL_DESCRIPTIONS=compact|lazy` trims the per-session cost
+    // of the list without removing a tool. `memory_describe` still returns the
+    // full catalog entry on demand. Default and unknown values stay `full`.
+    const descriptionMode = getToolDescriptionMode();
+    const shaped =
+      descriptionMode === "full"
+        ? filteredByProfile
+        : filteredByProfile.map((tool) => projectToolForMode(tool, descriptionMode));
     // T-394: Enforce mcp.enabledTools from settings
     const settings = getSettings(memoryDir);
     const enabledTools = settings.mcp?.enabledTools;
     const finalTools =
       enabledTools && enabledTools.length > 0
-        ? filteredByProfile.filter((t) => enabledTools.includes(t.name))
-        : filteredByProfile;
+        ? shaped.filter((t) => enabledTools.includes(t.name))
+        : shaped;
 
     return { tools: finalTools };
   });

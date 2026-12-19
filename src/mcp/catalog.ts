@@ -363,6 +363,11 @@ export const MCP_TOOL_CATALOG: Tool[] = [
         operation: { type: "string" },
         entry_id: { type: "string" },
         limit: { type: "number" },
+        mode: {
+          type: "string",
+          enum: ["compression"],
+          description: "T-605: 'compression' verifies every stored original's view against its declared contract",
+        },
       },
     },
     outputSchema: MEMORY_AUDIT_OUTPUT_SCHEMA,
@@ -1150,6 +1155,22 @@ export const MCP_TOOL_CATALOG: Tool[] = [
         session_id: { type: "string", description: "Optional session ID" },
         agent: { type: "string", description: "Optional agent name" },
         dir: { type: "string", description: "Optional project workspace directory path" },
+        pre_compaction_context: {
+          type: "string",
+          description: "Optional: full pre-compaction context stored as a recoverable original; the handoff lists its handle",
+        },
+        tool_results: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              label: { type: "string" },
+              text: { type: "string" },
+            },
+            required: ["label", "text"],
+          },
+          description: "Optional: oversized tool results stored as recoverable originals",
+        },
       },
       required: ["high_level_goal", "current_architecture", "completed_tasks", "open_tasks", "next_concrete_task"],
     },
@@ -1829,6 +1850,37 @@ export const MCP_TOOL_CATALOG: Tool[] = [
         },
       },
       required: ["public_key"],
+    },
+  },
+  {
+    name: "memory_more",
+    description:
+      "Read-only: recover part of a shortened output by handle — page lines, grep with context, ask 'about' for omitted paragraphs, or read structured JSON via item/record/field/path",
+    inputSchema: {
+      type: "object",
+      properties: {
+        handle: { type: "string", description: "16-char handle shown in a [muse: level N, ...] note" },
+        start_line: { type: "number", description: "1-based line to start a page at (default 1)" },
+        max_lines: { type: "number", description: "Lines per page (default 60, max 200)" },
+        grep: { type: "string", description: "Case-insensitive text to find; returns matches with 2 lines before / 3 after" },
+        about: { type: "string", description: "Focus text; returns only paragraphs the shortened view did not already show" },
+        item: { type: "number", description: "For JSON originals: index of the array item to return" },
+        record: { type: "string", description: "For JSON originals: 'KEY VALUE' to find the one matching item" },
+        field: { type: "string", description: "For JSON originals: list distinct values of a field across items (empty lists all fields)" },
+        path: { type: "string", description: "For JSON originals: select a value, e.g. $.items[2].tags" },
+      },
+      required: ["handle"],
+    },
+  },
+  {
+    name: "memory_describe",
+    description: "Read-only: return the full catalog entry (description and input schema) for one MCP tool",
+    inputSchema: {
+      type: "object",
+      properties: {
+        tool: { type: "string", description: "Tool name, e.g. memory_capture" },
+      },
+      required: ["tool"],
     },
   },
 ];

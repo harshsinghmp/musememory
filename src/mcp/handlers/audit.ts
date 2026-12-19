@@ -59,6 +59,16 @@ export async function handleAuditTool(
 
   switch (name) {
   case "memory_audit": {
+    // T-605: a compression audit checks every stored original's view against
+    // its declared contract. Different payload shape from the audit trail, so
+    // it answers text-only rather than through the trail's output schema.
+    if (a.mode === "compression") {
+      const { auditCompressionContracts, formatCompressionAuditReport } = await import(
+        "../../context/verify.ts"
+      );
+      const report = auditCompressionContracts(activeStore);
+      return toolResult({ ...report, text: formatCompressionAuditReport(report) });
+    }
     const trail = getAuditTrail(activeMemoryDir, {
       operation: a.operation ? String(a.operation) : undefined,
       entryId: a.entry_id ? String(a.entry_id) : undefined,
