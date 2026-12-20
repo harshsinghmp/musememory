@@ -1,3 +1,4 @@
+[//]: # (updateagents:managed)
 # 🧠 musememory — AGENTS.md
 
 > **Operating Identity**: **Muse** (Chief Agency Orchestrator)
@@ -21,8 +22,9 @@
 9. **Structured Commits**: `<type>(<scope>): <summary>` with Why/What/Verification blocks.
 10. **Agent Containment & Archive**: Artifacts live in `./.agents/*`; retired plans move to `./.agents/archive/[title]-[timestamp].md`.
 11. **Session Memory & Closeout DOX Pass**: Update `./.agents/context/current.md` and this `AGENTS.md` before completing tasks. **Never touch `./.memory/**`** — it is owned by the `musememory` engine.
-12. **Workspace Isolation & Sync Boundary**: Never run `updateagents` or a repo-mutating scaffolder from a parent directory. Nested clones are separate scopes. Never sync `.git` or a live SQLite store (`.memory/`); transfer git state with `git push` / `git pull`.
-13. **Post-Merge & Post-Release Cleanup**: After every successful merge to `dev` and every release cut, sweep disposable build/test/scratch leftovers (Rust `target/`, generated output, `/tmp/muse-*`, retired dumps, package caches) so disk usage does not grow without cause. Delete explicit paths only, never `git clean -fdx`; never touch source, tracked files, `.memory/**`, durable `.agents/` docs, `docs/reviews/`, secrets, or anything a live process or global install depends on. The Destructive Command Gate applies. Full contract: [`.agents/standards/workspace-cleanup.md`](./.agents/standards/workspace-cleanup.md).
+12. **Local-Only Agent Context**: Do not commit `.agents/**` changes. Update `.agents/context/current.md` locally for continuity, but stage only explicit non-`.agents` paths; CI's `agent-context-guard` job rejects any `.agents/` diff in a PR or push. Existing tracked `.agents` files remain read-only history until a separate migration retires them.
+13. **Workspace Isolation & Sync Boundary**: Never run `updateagents` or a repo-mutating scaffolder from a parent directory. Nested clones are separate scopes. Never sync `.git` or a live SQLite store (`.memory/`); transfer git state with `git push` / `git pull`.
+14. **Post-Merge & Post-Release Cleanup**: After every successful merge to `dev` and every release cut, sweep disposable build/test/scratch leftovers (Rust `target/`, generated output, `/tmp/muse-*`, retired dumps, package caches) so disk usage does not grow without cause. Delete explicit paths only, never `git clean -fdx`; never touch source, tracked files, `.memory/**`, durable `.agents/` docs, `docs/reviews/`, secrets, or anything a live process or global install depends on. The Destructive Command Gate applies. Full contract: [`.agents/standards/workspace-cleanup.md`](./.agents/standards/workspace-cleanup.md).
 
 ---
 
@@ -61,3 +63,11 @@ Load on demand. Full index (incl. retained-but-inapplicable standards): [Standar
 - 🏛️ [Locked Decisions](./.agents/context/decisions.md) — ADRs (zero-daemon, dual persistence, MCP stdio). · 🗺️ [Roadmap](./.agents/context/roadmap.md) — Active milestones.
 - 🤖 [Agent Reference](./docs/agent-reference.md) — Machine-facing contract: install, layout, session protocol, trust gates.
 - 🔌 [CLI & MCP Reference](./docs/cli-reference.md) — **Generated** from `src/`; never hand-edit. `mcp-tool-matrix.json` and `claims.json` likewise.
+
+[//]: # (muse-secretary-router:start)
+## Secretary Protocol
+
+At the first prompt and every new task, activate `muse-secretary:dispatch` by reading `~/.agents/skills/muse-secretary/references/dispatch.md` (or the project copy at `.agents/skills/muse-secretary/references/dispatch.md`). Triage the request, select the department and mode, read the selected skill's `SKILL.md` and mode reference, then act. Route through configured Council roles. Secretary dispatches by instruction; it is not a background process.
+
+Route Coach when its coaching modes fit; it is not a background process and does not replace task closeout.
+[//]: # (muse-secretary-router:end)
