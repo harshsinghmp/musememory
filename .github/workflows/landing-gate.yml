@@ -41,9 +41,11 @@ jobs:
 
       - name: Post-merge gate (push)
         if: github.event_name == 'push' && github.ref_type == 'branch'
+        env:
+          BRANCH: ${{ github.ref_name }}
         run: |
           set -e
-          BRANCH="${{ github.ref_name }}"
+          BRANCH="$BRANCH"
           git fetch origin "$BRANCH" --quiet
           git merge-base --is-ancestor HEAD "origin/$BRANCH"
           echo "LANDED"

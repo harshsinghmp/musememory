@@ -22,7 +22,9 @@ jobs:
 
       # Fork-safe: refs/pull/<n>/head exists in the base repository for forks too.
       - name: Fetch the PR head commit
-        run: git fetch --no-tags origin "pull/${{ github.event.number }}/head:pr-head" --force
+        env:
+          PR_NUMBER: ${{ github.event.number }}
+        run: git fetch --no-tags origin "pull/$PR_NUMBER/head:pr-head" --force
 
       - name: Verify the PR contains the latest base
         env:
