@@ -8,6 +8,7 @@ import { sanitizeSearchQuery } from "./retrieval/query_sanitize.ts";
 import { rowGateVerdict, trustGateVerdict } from "./retrieval/serving.ts";
 import { softOrFusion } from "./retrieval/ranking.ts";
 import { startSpan } from "./observability/trace.ts";
+import { buildFusionExplain, type HitExplain } from "./retrieval/explain.ts";
 import {
   type RrfConfig,
   type RrfVariant,
@@ -246,6 +247,8 @@ export interface HybridResult {
   score: number;
   cosine: number;
   bm25: number;
+  /** T-615: Per-signal breakdown when `explain: true`. */
+  explain?: HitExplain;
 }
 
 export interface HybridSearchOptions {
@@ -328,6 +331,8 @@ export interface HybridSearchOptions {
    * runs before the page is cut.
    */
   scoring?: "fusion" | "additive";
+  /** T-615: Attach deterministic per-signal score breakdowns without changing ranking. */
+  explain?: boolean;
 }
 
 /**
@@ -546,7 +551,18 @@ function fuseCandidates(scored: ScoredCandidate[], options: HybridSearchOptions)
         ],
         k,
       );
-      results.push({ entry: s.entry, cosine: s.cosine, bm25: s.bm25, score });
+      const explain = options.explain
+        ? buildFusionExplain({
+            entry: s.entry,
+            fusion: "rrf",
+            score,
+            cosine: s.cosine,
+            bm25: s.bm25,
+            maxBm25,
+            rrf: { k, cosineRank: cRank, bm25Rank: bRank, semanticWeight: semWeight, lexicalWeight: lexWeight },
+          })
+        : undefined;
+      results.push({ entry: s.entry, cosine: s.cosine, bm25: s.bm25, score, ...(explain ? { explain } : {}) });
     }
   } else {
     const useSoftOr = options.fusion === "soft_or";
@@ -554,7 +570,17 @@ function fuseCandidates(scored: ScoredCandidate[], options: HybridSearchOptions)
       const pv = Math.max(0, s.cosine);
       const pl = Math.max(0, maxBm25 > 0 ? s.bm25 / maxBm25 : 0);
       const score = useSoftOr ? softOrFusion(pv, pl) : 0.5 * s.cosine + 0.5 * (s.bm25 / maxBm25);
-      results.push({ entry: s.entry, cosine: s.cosine, bm25: s.bm25, score });
+      const explain = options.explain
+        ? buildFusionExplain({
+            entry: s.entry,
+            fusion: useSoftOr ? "soft_or" : "linear",
+            score,
+            cosine: s.cosine,
+            bm25: s.bm25,
+            maxBm25,
+          })
+        : undefined;
+      results.push({ entry: s.entry, cosine: s.cosine, bm25: s.bm25, score, ...(explain ? { explain } : {}) });
     }
   }
 
@@ -753,7 +779,15 @@ function scoreAdditively(
   if (rows.length === 0) return [];
 
   const workspaceRoot = options.workspaceRoot ?? dirname(store.memoryDir ?? memoryDir);
-  const scored = sortCandidates(rows, tokenize(query), now, undefined, workspaceRoot);
+  const scored = sortCandidates(
+    rows,
+    tokenize(query),
+    now,
+    undefined,
+    workspaceRoot,
+    undefined,
+    options.explain === true,
+  );
   const mapped: HybridResult[] = scored.map((s) => ({
     entry: s.entry,
     score: s.score,
@@ -761,6 +795,7 @@ function scoreAdditively(
     // can never mistake them for a cosine/BM25 signal this mode never computed.
     cosine: 0,
     bm25: 0,
+    ...(s.explain ? { explain: s.explain } : {}),
   }));
 
   const gated = gateFusedResults(mapped, store, memoryDir, options);

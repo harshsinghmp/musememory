@@ -50,12 +50,16 @@ import { produceSharedBudgetView, sharedBudgetPayload } from "../../context/prod
 import { ANNOTATED_TOOL_CATALOG } from "../annotations.ts";
 import type { MemoryEntry } from "../../types.ts";
 import type { ScoredEntry } from "../../retrieval/contracts.ts";
-import { serializeScoredHitsWithReceipts } from "../../retrieval/receipts.ts";
+import { serializeScoredHitsWithReceipts, type SerializeHitsOptions } from "../../retrieval/receipts.ts";
 import { toolResult, toolResultStructured, toolError, parseRequiredId, type ToolResultLike } from "../tool-result.ts";
 import type { DispatchContext } from "./context.ts";
 
-function serializeScoredEntries(entries: ScoredEntry[], memoryDir?: string): Array<Record<string, unknown>> {
-  return serializeScoredHitsWithReceipts(entries, memoryDir);
+function serializeScoredEntries(
+  entries: ScoredEntry[],
+  memoryDir?: string,
+  options?: SerializeHitsOptions,
+): Array<Record<string, unknown>> {
+  return serializeScoredHitsWithReceipts(entries, memoryDir, options);
 }
 
 /**
@@ -288,6 +292,17 @@ export async function handleRetrievalTool(
   case "search": {
     const keep = typeof a.keep === "number" ? a.keep : undefined;
     const focus = a.focus ? String(a.focus) : String(a.query ?? "");
+    const explain = a.explain === true;
+    const truncationMethod =
+      a.shared_budget === true ? "shared_budget" : keep !== undefined && keep < 1 ? "focus" : undefined;
+    const buildExplainOpts = (hits: ScoredEntry[]): SerializeHitsOptions | undefined => {
+      if (!explain) return undefined;
+      const originalContentById = new Map<string, string>();
+      for (const hit of hits) {
+        originalContentById.set(hit.entry.id, typeof hit.entry.content === "string" ? hit.entry.content : "");
+      }
+      return { originalContentById, truncationMethod };
+    };
     if (a.at_time) {
       const res = RetrievalEngine.searchTemporal(activeStore, activeMemoryDir, String(a.query), String(a.at_time), {
         project: a.project ? String(a.project) : undefined,
@@ -301,11 +316,13 @@ export async function handleRetrievalTool(
         minVeracity: a.min_veracity as any,
         // Issue #502: opt-in only — absent means the full-store scan.
         prefilter: a.prefilter === true,
+        explain,
       });
       if (res.results.length > 0) {
         const ids = res.results.map((r) => r.entry.id);
         enqueueWrites([() => recordRetrievals(activeStore, ids)]);
       }
+      const explainOpts = buildExplainOpts(res.results);
       const sharedView =
         a.shared_budget === true
           ? produceSharedBudgetView(
@@ -327,7 +344,7 @@ export async function handleRetrievalTool(
       // #495: the `at_time` branch returns the same object shape minus
       // `withheld`, so it shares the search output schema.
       return toolResultStructured({
-        results: serializeScoredEntries(focusedResults, activeMemoryDir),
+        results: serializeScoredEntries(focusedResults, activeMemoryDir, explainOpts),
         source: res.mode,
         stale: res.stale ?? false,
         from_cache: res.fromCache ?? false,
@@ -356,6 +373,7 @@ export async function handleRetrievalTool(
       minVeracity: a.min_veracity as any,
       // Issue #502: opt-in only — absent means the full-store scan.
       prefilter: a.prefilter === true,
+      explain,
     });
     // T-028: Record retrievals to update utility stats and salience
     if (res.results.length > 0) {
@@ -363,6 +381,7 @@ export async function handleRetrievalTool(
       enqueueWrites([() => recordRetrievals(activeStore, ids)]);
     }
 
+    const explainOpts = buildExplainOpts(res.results);
     const sharedView =
       a.shared_budget === true
         ? produceSharedBudgetView(
@@ -385,7 +404,7 @@ export async function handleRetrievalTool(
     // withheld; `withheld` is optional in the output schema for exactly this
     // reason (the `at_time` branch above does not set it).
     return toolResultStructured({
-      results: serializeScoredEntries(focusedResults, activeMemoryDir),
+      results: serializeScoredEntries(focusedResults, activeMemoryDir, explainOpts),
       source: res.mode,
       stale: res.stale ?? false,
       from_cache: res.fromCache ?? false,

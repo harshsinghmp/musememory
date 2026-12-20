@@ -19,6 +19,7 @@ import { getVeracityWeight, isExpired, resolveVeracityClass, VERACITY_RANK_WEIGH
 import { computeIntentMultiplier, detectQueryIntent, type TaskIntent } from "./intent_bias.ts";
 import { computeEffectiveScore, computeReinforcementMultiplier } from "./effective_score.ts";
 import type { ScoredEntry } from "./contracts.ts";
+import { buildAdditiveExplain, type AdditiveExplainMeta, type ScoreAdjustment } from "./explain.ts";
 export {
   KNOWN_HASH_LANGUAGE_TOKENS,
   isKnownHashLanguageToken,
@@ -355,22 +356,34 @@ export function calculateSymbolSpecificity(symbol: string): number {
  *
  * Bi-temporal: recency decays from valid_from (event time) when set, else updated_at.
  */
-export function computeFactors(
+function computeFactorsWithMeta(
   entry: MemoryEntry,
   queryTokens: string[],
   ctx: ScoreContext,
-): ScoreFactors {
+  collectMeta: boolean,
+  hasSemanticScore?: boolean,
+): { factors: ScoreFactors; meta?: AdditiveExplainMeta } {
   const now = ctx.now;
   const lowerTokens = queryTokens.map((t) => t.toLowerCase());
 
-  const baseApplicability = applicability(entry, queryTokens);
+  const hay = collectMeta ? getEntryTokenSet(entry) : undefined;
+  const baseApplicability = applicability(entry, queryTokens, hay);
+  const matchedTokens = collectMeta
+    ? Array.from(new Set(queryTokens.filter((t) => hay!.has(t)))).sort()
+    : [];
   const symbols = entrySymbols(entry);
   const pathList = [...entryPaths(entry)];
 
   // T-309: IDF-weighted symbol matching instead of flat binary 1.0
   let exactSymbolMatch = 0;
+  const matchedSymbolsSet = collectMeta ? new Set<string>() : undefined;
+  let matchedSymbolSource: "target" | "query" | undefined;
   if (ctx.targetSymbol && symbols.has(ctx.targetSymbol.toLowerCase())) {
     exactSymbolMatch = 1.0;
+    if (collectMeta) {
+      matchedSymbolsSet!.add(ctx.targetSymbol.toLowerCase());
+      matchedSymbolSource = "target";
+    }
   } else {
     for (let i = 0; i < lowerTokens.length; i++) {
       const lt = lowerTokens[i];
@@ -380,40 +393,64 @@ export function computeFactors(
           calculateSymbolSpecificity(rawToken),
           calculateSymbolSpecificity(lt)
         );
+        if (collectMeta) {
+          matchedSymbolsSet!.add(lt);
+          matchedSymbolSource = "query";
+        }
         if (spec > exactSymbolMatch) exactSymbolMatch = spec;
       }
     }
   }
 
   let pathMatch = 0;
+  const matchedPathsSet = collectMeta ? new Set<string>() : undefined;
+  let hasPathToken = false;
   if (ctx.activeFilePath) {
     const active = ctx.activeFilePath.toLowerCase();
-    if (pathList.some((p) => active.includes(p) || p.includes(active))) pathMatch = 0.4;
+    const hit = pathList.find((p) => active.includes(p) || p.includes(active));
+    if (hit) {
+      pathMatch = 0.4;
+      if (collectMeta) matchedPathsSet!.add(hit);
+    }
   }
-  if (pathMatch === 0) {
-    for (const token of lowerTokens) {
-      if (token.includes("/") || /\.(ts|js|py)$/.test(token)) {
-        if (pathList.some((p) => p.includes(token))) {
+  for (const token of lowerTokens) {
+    if (token.includes("/") || /\.(ts|js|py)$/.test(token)) {
+      hasPathToken = true;
+      if (pathMatch === 0) {
+        const hit = pathList.find((p) => p.includes(token));
+        if (hit) {
           pathMatch = 0.4;
-          break;
+          if (collectMeta) matchedPathsSet!.add(hit);
+          if (!collectMeta) break;
         }
+      } else if (!collectMeta) {
+        break;
       }
     }
   }
 
   const graphOverlap = graphSymbolOverlapBonus(entry, queryTokens);
+  const graphSymbols = entry.graph?.symbol_names ?? [];
+  const matchedGraphSymbols =
+    collectMeta && graphSymbols.length > 0 && queryTokens.length > 0
+      ? (() => {
+          const symSet = new Set(graphSymbols.map((s) => s.toLowerCase()));
+          return Array.from(new Set(queryTokens.filter((t) => symSet.has(t.toLowerCase())).map((t) => t.toLowerCase()))).sort();
+        })()
+      : [];
   const bm25Match = ctx.ftsMatchIds?.has(entry.id) ? 0.3 : 0;
   const blastRadius =
     ctx.blastRadiusFiles && ctx.blastRadiusFiles.size > 0 && pathList.some((p) => ctx.blastRadiusFiles!.has(p))
       ? 0.25
       : 0;
 
-  const effectiveStatus =
-    ctx.asOf !== undefined && entry.status === "expired" && !isExpired(entry, ctx.asOf)
-      ? entry.verification?.level && entry.verification.level !== "unverified"
-        ? "confirmed"
-        : "active"
-      : entry.status;
+  const statusRestoredByAsOf =
+    ctx.asOf !== undefined && entry.status === "expired" && !isExpired(entry, ctx.asOf);
+  const effectiveStatus = statusRestoredByAsOf
+    ? entry.verification?.level && entry.verification.level !== "unverified"
+      ? "confirmed"
+      : "active"
+    : entry.status;
   const statusPenalty = STATUS_PENALTY[effectiveStatus] ?? 0;
   const verificationBonus = VERIFICATION_BONUS[entry.verification?.level ?? "unverified"] ?? 0;
   const salienceBonus = entry.salience !== undefined ? Math.max(0, Math.min(1, entry.salience)) * 0.1 : 0;
@@ -428,24 +465,28 @@ export function computeFactors(
     else if (successRate < 0.4) utilityBonus = -0.25;
   }
 
-  const isNegative = entry.type === "negative" || entry.tags?.includes("anti-pattern") || entry.negative;
+  const isNegative = Boolean(entry.type === "negative" || entry.tags?.includes("anti-pattern") || entry.negative);
   const negativeWarningBonus =
     isNegative && (baseApplicability > 0 || exactSymbolMatch > 0 || pathMatch > 0) ? 0.3 : 0;
-  const timelessBoost = entry.temporal_mode === "timeless" || entry.type === "constraint" ? 0.2 : 0;
+  const isTimelessOrConstraint = entry.temporal_mode === "timeless" || entry.type === "constraint";
+  const timelessBoost = isTimelessOrConstraint ? 0.2 : 0;
 
   // T-090: src_ts evidence-age stamping (memory freshness cannot exceed evidence freshness)
-  const effectiveRecencyDays = entry.src_ts
-    ? Math.max(daysSince(entry.valid_from ?? entry.updated_at, now), daysSince(entry.src_ts, now))
-    : daysSince(entry.valid_from ?? entry.updated_at, now);
+  const baseRecencyDays = daysSince(entry.valid_from ?? entry.updated_at, now);
+  const srcRecencyDays = entry.src_ts ? daysSince(entry.src_ts, now) : 0;
+  const effectiveRecencyDays = entry.src_ts ? Math.max(baseRecencyDays, srcRecencyDays) : baseRecencyDays;
+  const cappedBySrcTs = Boolean(entry.src_ts && srcRecencyDays > baseRecencyDays);
 
   const recencyDecay =
-    entry.temporal_mode !== "timeless" && entry.type !== "constraint"
+    !isTimelessOrConstraint
       ? -0.05 * Math.min(Math.floor(effectiveRecencyDays / 30), 6)
       : 0;
 
   // Runtime trust verdict bonus/penalty (SOW-201, T-021 memoized)
   let trustAdjustment = 0;
-  if (entry.graph?.affected_paths && entry.graph.affected_paths.length > 0) {
+  let runtimeVerdict: RuntimeVerificationVerdict | undefined;
+  const hasAffectedPaths = Boolean(entry.graph?.affected_paths && entry.graph.affected_paths.length > 0);
+  if (hasAffectedPaths) {
     let verdict: RuntimeVerificationVerdict;
     const cacheKey = ctx.fileVerificationCache ? `${ctx.workspaceRoot || ""}:${entry.id}` : undefined;
     if (cacheKey && ctx.fileVerificationCache?.has(cacheKey)) {
@@ -456,6 +497,7 @@ export function computeFactors(
         ctx.fileVerificationCache.set(cacheKey, verdict);
       }
     }
+    runtimeVerdict = verdict;
     if (verdict.verdict === "STRONG") trustAdjustment = 0.15;
     else if (verdict.verdict === "STALE") trustAdjustment = -0.4;
   }
@@ -578,7 +620,7 @@ export function computeFactors(
   const decayFactor = typeof decayScore === "number" ? decayScore : 1.0;
   const effectiveScore = computeEffectiveScore(baseRelevanceScore, reinforcementMultiplier, decayFactor);
 
-  return {
+  const factors: ScoreFactors = {
     baseApplicability,
     exactSymbolMatch,
     graphOverlap,
@@ -618,6 +660,53 @@ export function computeFactors(
     totalScore,
     decayScore,
   };
+
+  if (!collectMeta) return { factors };
+
+  return {
+    factors,
+    meta: {
+      queryTokens,
+      matchedTokens,
+      hasEntrySymbols: symbols.size > 0,
+      matchedSymbols: matchedSymbolsSet ? Array.from(matchedSymbolsSet).sort() : [],
+      matchedSymbolSource,
+      hasGraphSymbols: graphSymbols.length > 0,
+      matchedGraphSymbols,
+      hasPaths: pathList.length > 0,
+      hasActiveFile: Boolean(ctx.activeFilePath),
+      hasPathToken,
+      matchedPaths: matchedPathsSet ? Array.from(matchedPathsSet).sort() : [],
+      hasFtsSet: ctx.ftsMatchIds !== undefined,
+      ftsMatched: Boolean(ctx.ftsMatchIds?.has(entry.id)),
+      hasBlastRadiusSet: Boolean(ctx.blastRadiusFiles && ctx.blastRadiusFiles.size > 0),
+      blastRadiusMatched: blastRadius > 0,
+      effectiveStatus,
+      statusRestoredByAsOf,
+      now,
+      isNegative,
+      isTimelessOrConstraint,
+      effectiveRecencyDays,
+      cappedBySrcTs,
+      hasAffectedPaths,
+      runtimeVerdict,
+      effectiveCount,
+      hasSemanticScore: hasSemanticScore ?? ctx.semanticScore !== undefined,
+      rawSemantic,
+      effectiveIntent,
+      hasSourceChannels: sourceChannelList.length > 0,
+      sourceChannels: sourceChannelList,
+      hasBaselineRelevance: hasRelevance,
+    },
+  };
+}
+
+export function computeFactors(
+  entry: MemoryEntry,
+  queryTokens: string[],
+  ctx: ScoreContext,
+): ScoreFactors {
+  return computeFactorsWithMeta(entry, queryTokens, ctx, false).factors;
 }
 
 /**
@@ -772,24 +861,46 @@ export function sortCandidates(
   semanticScores?: Map<string, number>,
   workspaceRoot?: string,
   asOf?: number,
+  explain?: boolean,
 ): ScoredEntry[] {
   const fileVerificationCache = new Map<string, RuntimeVerificationVerdict>();
   const filePathCache = new Map<string, boolean>();
+  const collectExplain = explain === true;
 
-  const scored = candidates
+  type PendingCandidate = ScoredEntry & {
+    _explainState?: { factors: ScoreFactors; meta: AdditiveExplainMeta; whyRetrieved: string[] };
+  };
+
+  const scored: PendingCandidate[] = candidates
     .map((entry) => {
-      const factors = computeFactors(entry, queryTokens, {
-        now,
-        workspaceRoot,
-        semanticScore: semanticScores?.get(entry.id) ?? 0,
-        fileVerificationCache,
-        filePathCache,
-        asOf,
-      });
+      const hasSemanticScore = semanticScores !== undefined && semanticScores.has(entry.id);
+      const { factors, meta } = computeFactorsWithMeta(
+        entry,
+        queryTokens,
+        {
+          now,
+          workspaceRoot,
+          semanticScore: semanticScores?.get(entry.id) ?? 0,
+          fileVerificationCache,
+          filePathCache,
+          asOf,
+        },
+        collectExplain,
+        hasSemanticScore,
+      );
+      const whyRetrieved = deriveWhyRetrieved(factors, entry);
+      if (collectExplain && meta) {
+        return {
+          entry,
+          score: factors.totalScore,
+          why_retrieved: whyRetrieved,
+          _explainState: { factors, meta, whyRetrieved },
+        };
+      }
       return {
         entry,
         score: factors.totalScore,
-        why_retrieved: deriveWhyRetrieved(factors, entry),
+        why_retrieved: whyRetrieved,
       };
     })
     .sort((a, b) => {
@@ -803,5 +914,34 @@ export function sortCandidates(
       return (Number.isNaN(bC) ? 0 : bC) - (Number.isNaN(aC) ? 0 : aC);
     });
 
-  return conditionalRerank(scored);
+  const reranked = conditionalRerank(scored);
+  if (!collectExplain) return reranked;
+
+  return reranked.map((item) => {
+    const state = item._explainState;
+    if (!state) return item;
+    const { _explainState: _, ...rest } = item;
+    const delta = item.score - state.factors.totalScore;
+    const adjustments: ScoreAdjustment[] =
+      Math.abs(delta) > 1e-12
+        ? [
+            {
+              name: "conditional_rerank",
+              contribution: delta,
+              evidence: "low-discrimination tie-break rerank (verification, trust, recency, access, veracity)",
+            },
+          ]
+        : [];
+    return {
+      ...rest,
+      explain: buildAdditiveExplain({
+        entry: item.entry,
+        factors: state.factors,
+        meta: state.meta,
+        whyRetrieved: state.whyRetrieved,
+        score: item.score,
+        adjustments,
+      }),
+    };
+  });
 }

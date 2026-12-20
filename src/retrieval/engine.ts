@@ -17,6 +17,7 @@ import { searchTree, buildTreeIndex, loadTreeIndex, type TreeSearchResult, type 
 import { hybridSearch, rebuildIndex, saveIndex, indexFilePath, loadIndex, hasVectorIndex, vectorIndexSize } from "../vector.ts";
 import { searchPageIndex, listPageIndexes } from "../pageindex/engine.ts";
 import { isDraftMemory } from "../drafts.ts";
+import { buildIndexExplain } from "./explain.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
@@ -88,8 +89,8 @@ export class RetrievalEngine {
         const docs = listPageIndexes(memoryDir, options.project);
         if (docs.length > 0) {
           const pageResults = searchPageIndex(docs[0], { query, tokenBudget: options.tokenBudget });
-          const mapped: ScoredEntry[] = pageResults.results.map((r) => ({
-            entry: {
+          const mapped: ScoredEntry[] = pageResults.results.map((r) => {
+            const entry = {
               id: r.nodeId,
               title: r.title,
               content: r.summary,
@@ -98,9 +99,22 @@ export class RetrievalEngine {
               type: "discovery" as const,
               created_at: new Date().toISOString(),
               updated_at: new Date().toISOString(),
-            },
-            score: r.score,
-          }));
+            };
+            return {
+              entry,
+              score: r.score,
+              ...(options.explain === true
+                ? {
+                    explain: buildIndexExplain({
+                      scorer: "pageindex",
+                      entry,
+                      score: r.score,
+                      evidence: pageResults.reasoning ?? "pageindex score",
+                    }),
+                  }
+                : {}),
+            };
+          });
           const minScore = options.minScoreThreshold ?? 0.45;
           const confident_answers = mapped.filter((r) => (!query.trim() || r.score >= minScore) && !isDraftMemory(r.entry));
           const draft_answers = mapped.filter((r) => isDraftMemory(r.entry));
@@ -168,6 +182,16 @@ export class RetrievalEngine {
                 entry: live,
                 score: sn.score,
                 ...(expired ? { expired: true, expired_label: "[EXPIRED]" } : {}),
+                ...(options.explain === true
+                  ? {
+                      explain: buildIndexExplain({
+                        scorer: "tree_index",
+                        entry: live,
+                        score: sn.score,
+                        evidence: `tree shard score (depth=${options.depth ?? "L2"})`,
+                      }),
+                    }
+                  : {}),
               });
             }
 
@@ -218,6 +242,7 @@ export class RetrievalEngine {
           includeArchived: options.includeArchived,
           includeExpired: options.includeExpired,
           now: options.now,
+          explain: options.explain === true,
         });
 
         if (hybridResults && hybridResults.length > 0) {
@@ -228,6 +253,7 @@ export class RetrievalEngine {
               entry: r.entry,
               score: r.score,
               ...(expired ? { expired: true, expired_label: "[EXPIRED]" } : {}),
+              ...(r.explain ? { explain: r.explain } : {}),
             };
           });
 

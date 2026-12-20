@@ -12,11 +12,31 @@ import { searchTranscriptWithBookends } from "../transcript.ts";
 import { DEFAULT_CONTEXT_LIMIT, type VeracityClass } from "../types.ts";
 import { resolveAgentFile, parseAgentMemoryContract } from "../agentcontract.ts";
 import { askMemoryQuestion } from "../intelligence/workflows.ts";
-import { buildHitReceipts, resolveHitReceipt, serializeScoredHitsWithReceipts } from "../retrieval/receipts.ts";
+import { buildHitReceipts, resolveHitReceipt, serializeScoredHitsWithReceipts, type SerializeHitsOptions } from "../retrieval/receipts.ts";
+import { buildIndexExplain, finalizeHitExplain, formatHitExplain } from "../retrieval/explain.ts";
 import { focusScoredEntries } from "../context/focus.ts";
 import { applySharedBudgetToEntries } from "../context/shared.ts";
 import { produceSharedBudgetView, sharedBudgetPayload } from "../context/producers.ts";
 import { requireRoot, printEntry, usageError, fail, type ParsedArgs } from "./shared.ts";
+
+function buildExplainSerializeOptions(
+  explain: boolean,
+  results: Array<{ entry: { id: string; content?: string } }>,
+  truncationMethod?: string,
+): SerializeHitsOptions | undefined {
+  if (!explain) return undefined;
+  const originalContentById = new Map<string, string>();
+  for (const r of results) {
+    originalContentById.set(r.entry.id, typeof r.entry.content === "string" ? r.entry.content : "");
+  }
+  return { originalContentById, truncationMethod };
+}
+
+function truncationMethodFor(shared: boolean, keep?: number): string | undefined {
+  if (shared) return "shared_budget";
+  if (keep !== undefined && keep < 1) return "focus";
+  return undefined;
+}
 
 /** T-610 + T-611: parse `--keep` (0 < keep <= 1), `--focus` and `--shared-budget`. */
 function parseFocusFlags(flags: Record<string, string>): {
@@ -185,6 +205,7 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
   const focusFlags = parseFocusFlags(flags);
   if (focusFlags.error) return usageError(focusFlags.error);
   const focus = focusFlags.focus ?? positional[0];
+  const explain = flags["explain"] === "true";
   const limit = parseInt(flags["limit"] ?? "10", 10) || 10;
   const tokenBudget = flags["token-budget"] ? parseInt(flags["token-budget"], 10) : undefined;
   const includeExpired = flags["expired"] === "true" || flags["include-expired"] === "true";
@@ -213,9 +234,28 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
       tokenBudget,
       disclosureDepth: (flags["depth"] as any) || "L2",
     });
-    for (const r of treeRes.nodes) {
+    for (let i = 0; i < treeRes.nodes.length; i++) {
+      const r = treeRes.nodes[i]!;
       console.log(`- [score=${r.score.toFixed(3)}] ${r.node.title} (${r.node.project})`);
       if (r.node.summary) console.log(`  ${r.node.summary}`);
+      if (explain) {
+        const stubEntry = {
+          id: r.node.memoryIds[0] ?? r.node.id,
+          title: r.node.title,
+          content: r.node.summary ?? "",
+          project: r.node.project,
+          status: "unknown" as any,
+          created_at: "",
+          updated_at: "",
+        };
+        const hitExplain = buildIndexExplain({
+          scorer: "tree_index",
+          entry: stubEntry,
+          score: r.score,
+          evidence: `tree shard score (depth=${flags["depth"] || "L2"})`,
+        });
+        console.log(formatHitExplain(hitExplain, i + 1));
+      }
     }
     console.log(`source=tree-index count=${treeRes.nodes.length} tokens=${treeRes.tokensUsed}`);
     return 0;
@@ -277,10 +317,16 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
       minVeracity,
       candidateSource,
       scoring,
+      explain,
     });
     if (!hybrid) {
       console.error("no vector index found — run 'memory reindex' first; falling back to live scoring");
     } else {
+      const explainOpts = buildExplainSerializeOptions(
+        explain,
+        hybrid,
+        truncationMethodFor(focusFlags.sharedBudget, focusFlags.keep),
+      );
       const shared = focusFlags.sharedBudget
         ? applySharedBudget(ctx, hybrid, focus, {
             keep: focusFlags.keep,
@@ -292,12 +338,16 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
       const focusedHybrid = shared
         ? shared.results
         : focusScoredEntries(hybrid, focus, focusFlags.keep);
+      const asScored = focusedHybrid.map((r) => ({
+        entry: r.entry,
+        score: r.score,
+        ...(r.explain ? { explain: r.explain } : {}),
+      }));
       if (flags["json"] === "true") {
-        const asScored = focusedHybrid.map((r) => ({ entry: r.entry, score: r.score }));
         console.log(
           JSON.stringify(
             {
-              results: serializeScoredHitsWithReceipts(asScored, ctx.memoryDir),
+              results: serializeScoredHitsWithReceipts(asScored, ctx.memoryDir, explainOpts),
               source: "hybrid",
               count: focusedHybrid.length,
               ...(shared ? { shared_budget: sharedBudgetPayload(shared.view) } : {}),
@@ -308,13 +358,34 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
         );
         return 0;
       }
+      const receipts = buildHitReceipts(asScored, ctx.memoryDir);
       if (shared) {
         console.log(shared.view.text);
+        if (explain) {
+          for (let i = 0; i < focusedHybrid.length; i++) {
+            const r = focusedHybrid[i]!;
+            if (!r.explain) continue;
+            const receipt = resolveHitReceipt({ entry: r.entry, score: r.score }, receipts);
+            const displayed = typeof r.entry.content === "string" ? r.entry.content : "";
+            const original = explainOpts?.originalContentById?.get(r.entry.id) ?? displayed;
+            console.log(
+              formatHitExplain(
+                finalizeHitExplain(r.explain, {
+                  entry: r.entry,
+                  originalContent: original,
+                  displayedContent: displayed,
+                  receipt,
+                  truncationMethod: explainOpts?.truncationMethod,
+                }),
+                i + 1,
+              ),
+            );
+          }
+        }
         return 0;
       }
-      const asScored = focusedHybrid.map((r) => ({ entry: r.entry, score: r.score }));
-      const receipts = buildHitReceipts(asScored, ctx.memoryDir);
-      for (const r of focusedHybrid) {
+      for (let i = 0; i < focusedHybrid.length; i++) {
+        const r = focusedHybrid[i]!;
         const expired = isExpired(r.entry, expiryClock);
         const statusBadge = r.entry.status !== "active" && r.entry.status !== "expired" ? ` [${r.entry.status}]` : "";
         const expiredBadge = expired ? " [EXPIRED]" : "";
@@ -323,6 +394,22 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
         console.log(`- ${r.entry.id}${statusBadge}${expiredBadge} score=${r.score.toFixed(3)} cos=${r.cosine.toFixed(3)} bm25=${r.bm25.toFixed(3)} (${r.entry.project}) ${r.entry.title}`);
         console.log(`  ${r.entry.content}`);
         console.log(`  receipt: content_hash=${receipt.content_hash} audit_seq=${receipt.audit_seq ?? "none"}${merklePart}`);
+        if (explain && r.explain) {
+          const displayed = typeof r.entry.content === "string" ? r.entry.content : "";
+          const original = explainOpts?.originalContentById?.get(r.entry.id) ?? displayed;
+          console.log(
+            formatHitExplain(
+              finalizeHitExplain(r.explain, {
+                entry: r.entry,
+                originalContent: original,
+                displayedContent: displayed,
+                receipt,
+                truncationMethod: explainOpts?.truncationMethod,
+              }),
+              i + 1,
+            ),
+          );
+        }
       }
       console.log(`source=hybrid count=${focusedHybrid.length}`);
       return 0;
@@ -340,7 +427,13 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
     type: flags["type"],
     status: flags["status"],
     verified: flags["verified"] === "true",
+    explain,
   });
+  const searchExplainOpts = buildExplainSerializeOptions(
+    explain,
+    res.results,
+    truncationMethodFor(focusFlags.sharedBudget, focusFlags.keep),
+  );
   const sharedSearch = focusFlags.sharedBudget
     ? applySharedBudget(ctx, res.results, focus, {
         keep: focusFlags.keep,
@@ -356,7 +449,7 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
     console.log(
       JSON.stringify(
         {
-          results: serializeScoredHitsWithReceipts(focusedSearchResults, ctx.memoryDir),
+          results: serializeScoredHitsWithReceipts(focusedSearchResults, ctx.memoryDir, searchExplainOpts),
           source: res.source,
           stale: res.stale,
           total_tokens_used: res.totalTokensUsed ?? 0,
@@ -369,12 +462,34 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
     );
     return 0;
   }
+  const receipts = buildHitReceipts(focusedSearchResults, ctx.memoryDir);
   if (sharedSearch) {
     console.log(sharedSearch.view.text);
+    if (explain) {
+      for (let i = 0; i < focusedSearchResults.length; i++) {
+        const r = focusedSearchResults[i]!;
+        if (!r.explain) continue;
+        const receipt = resolveHitReceipt(r, receipts);
+        const displayed = typeof r.entry.content === "string" ? r.entry.content : "";
+        const original = searchExplainOpts?.originalContentById?.get(r.entry.id) ?? displayed;
+        console.log(
+          formatHitExplain(
+            finalizeHitExplain(r.explain, {
+              entry: r.entry,
+              originalContent: original,
+              displayedContent: displayed,
+              receipt,
+              truncationMethod: searchExplainOpts?.truncationMethod,
+            }),
+            i + 1,
+          ),
+        );
+      }
+    }
     return 0;
   }
-  const receipts = buildHitReceipts(focusedSearchResults, ctx.memoryDir);
-  for (const r of focusedSearchResults) {
+  for (let i = 0; i < focusedSearchResults.length; i++) {
+    const r = focusedSearchResults[i]!;
     const expired = r.expired || isExpired(r.entry, expiryClock);
     const statusBadge = r.entry.status !== "active" && r.entry.status !== "expired" ? ` [${r.entry.status}]` : "";
     const expiredBadge = expired ? " [EXPIRED]" : "";
@@ -383,6 +498,22 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
     console.log(`- ${r.entry.id}${statusBadge}${expiredBadge} score=${r.score.toFixed(3)} (${r.entry.project}) ${r.entry.title}`);
     console.log(`  ${r.entry.content}`);
     console.log(`  receipt: content_hash=${receipt.content_hash} audit_seq=${receipt.audit_seq ?? "none"}${merklePart}`);
+    if (explain && r.explain) {
+      const displayed = typeof r.entry.content === "string" ? r.entry.content : "";
+      const original = searchExplainOpts?.originalContentById?.get(r.entry.id) ?? displayed;
+      console.log(
+        formatHitExplain(
+          finalizeHitExplain(r.explain, {
+            entry: r.entry,
+            originalContent: original,
+            displayedContent: displayed,
+            receipt,
+            truncationMethod: searchExplainOpts?.truncationMethod,
+          }),
+          i + 1,
+        ),
+      );
+    }
   }
   console.log(`source=${res.source} stale=${res.stale} count=${focusedSearchResults.length}${res.totalTokensUsed ? ` tokens=${res.totalTokensUsed}` : ""}`);
   return 0;
@@ -397,6 +528,7 @@ export async function handleRecallCommand({ positional, flags }: ParsedArgs): Pr
   const focusFlags = parseFocusFlags(flags);
   if (focusFlags.error) return usageError(focusFlags.error);
   const focus = focusFlags.focus ?? query;
+  const explain = flags["explain"] === "true";
   const includeExpired = flags["expired"] === "true" || flags["include-expired"] === "true";
   const asOf = flags["as-of"];
   let expiryClock = Date.now();
@@ -418,7 +550,13 @@ export async function handleRecallCommand({ positional, flags }: ParsedArgs): Pr
     status: flags["status"],
     verified: flags["verified"] === "true",
     associative: flags["associative"] === "true",
+    explain,
   });
+  const recallExplainOpts = buildExplainSerializeOptions(
+    explain,
+    res.results,
+    truncationMethodFor(focusFlags.sharedBudget, focusFlags.keep),
+  );
   const sharedRecall = focusFlags.sharedBudget
     ? applySharedBudget(ctx, res.results, focus, {
         keep: focusFlags.keep,
@@ -434,7 +572,7 @@ export async function handleRecallCommand({ positional, flags }: ParsedArgs): Pr
     console.log(
       JSON.stringify(
         {
-          results: serializeScoredHitsWithReceipts(focusedRecallResults, ctx.memoryDir),
+          results: serializeScoredHitsWithReceipts(focusedRecallResults, ctx.memoryDir, recallExplainOpts),
           associated: res.associated,
           source: res.source,
           stale: res.stale,
@@ -447,16 +585,57 @@ export async function handleRecallCommand({ positional, flags }: ParsedArgs): Pr
     );
     return 0;
   }
+  const receipts = buildHitReceipts(focusedRecallResults, ctx.memoryDir);
   if (sharedRecall) {
     console.log(sharedRecall.view.text);
+    if (explain) {
+      for (let i = 0; i < focusedRecallResults.length; i++) {
+        const r = focusedRecallResults[i]!;
+        if (!r.explain) continue;
+        const receipt = resolveHitReceipt(r, receipts);
+        const displayed = typeof r.entry.content === "string" ? r.entry.content : "";
+        const original = recallExplainOpts?.originalContentById?.get(r.entry.id) ?? displayed;
+        console.log(
+          formatHitExplain(
+            finalizeHitExplain(r.explain, {
+              entry: r.entry,
+              originalContent: original,
+              displayedContent: displayed,
+              receipt,
+              truncationMethod: recallExplainOpts?.truncationMethod,
+            }),
+            i + 1,
+          ),
+        );
+      }
+    }
     if (res.associated && res.associated.length > 0) {
       console.log("associated:");
       for (const node of res.associated) console.log(`  ${node.id} (depth ${node.depth})`);
     }
     return 0;
   }
-  const receipts = buildHitReceipts(focusedRecallResults, ctx.memoryDir);
-  for (const r of focusedRecallResults) printEntry(r.entry, false, expiryClock, resolveHitReceipt(r, receipts));
+  for (let i = 0; i < focusedRecallResults.length; i++) {
+    const r = focusedRecallResults[i]!;
+    const receipt = resolveHitReceipt(r, receipts);
+    printEntry(r.entry, false, expiryClock, receipt);
+    if (explain && r.explain) {
+      const displayed = typeof r.entry.content === "string" ? r.entry.content : "";
+      const original = recallExplainOpts?.originalContentById?.get(r.entry.id) ?? displayed;
+      console.log(
+        formatHitExplain(
+          finalizeHitExplain(r.explain, {
+            entry: r.entry,
+            originalContent: original,
+            displayedContent: displayed,
+            receipt,
+            truncationMethod: recallExplainOpts?.truncationMethod,
+          }),
+          i + 1,
+        ),
+      );
+    }
+  }
   if (res.associated && res.associated.length > 0) {
     console.log("associated:");
     for (const node of res.associated) console.log(`  ${node.id} (depth ${node.depth})`);

@@ -2,6 +2,7 @@ import type { MerkleProof } from "../types.ts";
 import type { ScoredEntry } from "./contracts.ts";
 import { getAuditReceipts, type EntryAuditReceipt } from "../audit.ts";
 import { computeContentDigest } from "../util/digest.ts";
+import { finalizeHitExplain } from "./explain.ts";
 
 export interface HitReceipt {
   content_hash: string;
@@ -41,17 +42,37 @@ export function resolveHitReceipt(
   };
 }
 
+export interface SerializeHitsOptions {
+  /** Pre-focus / pre-shared-budget content by entry id, for truncation reporting in explain mode. */
+  originalContentById?: Map<string, string>;
+  /** Method label describing why displayed content was truncated (e.g. 'focus', 'shared_budget'). */
+  truncationMethod?: string;
+}
+
 /**
  * Serializes a list of scored retrieval hits additively with `content_hash`,
- * `audit_seq`, and optional `merkle_proof` while preserving all existing fields.
+ * `audit_seq`, optional `merkle_proof`, and optional `explain` while preserving
+ * all existing fields.
  */
 export function serializeScoredHitsWithReceipts(
   hits: ScoredEntry[],
   memoryDir?: string,
+  options?: SerializeHitsOptions,
 ): Array<Record<string, unknown>> {
   const auditReceipts = buildHitReceipts(hits, memoryDir);
   return hits.map((r) => {
     const receipt = resolveHitReceipt(r, auditReceipts);
+    const displayedContent = typeof r.entry.content === "string" ? r.entry.content : "";
+    const originalContent = options?.originalContentById?.get(r.entry.id) ?? displayedContent;
+    const finalizedExplain = r.explain
+      ? finalizeHitExplain(r.explain, {
+          entry: r.entry,
+          originalContent,
+          displayedContent,
+          receipt,
+          truncationMethod: options?.truncationMethod,
+        })
+      : undefined;
     return {
       ...r.entry,
       score: r.score,
@@ -59,6 +80,7 @@ export function serializeScoredHitsWithReceipts(
       audit_seq: receipt.audit_seq,
       ...(receipt.merkle_proof ? { merkle_proof: receipt.merkle_proof } : {}),
       ...(r.expired ? { expired: true, expired_label: r.expired_label ?? "[EXPIRED]" } : {}),
+      ...(finalizedExplain ? { explain: finalizedExplain } : {}),
     };
   });
 }

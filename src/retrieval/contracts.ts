@@ -10,6 +10,7 @@ import type { MemoryEntry, SearchOptions } from "../types.ts";
 import type { CandidateEvaluation, CandidateDropReason, CandidateKeepReason } from "./candidate_reasons.ts";
 import type { RetrievalLadderRung } from "./ladder.ts";
 import type { AssociativeNode } from "../associative.ts";
+import type { HitExplain } from "./explain.ts";
 
 export interface ScoredEntry {
   entry: MemoryEntry;
@@ -30,6 +31,8 @@ export interface ScoredEntry {
   expired?: boolean;
   /** T-504: Canonical label (`[EXPIRED]`) when `expired` is true. */
   expired_label?: string;
+  /** T-615: Per-signal score breakdown attached when `explain: true`. */
+  explain?: HitExplain;
 }
 
 export type DisclosureDepth = "L1" | "L2" | "L3";
@@ -109,6 +112,8 @@ export interface ContextQueryOptions extends SearchOptions {
    * otherwise the call falls back to the full-store path.
    */
   prefilter?: boolean;
+  /** T-615: Attach deterministic per-signal score breakdowns without changing ranking. */
+  explain?: boolean;
 }
 
 export interface SearchResult {

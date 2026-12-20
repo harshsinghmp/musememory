@@ -93,7 +93,7 @@ const ENTRY_REQUIRED = ["id", "title", "content", "project", "status", "created_
  * reference to `memory-entry`: `{ ...entry, score }` is the object every
  * retrieval tool emits.
  */
-function scoredEntrySchema(description: string): JsonSchema {
+function scoredEntrySchema(description: string, options?: { includeExplain?: boolean }): JsonSchema {
   return {
     type: "object",
     description,
@@ -121,6 +121,112 @@ function scoredEntrySchema(description: string): JsonSchema {
         required: ["leaf", "index", "siblings", "root"],
         additionalProperties: false,
       },
+      ...(options?.includeExplain
+        ? {
+            explain: {
+              type: "object",
+              description: "T-615: deterministic per-signal score breakdown attached when explain=true",
+              properties: {
+                scorer: { type: "string", enum: ["additive", "hybrid_fusion", "tree_index", "pageindex"] },
+                score: { type: "number" },
+                signals_total: { type: "number" },
+                adjustments_total: { type: "number" },
+                signals: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      factor: { type: "string" },
+                      weight: { type: ["number", "null"] },
+                      raw: { type: ["number", "null"] },
+                      contribution: { type: "number" },
+                      applicable: { type: "boolean" },
+                      evidence: { type: "string" },
+                    },
+                    required: ["factor", "weight", "raw", "contribution", "applicable", "evidence"],
+                    additionalProperties: false,
+                  },
+                },
+                adjustments: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      name: { type: "string" },
+                      contribution: { type: "number" },
+                      evidence: { type: "string" },
+                    },
+                    required: ["name", "contribution", "evidence"],
+                    additionalProperties: false,
+                  },
+                },
+                why_retrieved: { type: "array", items: { type: "string" } },
+                snippet: {
+                  type: "object",
+                  properties: {
+                    truncated: { type: "boolean" },
+                    original_chars: { type: "number" },
+                    displayed_chars: { type: "number" },
+                    method: { type: "string" },
+                  },
+                  required: ["truncated", "original_chars", "displayed_chars"],
+                  additionalProperties: false,
+                },
+                provenance: {
+                  type: "object",
+                  properties: {
+                    available: { type: "boolean" },
+                    source: { type: ["string", "null"] },
+                    channel: { type: ["string", "null"] },
+                    agent: { type: ["string", "null"] },
+                    has_evidence: { type: "boolean" },
+                    evidence_count: { type: "number" },
+                    audit_seq: { type: ["integer", "null"] },
+                    content_hash: { type: "string" },
+                    has_merkle_proof: { type: "boolean" },
+                    note: { type: "string" },
+                  },
+                  required: [
+                    "available",
+                    "source",
+                    "channel",
+                    "agent",
+                    "has_evidence",
+                    "evidence_count",
+                    "audit_seq",
+                    "content_hash",
+                    "has_merkle_proof",
+                  ],
+                  additionalProperties: false,
+                },
+                status_known: { type: "boolean" },
+                effective_status: { type: "string" },
+                verification_known: { type: "boolean" },
+                verification_level: { type: "string" },
+                derived: {
+                  type: "object",
+                  additionalProperties: true,
+                },
+              },
+              required: [
+                "scorer",
+                "score",
+                "signals_total",
+                "adjustments_total",
+                "signals",
+                "adjustments",
+                "why_retrieved",
+                "snippet",
+                "provenance",
+                "status_known",
+                "effective_status",
+                "verification_known",
+                "verification_level",
+              ],
+              additionalProperties: false,
+            },
+          }
+        : {}),
     },
     required: [...ENTRY_REQUIRED, "score"],
     // Open on purpose: the full entry shape is `schema.json`'s memory-entry
@@ -158,7 +264,7 @@ export const SEARCH_OUTPUT_SCHEMA: ToolOutputSchema = {
   properties: {
     results: {
       type: "array",
-      items: scoredEntrySchema("A retrieved memory and its relevance score"),
+      items: scoredEntrySchema("A retrieved memory and its relevance score", { includeExplain: true }),
       description: "Ranked matches, best first, capped by `limit` and `token_budget`",
     },
     source: {
