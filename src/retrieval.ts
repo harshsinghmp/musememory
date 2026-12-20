@@ -681,10 +681,27 @@ function queryContextImpl(
   const undeterminedEntries = narrowed.undetermined;
   withheld.push(...narrowed.withheld);
 
-  const scored = sortCandidates(entries, queryTokens, now, options.semanticScores, options.workspaceRoot, validAsOfMs);
+  const wantExplain = options.explain === true;
+  const scored = sortCandidates(
+    entries,
+    queryTokens,
+    now,
+    options.semanticScores,
+    options.workspaceRoot,
+    validAsOfMs,
+    wantExplain,
+  );
   const scoredUndetermined =
     options.as_of !== undefined && undeterminedEntries.length > 0
-      ? sortCandidates(undeterminedEntries, queryTokens, now, options.semanticScores, options.workspaceRoot, validAsOfMs)
+      ? sortCandidates(
+          undeterminedEntries,
+          queryTokens,
+          now,
+          options.semanticScores,
+          options.workspaceRoot,
+          validAsOfMs,
+          wantExplain,
+        )
       : [];
 
   // R23: Record access for top results (updates last_accessed_at and access_count).
@@ -710,10 +727,29 @@ function queryContextImpl(
     };
 
     // Apply observation bonus (+0.10) to observation-backed entries within the top window
-    const boostedTop = topSlice.map((s) => ({
-      ...s,
-      score: isObservation(s.entry) ? s.score + 0.1 : s.score,
-    }));
+    const boostedTop = topSlice.map((s) => {
+      if (!isObservation(s.entry)) return s;
+      const nextScore = s.score + 0.1;
+      if (!s.explain) return { ...s, score: nextScore };
+      const adjustments = [
+        ...s.explain.adjustments,
+        {
+          name: "observation_preference",
+          contribution: 0.1,
+          evidence: "prefer_observations boosted observation-backed entry",
+        },
+      ];
+      return {
+        ...s,
+        score: nextScore,
+        explain: {
+          ...s.explain,
+          score: nextScore,
+          adjustments,
+          adjustments_total: s.explain.adjustments_total + 0.1,
+        },
+      };
+    });
     boostedTop.sort((a, b) => b.score - a.score);
 
     const kept: typeof scored = [];
