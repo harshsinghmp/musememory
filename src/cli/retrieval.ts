@@ -13,7 +13,21 @@ import { DEFAULT_CONTEXT_LIMIT, type VeracityClass } from "../types.ts";
 import { resolveAgentFile, parseAgentMemoryContract } from "../agentcontract.ts";
 import { askMemoryQuestion } from "../intelligence/workflows.ts";
 import { buildHitReceipts, resolveHitReceipt, serializeScoredHitsWithReceipts } from "../retrieval/receipts.ts";
+import { focusScoredEntries } from "../context/focus.ts";
 import { requireRoot, printEntry, usageError, fail, type ParsedArgs } from "./shared.ts";
+
+/** T-610: parse `--keep` (0 < keep <= 1) and `--focus` for passage selection. */
+function parseFocusFlags(flags: Record<string, string>): { keep?: number; focus?: string; error?: string } {
+  let keep: number | undefined;
+  if (flags["keep"] !== undefined) {
+    const numeric = Number(flags["keep"]);
+    if (!Number.isFinite(numeric) || numeric <= 0 || numeric > 1) {
+      return { error: "--keep must be a number greater than 0 and at most 1" };
+    }
+    keep = numeric;
+  }
+  return { keep, focus: flags["focus"] };
+}
 
 export async function handleContextCommand({ positional, flags }: ParsedArgs): Promise<number> {
   // SOW-106: resolve agent memory contract before requireRoot so scope=global can flip the flag.
@@ -33,7 +47,10 @@ export async function handleContextCommand({ positional, flags }: ParsedArgs): P
   if (!ctx) return 1;
   const limit = parseInt(flags["limit"] ?? String(DEFAULT_CONTEXT_LIMIT), 10) || DEFAULT_CONTEXT_LIMIT;
   const tokenBudget = flags["token-budget"] ? parseInt(flags["token-budget"], 10) : undefined;
+  const focusFlags = parseFocusFlags(flags);
+  if (focusFlags.error) return usageError(focusFlags.error);
   const query = positional[0] ?? "";
+  const focus = focusFlags.focus ?? query;
   const includeExpired = flags["expired"] === "true" || flags["include-expired"] === "true";
   const asOf = flags["as-of"];
   let expiryClock = Date.now();
@@ -66,6 +83,8 @@ export async function handleContextCommand({ positional, flags }: ParsedArgs): P
       status: flags["status"],
       verified: flags["verified"] === "true",
       tier: tierNum,
+      keep: focusFlags.keep,
+      focus: focusFlags.focus,
     });
     console.log(tiered.markdown);
     return 0;
@@ -85,6 +104,8 @@ export async function handleContextCommand({ positional, flags }: ParsedArgs): P
       status: flags["status"],
       verified: flags["verified"] === "true",
       depth,
+      keep: focusFlags.keep,
+      focus: focusFlags.focus,
     });
     console.log(formatted.markdown);
     return 0;
@@ -102,11 +123,12 @@ export async function handleContextCommand({ positional, flags }: ParsedArgs): P
     status: flags["status"],
     verified: flags["verified"] === "true",
   });
+  const focusedResults = focusScoredEntries(res.results, focus, focusFlags.keep);
   if (flags["json"] === "true") {
     console.log(
       JSON.stringify(
         {
-          entries: serializeScoredHitsWithReceipts(res.results, ctx.memoryDir),
+          entries: serializeScoredHitsWithReceipts(focusedResults, ctx.memoryDir),
           source: res.source,
           stale: res.stale,
           total_tokens_used: res.totalTokensUsed ?? 0,
@@ -117,8 +139,8 @@ export async function handleContextCommand({ positional, flags }: ParsedArgs): P
     );
     return 0;
   }
-  const receipts = buildHitReceipts(res.results, ctx.memoryDir);
-  for (const r of res.results) printEntry(r.entry, false, expiryClock, resolveHitReceipt(r, receipts));
+  const receipts = buildHitReceipts(focusedResults, ctx.memoryDir);
+  for (const r of focusedResults) printEntry(r.entry, false, expiryClock, resolveHitReceipt(r, receipts));
   return 0;
 }
 
@@ -126,6 +148,9 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
   const ctx = requireRoot(flags);
   if (!ctx) return 1;
   if (positional.length === 0) return usageError("search requires a query");
+  const focusFlags = parseFocusFlags(flags);
+  if (focusFlags.error) return usageError(focusFlags.error);
+  const focus = focusFlags.focus ?? positional[0];
   const limit = parseInt(flags["limit"] ?? "10", 10) || 10;
   const tokenBudget = flags["token-budget"] ? parseInt(flags["token-budget"], 10) : undefined;
   const includeExpired = flags["expired"] === "true" || flags["include-expired"] === "true";
@@ -222,14 +247,15 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
     if (!hybrid) {
       console.error("no vector index found — run 'memory reindex' first; falling back to live scoring");
     } else {
+      const focusedHybrid = focusScoredEntries(hybrid, focus, focusFlags.keep);
       if (flags["json"] === "true") {
-        const asScored = hybrid.map((r) => ({ entry: r.entry, score: r.score }));
+        const asScored = focusedHybrid.map((r) => ({ entry: r.entry, score: r.score }));
         console.log(
           JSON.stringify(
             {
               results: serializeScoredHitsWithReceipts(asScored, ctx.memoryDir),
               source: "hybrid",
-              count: hybrid.length,
+              count: focusedHybrid.length,
             },
             null,
             2,
@@ -237,9 +263,9 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
         );
         return 0;
       }
-      const asScored = hybrid.map((r) => ({ entry: r.entry, score: r.score }));
+      const asScored = focusedHybrid.map((r) => ({ entry: r.entry, score: r.score }));
       const receipts = buildHitReceipts(asScored, ctx.memoryDir);
-      for (const r of hybrid) {
+      for (const r of focusedHybrid) {
         const expired = isExpired(r.entry, expiryClock);
         const statusBadge = r.entry.status !== "active" && r.entry.status !== "expired" ? ` [${r.entry.status}]` : "";
         const expiredBadge = expired ? " [EXPIRED]" : "";
@@ -249,7 +275,7 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
         console.log(`  ${r.entry.content}`);
         console.log(`  receipt: content_hash=${receipt.content_hash} audit_seq=${receipt.audit_seq ?? "none"}${merklePart}`);
       }
-      console.log(`source=hybrid count=${hybrid.length}`);
+      console.log(`source=hybrid count=${focusedHybrid.length}`);
       return 0;
     }
   }
@@ -266,15 +292,16 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
     status: flags["status"],
     verified: flags["verified"] === "true",
   });
+  const focusedSearchResults = focusScoredEntries(res.results, focus, focusFlags.keep);
   if (flags["json"] === "true") {
     console.log(
       JSON.stringify(
         {
-          results: serializeScoredHitsWithReceipts(res.results, ctx.memoryDir),
+          results: serializeScoredHitsWithReceipts(focusedSearchResults, ctx.memoryDir),
           source: res.source,
           stale: res.stale,
           total_tokens_used: res.totalTokensUsed ?? 0,
-          count: res.results.length,
+          count: focusedSearchResults.length,
         },
         null,
         2,
@@ -282,8 +309,8 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
     );
     return 0;
   }
-  const receipts = buildHitReceipts(res.results, ctx.memoryDir);
-  for (const r of res.results) {
+  const receipts = buildHitReceipts(focusedSearchResults, ctx.memoryDir);
+  for (const r of focusedSearchResults) {
     const expired = r.expired || isExpired(r.entry, expiryClock);
     const statusBadge = r.entry.status !== "active" && r.entry.status !== "expired" ? ` [${r.entry.status}]` : "";
     const expiredBadge = expired ? " [EXPIRED]" : "";
@@ -293,7 +320,7 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
     console.log(`  ${r.entry.content}`);
     console.log(`  receipt: content_hash=${receipt.content_hash} audit_seq=${receipt.audit_seq ?? "none"}${merklePart}`);
   }
-  console.log(`source=${res.source} stale=${res.stale} count=${res.results.length}${res.totalTokensUsed ? ` tokens=${res.totalTokensUsed}` : ""}`);
+  console.log(`source=${res.source} stale=${res.stale} count=${focusedSearchResults.length}${res.totalTokensUsed ? ` tokens=${res.totalTokensUsed}` : ""}`);
   return 0;
 }
 
@@ -303,6 +330,9 @@ export async function handleRecallCommand({ positional, flags }: ParsedArgs): Pr
   const query = positional[0] ?? "";
   const limit = parseInt(flags["limit"] ?? String(DEFAULT_CONTEXT_LIMIT), 10) || DEFAULT_CONTEXT_LIMIT;
   const tokenBudget = flags["token-budget"] ? parseInt(flags["token-budget"], 10) : undefined;
+  const focusFlags = parseFocusFlags(flags);
+  if (focusFlags.error) return usageError(focusFlags.error);
+  const focus = focusFlags.focus ?? query;
   const includeExpired = flags["expired"] === "true" || flags["include-expired"] === "true";
   const asOf = flags["as-of"];
   let expiryClock = Date.now();
@@ -325,11 +355,12 @@ export async function handleRecallCommand({ positional, flags }: ParsedArgs): Pr
     verified: flags["verified"] === "true",
     associative: flags["associative"] === "true",
   });
+  const focusedRecallResults = focusScoredEntries(res.results, focus, focusFlags.keep);
   if (flags["json"] === "true") {
     console.log(
       JSON.stringify(
         {
-          results: serializeScoredHitsWithReceipts(res.results, ctx.memoryDir),
+          results: serializeScoredHitsWithReceipts(focusedRecallResults, ctx.memoryDir),
           associated: res.associated,
           source: res.source,
           stale: res.stale,
@@ -341,8 +372,8 @@ export async function handleRecallCommand({ positional, flags }: ParsedArgs): Pr
     );
     return 0;
   }
-  const receipts = buildHitReceipts(res.results, ctx.memoryDir);
-  for (const r of res.results) printEntry(r.entry, false, expiryClock, resolveHitReceipt(r, receipts));
+  const receipts = buildHitReceipts(focusedRecallResults, ctx.memoryDir);
+  for (const r of focusedRecallResults) printEntry(r.entry, false, expiryClock, resolveHitReceipt(r, receipts));
   if (res.associated && res.associated.length > 0) {
     console.log("associated:");
     for (const node of res.associated) console.log(`  ${node.id} (depth ${node.depth})`);
