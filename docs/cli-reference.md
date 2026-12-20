@@ -62,12 +62,12 @@ Evidence, Provenance & Cognitive Governance:
   loop [record|status|clear]    Gauntlet iteration ledger & plateau/regression detector
 
 Context & Retrieval Commands:
-  context [query] [--limit N] [--token-budget N] [--depth L1|L2|L3] [--tier 0|1|2] [--as-of T] [--expired] Top-ranked prompt context
+  context [query] [--limit N] [--token-budget N] [--depth L1|L2|L3] [--tier 0|1|2] [--as-of T] [--expired] [--keep 0.3] [--focus TEXT] Top-ranked prompt context
   ask <question> [--context N] [--json] [--model M] Opt-in LLM Q&A over retrieved context with [id] citations (no writes)
-  search <query> [--limit N] [--token-budget N] [--hybrid] [--candidates vec|union] [--scoring fusion|additive] [--include-drifted] [--include-untrusted] [--min-veracity <class|weight>] [--as-of T] [--expired] [--tree] Scored token retrieval (hybrid: vector+BM25, candidates: vec = vector index only, union = lexical+semantic union, scoring: fusion = cosine/BM25 fusion, additive = the get_context multi-factor scorer; tree: hierarchical reasoning)
+  search <query> [--limit N] [--token-budget N] [--keep 0.3] [--focus TEXT] [--hybrid] [--candidates vec|union] [--scoring fusion|additive] [--include-drifted] [--include-untrusted] [--min-veracity <class|weight>] [--as-of T] [--expired] [--tree] Scored token retrieval (hybrid: vector+BM25, candidates: vec = vector index only, union = lexical+semantic union, scoring: fusion = cosine/BM25 fusion, additive = the get_context multi-factor scorer; tree: hierarchical reasoning; keep: T-610 focus-aware passage selection keep fraction)
   reindex                       Rebuild the local vector index (.memory/index.json) for hybrid search
   embed [status|build|reindex]  Manage semantic embeddings (llama.cpp / OpenAI-compatible endpoint; opt-in)
-  recall [query] [--as-of T] [--expired] Search active/confirmed memories with filters
+  recall [query] [--as-of T] [--expired] [--keep 0.3] [--focus TEXT] Search active/confirmed memories with filters
   preflight [files...]           Speculative context for the files being edited
   project [name]                 Show or set the configured project identity
   projects [list|add|remove|open] Manage ~/.config/musememory/projects.json registry & launch Studio
@@ -147,7 +147,7 @@ Select a profile with the `MUSE_MCP_PROFILE` environment variable. Call `muse_pr
 | Tool | Required parameters | Description |
 | --- | --- | --- |
 | `memory_read` | `id` | Read a full memory entry by id |
-| `get_context` | `query` | MANDATORY ON SESSION START: Fetch Top-K relevant memories, active user profile (USER.md), and active hard constraints (CURRENT.md) for prompt injection. MUST be called on the first turn of any task or session. |
+| `get_context` | — | MANDATORY ON SESSION START: Fetch Top-K relevant memories, active user profile (USER.md), and active hard constraints (CURRENT.md) for prompt injection. MUST be called on the first turn of any task or session. |
 | `search` | `query` | Ranked search over memory entries. `prefilter` (default false) restricts scoring to the FTS5 + vector candidates instead of the whole store: lower latency on large stores, but a memory neither index surfaces is scored as a zero-match, so it can miss results the full scan would rank — leave it off unless you measure the recall you need |
 | `memory_recall` | `query` | Recall active and confirmed memories for a query, with verification levels and related graph links. `prefilter` (default false) restricts scoring to the FTS5 + vector candidates instead of the whole store: lower latency on large stores, but a memory neither index surfaces is scored as a zero-match, so it can miss results the full scan would rank — leave it off unless you measure the recall you need |
 | `memory_get_user_profile` | `content` | Read the active user profile and preferences (USER.md) |

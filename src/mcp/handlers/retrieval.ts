@@ -44,6 +44,7 @@ import { loadEntities, findEntity, findRelatedEntities } from "../../entities/in
 import { buildPageIndex, searchPageIndex, loadPageIndex, deletePageIndex } from "../../pageindex/index.ts";
 import { recordRetrievals } from "../../quality/index.ts";
 import { recoverOriginal } from "../../context/recover.ts";
+import { focusScoredEntries } from "../../context/focus.ts";
 import { ANNOTATED_TOOL_CATALOG } from "../annotations.ts";
 import type { MemoryEntry } from "../../types.ts";
 import type { ScoredEntry } from "../../retrieval/contracts.ts";
@@ -147,6 +148,8 @@ export async function handleRetrievalTool(
           as_of: a.as_of ? String(a.as_of) : undefined,
           includeExpired: a.include_expired === true,
           minVeracity: a.min_veracity as any,
+          keep: typeof a.keep === "number" ? a.keep : undefined,
+          focus: a.focus ? String(a.focus) : undefined,
         })
       : formatPromptContext(activeStore, activeMemoryDir, queryStr, {
           limit: contextLimit,
@@ -160,6 +163,8 @@ export async function handleRetrievalTool(
           as_of: a.as_of ? String(a.as_of) : undefined,
           includeExpired: a.include_expired === true,
           minVeracity: a.min_veracity as any,
+          keep: typeof a.keep === "number" ? a.keep : undefined,
+          focus: a.focus ? String(a.focus) : undefined,
         });
 
     const resultIds = formatted.entries
@@ -213,13 +218,22 @@ export async function handleRetrievalTool(
 
     enqueueWrites(deferredWrites);
 
+    // T-610: when `keep` is supplied, the structured entries carry the same
+    // focused bodies as the markdown (receipts still hash the stored original).
+    const keepOpt = typeof a.keep === "number" ? a.keep : undefined;
+    const focusText = a.focus ? String(a.focus) : queryStr;
+    const responseEntries = focusScoredEntries(formatted.entries, focusText, keepOpt);
+    const responseUndetermined = formatted.undetermined
+      ? focusScoredEntries(formatted.undetermined, focusText, keepOpt)
+      : undefined;
+
     // #495: one object, two channels. `toolResultStructured` serialises this
     // payload into `content[0].text` exactly as `toolResult` did before, and
     // returns the same object as `structuredContent`, so the typed result and
     // the text block can never drift apart.
     return toolResultStructured({
       markdown: finalMarkdown,
-      entries: serializeScoredEntries(formatted.entries, activeMemoryDir),
+      entries: serializeScoredEntries(responseEntries, activeMemoryDir),
       total_tokens_used: formatted.totalTokensUsed,
       constraints: formatted.constraints,
       user_profile: formatted.userProfile,
@@ -228,7 +242,9 @@ export async function handleRetrievalTool(
       mode: formatted.mode,
       no_confident_match: formatted.no_confident_match,
       as_of: formatted.as_of,
-      undetermined: formatted.undetermined ? serializeScoredEntries(formatted.undetermined, activeMemoryDir) : undefined,
+      undetermined: responseUndetermined
+        ? serializeScoredEntries(responseUndetermined, activeMemoryDir)
+        : undefined,
     });
   }
   case "memory_checkpoint": {
@@ -268,6 +284,8 @@ export async function handleRetrievalTool(
   }
   case "memory_recall":
   case "search": {
+    const keep = typeof a.keep === "number" ? a.keep : undefined;
+    const focus = a.focus ? String(a.focus) : String(a.query ?? "");
     if (a.at_time) {
       const res = RetrievalEngine.searchTemporal(activeStore, activeMemoryDir, String(a.query), String(a.at_time), {
         project: a.project ? String(a.project) : undefined,
@@ -286,10 +304,11 @@ export async function handleRetrievalTool(
         const ids = res.results.map((r) => r.entry.id);
         enqueueWrites([() => recordRetrievals(activeStore, ids)]);
       }
+      const focusedResults = focusScoredEntries(res.results, focus, keep);
       // #495: the `at_time` branch returns the same object shape minus
       // `withheld`, so it shares the search output schema.
       return toolResultStructured({
-        results: serializeScoredEntries(res.results, activeMemoryDir),
+        results: serializeScoredEntries(focusedResults, activeMemoryDir),
         source: res.mode,
         stale: res.stale ?? false,
         from_cache: res.fromCache ?? false,
@@ -324,11 +343,12 @@ export async function handleRetrievalTool(
       enqueueWrites([() => recordRetrievals(activeStore, ids)]);
     }
 
+    const focusedResults = focusScoredEntries(res.results, focus, keep);
     // #495: the full-store branch also reports the memories the trust gates
     // withheld; `withheld` is optional in the output schema for exactly this
     // reason (the `at_time` branch above does not set it).
     return toolResultStructured({
-      results: serializeScoredEntries(res.results, activeMemoryDir),
+      results: serializeScoredEntries(focusedResults, activeMemoryDir),
       source: res.mode,
       stale: res.stale ?? false,
       from_cache: res.fromCache ?? false,

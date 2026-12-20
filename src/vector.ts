@@ -20,6 +20,7 @@ import type { SqliteDatabase } from "./sqlite.ts";
 import { getContentGeneration } from "./sqlite.ts";
 import { getSettings } from "./settings/loader.ts";
 import { cosineTopK } from "./native/index.ts";
+import { DIMS, embed, cosineSimilarity } from "./retrieval/trigram.ts";
 import {
   getVecIndex,
   vecCount,
@@ -32,8 +33,7 @@ import {
   type VecIndex,
 } from "./vector/vec-index.ts";
 
-/** Embedding width. Also the `vec0` column dimension (`embedding float[DIMS]`). */
-export const DIMS = 256;
+export { DIMS, embed, cosineSimilarity } from "./retrieval/trigram.ts";
 
 /** BM25 parameters (standard defaults). */
 const K1 = 1.5;
@@ -59,38 +59,6 @@ export interface VectorIndex {
 
 export function indexFilePath(memoryDir: string): string {
   return join(memoryDir, "index.json");
-}
-
-/** Deterministic FNV-1a hash → trigram bucket. */
-function hashTrigram(tri: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < tri.length; i++) {
-    h ^= tri.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return Math.abs(h) % DIMS;
-}
-
-/**
- * Hashed char-trigram bag projected to a fixed 256-dim vector, L2-normalized.
- * Fully deterministic and offline — same text always yields the same vector.
- */
-export function embed(text: string): number[] {
-  const normalized = ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
-  const vec = new Array<number>(DIMS).fill(0);
-  for (let i = 0; i + 3 <= normalized.length; i++) {
-    vec[hashTrigram(normalized.slice(i, i + 3))]++;
-  }
-  let norm = 0;
-  for (const v of vec) norm += v * v;
-  norm = Math.sqrt(norm);
-  return norm > 0 ? vec.map((v) => v / norm) : vec;
-}
-
-export function cosineSimilarity(a: number[], b: number[]): number {
-  let dot = 0;
-  for (let i = 0; i < DIMS; i++) dot += a[i] * b[i];
-  return dot; // both inputs are L2-normalized
 }
 
 export function termFrequencies(text: string): { tf: Record<string, number>; len: number } {

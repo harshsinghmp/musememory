@@ -528,6 +528,14 @@ export interface SearchOptions {
   workspaceRoot?: string;
   /** T-089: Minimum provenance veracity class or weight threshold (user: 1.0, agent: 0.7, external: 0.5, system: 0.3). */
   minVeracity?: VeracityClass | number;
+  /**
+   * T-610: focus-aware passage selection keep fraction (0 < keep < 1).
+   * Omitted when selection is off; the default when set is applied by callers
+   * that want a focused view.
+   */
+  keep?: number;
+  /** T-610: extra focus text (tool call reason / arguments) appended to the query for passage selection. */
+  focus?: string;
 }
 
 export type VeracityClass = "user" | "agent" | "external" | "system";

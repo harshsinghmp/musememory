@@ -21,6 +21,7 @@ import { formatLoosenedBadge } from "./ladder.ts";
 import { tokenize } from "./scoring.ts";
 import { isExpired } from "./validity.ts";
 import { retrievalKernel } from "./kernel.ts";
+import { selectFocusedPassages } from "../context/focus.ts";
 import type { ContextQueryOptions, FormattedContext } from "./contracts.ts";
 
 /** The facade's query entry point (see `./kernel.ts`). */
@@ -74,7 +75,7 @@ export function formatPromptContext(
   // Issue #437: the runtime-file fingerprint is part of the key for the same
   // reason — all three files are embedded in the markdown verbatim.
   const buildCacheKey = (filesFingerprint: string) =>
-    `ctx:${query}:${options.project || ""}:${options.depth || "L2"}:${options.limit ?? 5}:${options.tokenBudget ?? ""}:${options.type || ""}:${options.status || ""}:${options.verified ? "1" : "0"}:${options.minVeracity ?? ""}:${options.as_of || ""}:${options.includeSuperseded ? "1" : "0"}:${options.includeConflicted ? "1" : "0"}:${options.includeArchived ? "1" : "0"}:${options.includeExpired ? "1" : "0"}:${options.includeUntrusted ? "1" : "0"}:${options.types?.join(",") || ""}:${options.tags?.join(",") || ""}:${filesFingerprint}`;
+    `ctx:${query}:${options.project || ""}:${options.depth || "L2"}:${options.limit ?? 5}:${options.tokenBudget ?? ""}:${options.type || ""}:${options.status || ""}:${options.verified ? "1" : "0"}:${options.minVeracity ?? ""}:${options.as_of || ""}:${options.includeSuperseded ? "1" : "0"}:${options.includeConflicted ? "1" : "0"}:${options.includeArchived ? "1" : "0"}:${options.includeExpired ? "1" : "0"}:${options.includeUntrusted ? "1" : "0"}:${options.types?.join(",") || ""}:${options.tags?.join(",") || ""}:${options.keep ?? ""}:${options.focus || ""}:${filesFingerprint}`;
   const cacheKey = store.cache ? buildCacheKey(runtimeFilesFingerprint(memoryDir)) : undefined;
 
   if (cacheKey && store.cache) {
@@ -212,7 +213,16 @@ export function formatPromptContext(
         const expiredBadge = r.expired || isExpired(e, expiryClock) ? " [EXPIRED]" : "";
         const loosenedBadge = r.is_loosened ? formatLoosenedBadge(r) : "";
         parts.push(`#### ${e.title}${typeBadge}${statusBadge}${expiredBadge}${loosenedBadge}`);
-        parts.push(e.content);
+        // T-610: optional focus-aware passage selection under a declared keep
+        // fraction; absent or >= 1 leaves the body byte-identical.
+        if (options.keep !== undefined && options.keep < 1 && e.content) {
+          const focused = selectFocusedPassages(e.content, options.focus || query, {
+            keep: options.keep,
+          });
+          parts.push(focused.text);
+        } else {
+          parts.push(e.content);
+        }
         if (depth === "L3") {
           // Full raw entry metadata
           const meta: string[] = [`id: ${e.id}`, `status: ${e.status}`, `project: ${e.project}`];
