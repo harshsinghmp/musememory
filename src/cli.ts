@@ -157,10 +157,10 @@ Evidence, Provenance & Cognitive Governance:
 Context & Retrieval Commands:
   context [query] [--limit N] [--token-budget N] [--depth L1|L2|L3] [--tier 0|1|2] [--as-of T] [--expired] [--keep 0.3] [--focus TEXT] Top-ranked prompt context
   ask <question> [--context N] [--json] [--model M] Opt-in LLM Q&A over retrieved context with [id] citations (no writes)
-  search <query> [--limit N] [--token-budget N] [--keep 0.3] [--focus TEXT] [--hybrid] [--candidates vec|union] [--scoring fusion|additive] [--include-drifted] [--include-untrusted] [--min-veracity <class|weight>] [--as-of T] [--expired] [--tree] Scored token retrieval (hybrid: vector+BM25, candidates: vec = vector index only, union = lexical+semantic union, scoring: fusion = cosine/BM25 fusion, additive = the get_context multi-factor scorer; tree: hierarchical reasoning; keep: T-610 focus-aware passage selection keep fraction)
+  search <query> [--limit N] [--token-budget N] [--keep 0.3] [--focus TEXT] [--shared-budget] [--hybrid] [--candidates vec|union] [--scoring fusion|additive] [--include-drifted] [--include-untrusted] [--min-veracity <class|weight>] [--as-of T] [--expired] [--tree] Scored token retrieval (hybrid: vector+BM25, candidates: vec = vector index only, union = lexical+semantic union, scoring: fusion = cosine/BM25 fusion, additive = the get_context multi-factor scorer; tree: hierarchical reasoning; keep: T-610 focus-aware passage selection keep fraction; shared-budget: T-611 shared budget across results)
   reindex                       Rebuild the local vector index (.memory/index.json) for hybrid search
   embed [status|build|reindex]  Manage semantic embeddings (llama.cpp / OpenAI-compatible endpoint; opt-in)
-  recall [query] [--as-of T] [--expired] [--keep 0.3] [--focus TEXT] Search active/confirmed memories with filters
+  recall [query] [--as-of T] [--expired] [--keep 0.3] [--focus TEXT] [--shared-budget] Search active/confirmed memories with filters
   preflight [files...]           Speculative context for the files being edited
   project [name]                 Show or set the configured project identity
   projects [list|add|remove|open] Manage ~/.config/musememory/projects.json registry & launch Studio

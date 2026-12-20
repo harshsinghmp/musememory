@@ -14,19 +14,53 @@ import { resolveAgentFile, parseAgentMemoryContract } from "../agentcontract.ts"
 import { askMemoryQuestion } from "../intelligence/workflows.ts";
 import { buildHitReceipts, resolveHitReceipt, serializeScoredHitsWithReceipts } from "../retrieval/receipts.ts";
 import { focusScoredEntries } from "../context/focus.ts";
+import { applySharedBudgetToEntries } from "../context/shared.ts";
+import { produceSharedBudgetView, sharedBudgetPayload } from "../context/producers.ts";
 import { requireRoot, printEntry, usageError, fail, type ParsedArgs } from "./shared.ts";
 
-/** T-610: parse `--keep` (0 < keep <= 1) and `--focus` for passage selection. */
-function parseFocusFlags(flags: Record<string, string>): { keep?: number; focus?: string; error?: string } {
+/** T-610 + T-611: parse `--keep` (0 < keep <= 1), `--focus` and `--shared-budget`. */
+function parseFocusFlags(flags: Record<string, string>): {
+  keep?: number;
+  focus?: string;
+  sharedBudget: boolean;
+  error?: string;
+} {
   let keep: number | undefined;
   if (flags["keep"] !== undefined) {
     const numeric = Number(flags["keep"]);
     if (!Number.isFinite(numeric) || numeric <= 0 || numeric > 1) {
-      return { error: "--keep must be a number greater than 0 and at most 1" };
+      return { error: "--keep must be a number greater than 0 and at most 1", sharedBudget: false };
     }
     keep = numeric;
   }
-  return { keep, focus: flags["focus"] };
+  return {
+    keep,
+    focus: flags["focus"],
+    sharedBudget: flags["shared-budget"] === "true",
+  };
+}
+
+function applySharedBudget<
+  T extends { entry: { id: string; content: string; content_hash?: string } },
+>(
+  ctx: { store: Parameters<typeof produceSharedBudgetView>[0] },
+  results: T[],
+  focus: string,
+  opts: { keep?: number; tokenBudget?: number; source: string; project?: string },
+) {
+  const view = produceSharedBudgetView(
+    ctx.store,
+    results.map((r) => ({ id: r.entry.id, content: r.entry.content ?? "" })),
+    focus,
+    {
+      keep: opts.keep,
+      tokenBudget: opts.tokenBudget,
+      source: opts.source,
+      project: opts.project,
+      about: focus,
+    },
+  );
+  return { view, results: applySharedBudgetToEntries(results, view.selection) };
 }
 
 export async function handleContextCommand({ positional, flags }: ParsedArgs): Promise<number> {
@@ -247,7 +281,17 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
     if (!hybrid) {
       console.error("no vector index found — run 'memory reindex' first; falling back to live scoring");
     } else {
-      const focusedHybrid = focusScoredEntries(hybrid, focus, focusFlags.keep);
+      const shared = focusFlags.sharedBudget
+        ? applySharedBudget(ctx, hybrid, focus, {
+            keep: focusFlags.keep,
+            tokenBudget,
+            source: "search",
+            project: flags["project"],
+          })
+        : null;
+      const focusedHybrid = shared
+        ? shared.results
+        : focusScoredEntries(hybrid, focus, focusFlags.keep);
       if (flags["json"] === "true") {
         const asScored = focusedHybrid.map((r) => ({ entry: r.entry, score: r.score }));
         console.log(
@@ -256,11 +300,16 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
               results: serializeScoredHitsWithReceipts(asScored, ctx.memoryDir),
               source: "hybrid",
               count: focusedHybrid.length,
+              ...(shared ? { shared_budget: sharedBudgetPayload(shared.view) } : {}),
             },
             null,
             2,
           ),
         );
+        return 0;
+      }
+      if (shared) {
+        console.log(shared.view.text);
         return 0;
       }
       const asScored = focusedHybrid.map((r) => ({ entry: r.entry, score: r.score }));
@@ -292,7 +341,17 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
     status: flags["status"],
     verified: flags["verified"] === "true",
   });
-  const focusedSearchResults = focusScoredEntries(res.results, focus, focusFlags.keep);
+  const sharedSearch = focusFlags.sharedBudget
+    ? applySharedBudget(ctx, res.results, focus, {
+        keep: focusFlags.keep,
+        tokenBudget,
+        source: "search",
+        project: flags["project"],
+      })
+    : null;
+  const focusedSearchResults = sharedSearch
+    ? sharedSearch.results
+    : focusScoredEntries(res.results, focus, focusFlags.keep);
   if (flags["json"] === "true") {
     console.log(
       JSON.stringify(
@@ -302,11 +361,16 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
           stale: res.stale,
           total_tokens_used: res.totalTokensUsed ?? 0,
           count: focusedSearchResults.length,
+          ...(sharedSearch ? { shared_budget: sharedBudgetPayload(sharedSearch.view) } : {}),
         },
         null,
         2,
       ),
     );
+    return 0;
+  }
+  if (sharedSearch) {
+    console.log(sharedSearch.view.text);
     return 0;
   }
   const receipts = buildHitReceipts(focusedSearchResults, ctx.memoryDir);
@@ -355,7 +419,17 @@ export async function handleRecallCommand({ positional, flags }: ParsedArgs): Pr
     verified: flags["verified"] === "true",
     associative: flags["associative"] === "true",
   });
-  const focusedRecallResults = focusScoredEntries(res.results, focus, focusFlags.keep);
+  const sharedRecall = focusFlags.sharedBudget
+    ? applySharedBudget(ctx, res.results, focus, {
+        keep: focusFlags.keep,
+        tokenBudget,
+        source: "recall",
+        project: flags["project"],
+      })
+    : null;
+  const focusedRecallResults = sharedRecall
+    ? sharedRecall.results
+    : focusScoredEntries(res.results, focus, focusFlags.keep);
   if (flags["json"] === "true") {
     console.log(
       JSON.stringify(
@@ -365,11 +439,20 @@ export async function handleRecallCommand({ positional, flags }: ParsedArgs): Pr
           source: res.source,
           stale: res.stale,
           total_tokens_used: res.totalTokensUsed ?? 0,
+          ...(sharedRecall ? { shared_budget: sharedBudgetPayload(sharedRecall.view) } : {}),
         },
         null,
         2,
       ),
     );
+    return 0;
+  }
+  if (sharedRecall) {
+    console.log(sharedRecall.view.text);
+    if (res.associated && res.associated.length > 0) {
+      console.log("associated:");
+      for (const node of res.associated) console.log(`  ${node.id} (depth ${node.depth})`);
+    }
     return 0;
   }
   const receipts = buildHitReceipts(focusedRecallResults, ctx.memoryDir);

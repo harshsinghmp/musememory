@@ -45,6 +45,8 @@ import { buildPageIndex, searchPageIndex, loadPageIndex, deletePageIndex } from 
 import { recordRetrievals } from "../../quality/index.ts";
 import { recoverOriginal } from "../../context/recover.ts";
 import { focusScoredEntries } from "../../context/focus.ts";
+import { applySharedBudgetToEntries } from "../../context/shared.ts";
+import { produceSharedBudgetView, sharedBudgetPayload } from "../../context/producers.ts";
 import { ANNOTATED_TOOL_CATALOG } from "../annotations.ts";
 import type { MemoryEntry } from "../../types.ts";
 import type { ScoredEntry } from "../../retrieval/contracts.ts";
@@ -304,7 +306,24 @@ export async function handleRetrievalTool(
         const ids = res.results.map((r) => r.entry.id);
         enqueueWrites([() => recordRetrievals(activeStore, ids)]);
       }
-      const focusedResults = focusScoredEntries(res.results, focus, keep);
+      const sharedView =
+        a.shared_budget === true
+          ? produceSharedBudgetView(
+              activeStore,
+              res.results.map((r) => ({ id: r.entry.id, content: r.entry.content ?? "" })),
+              focus,
+              {
+                keep,
+                tokenBudget: typeof a.token_budget === "number" ? a.token_budget : undefined,
+                source: name,
+                project: a.project ? String(a.project) : undefined,
+                about: focus,
+              },
+            )
+          : null;
+      const focusedResults = sharedView
+        ? applySharedBudgetToEntries(res.results, sharedView.selection)
+        : focusScoredEntries(res.results, focus, keep);
       // #495: the `at_time` branch returns the same object shape minus
       // `withheld`, so it shares the search output schema.
       return toolResultStructured({
@@ -318,6 +337,7 @@ export async function handleRetrievalTool(
         no_confident_match: res.no_confident_match ?? false,
         as_of: res.as_of,
         undetermined: res.undetermined ? serializeScoredEntries(res.undetermined, activeMemoryDir) : undefined,
+        ...(sharedView ? { shared_budget: sharedBudgetPayload(sharedView) } : {}),
       });
     }
     const mode = a.hybrid === true ? "hybrid" : a.tree === true ? "tree" : "auto";
@@ -343,7 +363,24 @@ export async function handleRetrievalTool(
       enqueueWrites([() => recordRetrievals(activeStore, ids)]);
     }
 
-    const focusedResults = focusScoredEntries(res.results, focus, keep);
+    const sharedView =
+      a.shared_budget === true
+        ? produceSharedBudgetView(
+            activeStore,
+            res.results.map((r) => ({ id: r.entry.id, content: r.entry.content ?? "" })),
+            focus,
+            {
+              keep,
+              tokenBudget: typeof a.token_budget === "number" ? a.token_budget : undefined,
+              source: name,
+              project: a.project ? String(a.project) : undefined,
+              about: focus,
+            },
+          )
+        : null;
+    const focusedResults = sharedView
+      ? applySharedBudgetToEntries(res.results, sharedView.selection)
+      : focusScoredEntries(res.results, focus, keep);
     // #495: the full-store branch also reports the memories the trust gates
     // withheld; `withheld` is optional in the output schema for exactly this
     // reason (the `at_time` branch above does not set it).
@@ -359,6 +396,7 @@ export async function handleRetrievalTool(
       as_of: res.as_of,
       undetermined: res.undetermined ? serializeScoredEntries(res.undetermined, activeMemoryDir) : undefined,
       withheld: res.withheld,
+      ...(sharedView ? { shared_budget: sharedBudgetPayload(sharedView) } : {}),
     });
   }
   case "graph_status": {

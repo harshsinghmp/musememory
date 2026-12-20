@@ -19,6 +19,15 @@ import {
   type ContractLevel,
 } from "./contract.ts";
 import { handleFor, putOriginal } from "./originals.ts";
+import {
+  selectSharedBudgetPassages,
+  sharedBudgetKeptPhrase,
+  sharedBudgetNotes,
+  type SharedBudgetEntry,
+  type SharedBudgetOptions,
+  type SharedBudgetSelection,
+} from "./shared.ts";
+import type { FocusMethod } from "./focus.ts";
 
 export interface ShortenInput {
   /** The full original text. */
@@ -112,5 +121,104 @@ export function produceShortenedView(store: Store, input: ShortenInput): Shorten
     handle: put.stored ? handle : null,
     stored: put.stored,
     contract,
+  };
+}
+
+export interface SharedBudgetView {
+  selection: SharedBudgetSelection;
+  /** Contract footer, or null when the selection made no change. */
+  note: string | null;
+  handle: string | null;
+  stored: boolean;
+  /** Grouped view plus footer when changed; unchanged multi-memory text otherwise. */
+  text: string;
+}
+
+export interface SharedBudgetProduceOptions extends SharedBudgetOptions {
+  source: string;
+  project?: string;
+  about?: string;
+}
+
+/**
+ * T-611: run shared-budget selection across `entries` and, when it changes
+ * anything, store the original and produce the level-3 contract footer with
+ * the recovery handle alongside the grouped view.
+ */
+export function produceSharedBudgetView(
+  store: Store,
+  entries: SharedBudgetEntry[],
+  focus: string,
+  options: SharedBudgetProduceOptions,
+): SharedBudgetView {
+  const selection = selectSharedBudgetPassages(entries, focus, {
+    keep: options.keep,
+    tokenBudget: options.tokenBudget,
+    maxUnitTokens: options.maxUnitTokens,
+    joinTokens: options.joinTokens,
+  });
+  if (!selection.changed) {
+    return { selection, note: null, handle: null, stored: false, text: selection.text };
+  }
+  const produced = produceShortenedView(store, {
+    text: selection.originalText,
+    shown: selection.text,
+    source: options.source,
+    project: options.project,
+    level: 3,
+    kind: "focused",
+    kept: sharedBudgetKeptPhrase(selection, entries.length),
+    omitted: { passages: selection.omittedPassages },
+    about: options.about,
+    notes: sharedBudgetNotes(selection),
+  });
+  return {
+    selection,
+    note: produced.note,
+    handle: produced.handle,
+    stored: produced.stored,
+    text: `${selection.text}\n\n${produced.note}`,
+  };
+}
+
+export interface SharedBudgetPayload {
+  text: string;
+  note: string | null;
+  handle: string | null;
+  changed: boolean;
+  reason: string;
+  method: FocusMethod;
+  keep: number;
+  budget_tokens: number;
+  tokens_before: number;
+  tokens_after: number;
+  total_passages: number;
+  kept_passages: number;
+  omitted_passages: number;
+  repeated_passages: number;
+  empty_memory_ids: string[];
+  kept_memory_ids: string[];
+}
+
+/** Wire representation of a shared-budget view for MCP/CLI JSON output. */
+export function sharedBudgetPayload(view: SharedBudgetView): SharedBudgetPayload {
+  const s = view.selection;
+  return {
+    text: view.text,
+    note: view.note,
+    handle: view.handle,
+    changed: s.changed,
+    reason: s.reason,
+    method: s.method,
+    keep: s.keep,
+    budget_tokens: s.budgetTokens,
+    tokens_before: s.tokensBefore,
+    tokens_after: s.tokensAfter,
+    total_passages: s.totalPassages,
+    kept_passages: s.keptPassages,
+    omitted_passages: s.omittedPassages,
+    repeated_passages: s.repeatedPassages,
+    empty_memory_ids: s.emptyMemoryIds,
+    kept_memory_ids: s.keptMemoryIds,
   };
 }

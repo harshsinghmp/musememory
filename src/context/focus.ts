@@ -44,6 +44,18 @@ export interface FocusUnit {
   score: number;
 }
 
+/** A parsed unit before selection, with its heading linkage and no score. */
+export interface PreparedFocusUnit {
+  index: number;
+  kind: "heading" | "paragraph" | "code";
+  text: string;
+  tokens: number;
+  /** Nearest preceding heading index (own index for headings). */
+  headingIndex: number | null;
+  /** Heading text folded into the unit's scoring document. */
+  heading: string;
+}
+
 export interface FocusSelectionResult {
   /** The focused text, or the original when nothing was omitted. */
   text: string;
@@ -77,15 +89,9 @@ interface RawUnit {
   tokens: number;
 }
 
-interface InternalUnit extends RawUnit {
-  index: number;
-  /** Index of the nearest preceding heading (own index for headings). */
-  headingIndex: number | null;
-  /** Heading text folded into the unit's scoring document. */
-  heading: string;
-}
+type InternalUnit = PreparedFocusUnit;
 
-function estimateTokens(text: string): number {
+export function estimateTokens(text: string): number {
   if (!text || text.trim().length === 0) return 0;
   return Math.max(1, Math.ceil(text.length / 4));
 }
@@ -232,6 +238,122 @@ function unchangedResult(
 }
 
 /**
+ * Parse `text` into scoring units without selecting anything. `startIndex`
+ * lets a multi-document caller concatenate several entries while keeping
+ * heading links and indices globally unique.
+ */
+export function prepareFocusUnits(
+  text: string,
+  options: { maxUnitTokens?: number; startIndex?: number } = {},
+): PreparedFocusUnit[] {
+  const maxUnitTokens =
+    options.maxUnitTokens && options.maxUnitTokens > 0
+      ? options.maxUnitTokens
+      : DEFAULT_MAX_UNIT_TOKENS;
+  const startIndex = Number.isFinite(options.startIndex) ? Number(options.startIndex) : 0;
+  const raw = parseRawUnits(typeof text === "string" ? text : "");
+  const expanded = raw.flatMap((u) => splitOversized(u, maxUnitTokens));
+  const units: PreparedFocusUnit[] = [];
+  let lastHeading: number | null = null;
+  for (let i = 0; i < expanded.length; i++) {
+    const u = expanded[i];
+    const index = startIndex + i;
+    if (u.kind === "heading") lastHeading = index;
+    units.push({
+      ...u,
+      index,
+      headingIndex: u.kind === "heading" ? index : lastHeading,
+      heading: "",
+    });
+  }
+  const headingText = new Map<number, string>();
+  for (const u of units) {
+    if (u.kind === "heading") headingText.set(u.index, u.text);
+  }
+  for (const u of units) {
+    u.heading =
+      u.kind === "heading"
+        ? u.text
+        : u.headingIndex != null
+          ? headingText.get(u.headingIndex) ?? ""
+          : "";
+  }
+  return units;
+}
+
+export interface FocusScoringOptions {
+  /**
+   * Contiguous index groups (start, endExclusive) that limit the 0.3 neighbor
+   * boost to one document. Omit to treat the whole unit array as one document.
+   */
+  neighborGroups?: Array<[number, number]>;
+}
+
+/**
+ * Score prepared units against `focus` on one scale. Both signals are
+ * standardized across the supplied units, so a multi-document caller gets one
+ * comparable ranking. Returns scores aligned with `units` array order.
+ */
+export function scoreFocusUnits(
+  units: PreparedFocusUnit[],
+  focus: string,
+  options: FocusScoringOptions = {},
+): { scores: number[]; method: FocusMethod } {
+  const focusTokens = tokenize(focus);
+  if (units.length === 0) return { scores: [], method: "none" };
+  if (focusTokens.length === 0) {
+    return { scores: units.map(() => 0), method: "none" };
+  }
+
+  const docs = units.map((u) =>
+    tokenize(u.kind === "heading" ? u.text : `${u.heading}\n${u.text}`),
+  );
+
+  let method: FocusMethod = "hashed-trigram+bm25";
+  let cosine: number[];
+  try {
+    const focusVec = embed(focus);
+    cosine = units.map((u) =>
+      cosineSimilarity(
+        focusVec,
+        embed(u.kind === "heading" ? u.text : `${u.heading}\n${u.text}`),
+      ),
+    );
+  } catch {
+    method = "bm25-only";
+    cosine = units.map(() => 0);
+  }
+
+  const bm25Raw = bm25Scores(docs, focusTokens);
+  let bm25Neighbor: number[];
+  if (options.neighborGroups && options.neighborGroups.length > 0) {
+    bm25Neighbor = bm25Raw.slice();
+    for (const [start, end] of options.neighborGroups) {
+      for (let i = Math.max(0, start); i < Math.min(end, bm25Raw.length); i++) {
+        const prev = i > start ? bm25Raw[i - 1] : 0;
+        const next = i + 1 < end ? bm25Raw[i + 1] : 0;
+        bm25Neighbor[i] = bm25Raw[i] + NEIGHBOR_BOOST * Math.max(prev, next);
+      }
+    }
+  } else {
+    bm25Neighbor = bm25Raw.map((score, i) => {
+      const prev = i > 0 ? bm25Raw[i - 1] : 0;
+      const next = i < bm25Raw.length - 1 ? bm25Raw[i + 1] : 0;
+      return score + NEIGHBOR_BOOST * Math.max(prev, next);
+    });
+  }
+
+  const zCos = method === "bm25-only" ? units.map(() => 0) : zScores(cosine);
+  const zBm25 = zScores(bm25Neighbor);
+  const scores = units.map((_, i) =>
+    method === "bm25-only"
+      ? zBm25[i]
+      : COSINE_WEIGHT * zCos[i] + BM25_WEIGHT * zBm25[i],
+  );
+  return { scores, method };
+}
+
+/**
  * Select the passages of `text` that best answer `focus` under `keep`.
  * Pure and deterministic: same text + focus + options always yields the same
  * bytes. See the module header for the signal blend and budget contract.
@@ -254,24 +376,7 @@ export function selectFocusedPassages(
 
   const tokensBefore = estimateTokens(original);
   const budgetTokens = Math.floor(tokensBefore * keep);
-  const raw = parseRawUnits(original);
-  const expanded = raw.flatMap((u) => splitOversized(u, maxUnitTokens));
-  const units: InternalUnit[] = [];
-  let lastHeading: number | null = null;
-  for (let i = 0; i < expanded.length; i++) {
-    const u = expanded[i];
-    if (u.kind === "heading") lastHeading = i;
-    units.push({
-      ...u,
-      index: i,
-      headingIndex: u.kind === "heading" ? i : lastHeading,
-      heading: "",
-    });
-  }
-  for (const u of units) {
-    if (u.kind === "heading") u.heading = u.text;
-    else if (u.headingIndex != null) u.heading = units[u.headingIndex]?.heading ?? "";
-  }
+  const units = prepareFocusUnits(original, { maxUnitTokens });
 
   const makePublicUnits = (scores: number[], selected?: Set<number>): FocusUnit[] =>
     units.map((u) => ({
@@ -291,38 +396,7 @@ export function selectFocusedPassages(
     return passThrough("none");
   }
 
-  const scoreDocs = units.map((u) =>
-    tokenize(u.kind === "heading" ? u.text : `${u.heading}\n${u.text}`),
-  );
-
-  let method: FocusMethod = "hashed-trigram+bm25";
-  let cosine: number[];
-  try {
-    const focusVec = embed(focus);
-    cosine = units.map((u) =>
-      cosineSimilarity(
-        focusVec,
-        embed(u.kind === "heading" ? u.text : `${u.heading}\n${u.text}`),
-      ),
-    );
-  } catch {
-    method = "bm25-only";
-    cosine = units.map(() => 0);
-  }
-
-  const bm25Raw = bm25Scores(scoreDocs, focusTokens);
-  const bm25Neighbor = bm25Raw.map((score, i) => {
-    const prev = i > 0 ? bm25Raw[i - 1] : 0;
-    const next = i < bm25Raw.length - 1 ? bm25Raw[i + 1] : 0;
-    return score + NEIGHBOR_BOOST * Math.max(prev, next);
-  });
-  const zCos = method === "bm25-only" ? units.map(() => 0) : zScores(cosine);
-  const zBm25 = zScores(bm25Neighbor);
-  const blend = units.map((_, i) =>
-    method === "bm25-only"
-      ? zBm25[i]
-      : COSINE_WEIGHT * zCos[i] + BM25_WEIGHT * zBm25[i],
-  );
+  const { scores: blend, method } = scoreFocusUnits(units, focus);
 
   const headingUnits = units.filter((u) => u.kind === "heading");
   const headingCost = headingUnits.reduce((sum, u) => sum + u.tokens, 0);
