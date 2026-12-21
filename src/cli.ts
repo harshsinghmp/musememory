@@ -94,6 +94,7 @@ import { handleAdrCommand } from "./cli/adr.ts";
 import { handleMetricsCommand, handleTracesCommand } from "./cli/observability.ts";
 import { handlePlaybookCommand } from "./cli/playbook.ts";
 import { handleConflictsCommand } from "./cli/conflicts.ts";
+import { handleContradictionsCommand } from "./cli/contradictions.ts";
 import { handleSyncCommand } from "./cli/sync.ts";
 import { handleMeshCommand } from "./cli/mesh.ts";
 import { handleBranchCommand, handleCheckoutCommand, handleBlameCommand, handleLsBranchesCommand } from "./cli/versioning.ts";
@@ -206,6 +207,7 @@ Ecosystem, Migration & Connectivity:
   mesh [query|check|link|unlink|propagate] Multi-repo & monorepo cross-project mesh
   health [--project P]         Run unified 5-pillar architectural health evaluation; --project scopes it to one memory project
   conflicts [--dry-run] [--llm] [--model M] Inspect recorded contradictions; --dry-run previews; --llm gives read-only advice
+  contradictions [<a> <b> | list | confirm <id> | reject <id>] [--json] Reviewable heuristic contradiction flags (never mutates memory rows)
   reconcile [--prune] [--stale] Reconcile orphaned & drifted code anchors across memories
   adr list [--status S] [--json] List Architecture Decision Records (proposed|accepted|superseded|rejected)
   adr create --title T --context C --decision D --consequences C [--status S] [--supersedes ID|N] [--number N]
@@ -446,6 +448,8 @@ export async function main(argv: string[]): Promise<number> {
       return handleAdrCommand(parsed);
     case "conflicts":
       return handleConflictsCommand(parsed);
+    case "contradictions":
+      return handleContradictionsCommand(parsed);
     case "reconcile":
       return handleReconcileCommand(parsed);
     case "benchmark":

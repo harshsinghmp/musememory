@@ -363,3 +363,18 @@ Before releasing or merging features interacting with temporal memory and contra
 - [x] **Federation Dedup**: Verify canonical pair hashing in mesh handshakes (`bun test test/federation_handshake.test.ts`).
 - [x] **Veracity Rank Boosts**: Verify user inputs receive +0.15 boost and break ties over agent inferences (`bun test test/veracity_ranking.test.ts`).
 - [x] **Evidence Age Capping**: Verify `src_ts` restricts freshness decay (`bun test test/src_ts_evidence_age.test.ts`).
+
+---
+
+## Reviewable Contradiction Flags (`T-619`)
+
+Fuzzy lexical contradictions (`>= 2` shared terms plus differing negation cues) can be queued in `contradiction_flags` without ever overwriting or deleting either memory row:
+
+```bash
+memory contradictions <id_a> <id_b>       # order-independent; records a pending flag
+memory contradictions list [--status S]   # inspect pending/confirmed/rejected flags
+memory contradictions confirm <flag-id>   # idempotent; keeps both rows, records open conflict
+memory contradictions reject <flag-id>    # idempotent; keeps both rows
+```
+
+Output always labels the result **heuristic only** (not a truth claim).

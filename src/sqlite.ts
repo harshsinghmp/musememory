@@ -338,6 +338,23 @@ function initSchema(db: SqliteDatabase): void {
     CREATE INDEX IF NOT EXISTS idx_context_originals_renewed ON context_originals(renewed_at);
   `);
 
+  // T-619: reviewable contradiction flags (never mutate memory rows).
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS contradiction_flags (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      id_a TEXT NOT NULL,
+      id_b TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      shared_terms TEXT NOT NULL DEFAULT '[]',
+      negation_differs INTEGER NOT NULL DEFAULT 0,
+      reason TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      reviewed_at TEXT,
+      UNIQUE(id_a, id_b)
+    );
+    CREATE INDEX IF NOT EXISTS idx_contradiction_flags_status ON contradiction_flags(status);
+  `);
+
   // T-402: Only create indexes on post-v0 columns if those columns actually exist (or have been migrated)
   try {
     const cols = db.query<{ name: string }>(`PRAGMA table_info(memories)`).all().map((c) => c.name);
