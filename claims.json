@@ -14,8 +14,8 @@
     "networkMillis": 300
   },
   "tests": {
-    "count": 2292,
-    "assertions": 137413,
+    "count": 2295,
+    "assertions": 137421,
     "files": 340
   }
 }

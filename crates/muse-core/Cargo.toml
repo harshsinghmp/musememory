@@ -3,7 +3,7 @@ name = "muse-core"
 version = "0.1.0"
 edition = "2021"
 description = "Optional native Rust FFI accelerator for musememory (cosine top-k, SHA-256, secret scanning)"
-license = "MIT"
+license-file = "../../LICENSE"
 
 [lib]
 name = "muse_core"

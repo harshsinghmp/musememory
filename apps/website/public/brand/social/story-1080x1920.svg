@@ -48,35 +48,35 @@
   <text x="540.0" y="987.3" text-anchor="middle" font-family="Inter" font-size="84.0" font-weight="800" letter-spacing="-1.68" fill="#e8ecf8">it a memory that</text>
   <text x="540.0" y="1083.0" text-anchor="middle" font-family="Inter" font-size="84.0" font-weight="800" letter-spacing="-1.68" fill="#e8ecf8">lasts.</text>
   <g>
-    <rect x="177.0" y="1270.0" width="217.6" height="60.0"
+    <rect x="139.8" y="1270.0" width="217.6" height="60.0"
       rx="30.0" fill="#101624" fill-opacity="0.85" stroke="#4fd6e0" stroke-opacity="0.34" stroke-width="1.2"/>
-    <circle cx="200.0" cy="1300.0" r="4.8" fill="#4fd6e0"/>
-    <text x="211.0" y="1307.2"
+    <circle cx="162.8" cy="1300.0" r="4.8" fill="#4fd6e0"/>
+    <text x="173.8" y="1307.2"
       font-family="Inter" font-size="20" font-weight="500" fill="#e8ecf8">sub-2ms recall</text>
   </g>
   <g>
-    <rect x="412.6" y="1270.0" width="192.8" height="60.0"
+    <rect x="375.4" y="1270.0" width="192.8" height="60.0"
       rx="30.0" fill="#101624" fill-opacity="0.85" stroke="#8b7cf7" stroke-opacity="0.34" stroke-width="1.2"/>
-    <circle cx="435.6" cy="1300.0" r="4.8" fill="#8b7cf7"/>
-    <text x="446.6" y="1307.2"
+    <circle cx="398.4" cy="1300.0" r="4.8" fill="#8b7cf7"/>
+    <text x="409.4" y="1307.2"
       font-family="Inter" font-size="20" font-weight="500" fill="#e8ecf8">runs offline</text>
   </g>
   <g>
-    <rect x="623.4" y="1270.0" width="81.2" height="60.0"
+    <rect x="586.2" y="1270.0" width="155.6" height="60.0"
       rx="30.0" fill="#101624" fill-opacity="0.85" stroke="#5fd39a" stroke-opacity="0.34" stroke-width="1.2"/>
-    <circle cx="646.4" cy="1300.0" r="4.8" fill="#5fd39a"/>
-    <text x="657.4" y="1307.2"
-      font-family="Inter" font-size="20" font-weight="500" fill="#e8ecf8">MIT</text>
+    <circle cx="609.2" cy="1300.0" r="4.8" fill="#5fd39a"/>
+    <text x="620.2" y="1307.2"
+      font-family="Inter" font-size="20" font-weight="500" fill="#e8ecf8">MITNC-1.0</text>
   </g>
   <g>
-    <rect x="722.6" y="1270.0" width="180.4" height="60.0"
+    <rect x="759.8" y="1270.0" width="180.4" height="60.0"
       rx="30.0" fill="#101624" fill-opacity="0.85" stroke="#f5b455" stroke-opacity="0.34" stroke-width="1.2"/>
-    <circle cx="745.6" cy="1300.0" r="4.8" fill="#f5b455"/>
-    <text x="756.6" y="1307.2"
-      font-family="Inter" font-size="20" font-weight="500" fill="#e8ecf8">1,886 tests</text>
+    <circle cx="782.8" cy="1300.0" r="4.8" fill="#f5b455"/>
+    <text x="793.8" y="1307.2"
+      font-family="Inter" font-size="20" font-weight="500" fill="#e8ecf8">2,295 tests</text>
   </g>
   <rect x="90" y="1450" width="900" height="2" fill="url(#rule)" opacity="0.55"/>
   <text x="540.0" y="1520.0" text-anchor="middle" font-family="IBM Plex Mono" font-size="28.0" font-weight="500" fill="#9aa5c3">npx musememory connect</text>
-  <text x="540.0" y="1600.0" text-anchor="middle" font-family="Inter" font-size="22.0" font-weight="500" fill="#8791ad">Runs on your machine. MIT. No account.</text>
+  <text x="540.0" y="1600.0" text-anchor="middle" font-family="Inter" font-size="22.0" font-weight="500" fill="#8791ad">Runs on your machine. MITNC-1.0. No account.</text>
 
 </svg>

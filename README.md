@@ -20,10 +20,10 @@
 ![AST Graph](https://img.shields.io/badge/AST-CodeGraph_%26_Graphify-orange?style=for-the-badge&logo=diagram-project&logoColor=white)
 ![Architecture](https://img.shields.io/badge/Storage-Zero--Daemon_%2F_Local--First-0D9488?style=for-the-badge)
 
-![CI Tests](https://img.shields.io/badge/Tests-2292%20Passed-brightgreen?style=for-the-badge&logo=checkmarx)
+![CI Tests](https://img.shields.io/badge/Tests-2295%20Passed-brightgreen?style=for-the-badge&logo=checkmarx)
 ![Security](https://img.shields.io/badge/Security-Vibeguard_Zero--Leak-DC2626?style=for-the-badge&logo=shield)
 ![Agent Coverage](https://img.shields.io/badge/Agents-Majority%20Supported-4F46E5?style=for-the-badge&logo=openai)
-![License](https://img.shields.io/badge/License-MIT-9333EA?style=for-the-badge)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg?style=for-the-badge)](LICENSE)
 
 **Persistent, local-first memory for AI agents and the projects they work on.**
 
@@ -60,7 +60,7 @@ has since changed.
 | **Requires** | Node.js ≥ 18 or Bun ≥ 1.2 — nothing else |
 | **Storage** | `.memory/` (project) + `~/.memory/` (global) |
 | **Data leaves your machine** | Never |
-| **Cost** | Free, MIT, no telemetry |
+| **Cost** | Free, MITNC-1.0 (source-available), no telemetry |
 
 ---
 
@@ -808,7 +808,7 @@ memory user set "- Prefers TypeScript, Bun, and ultra terse responses"
 
 ```bash
 bun install
-bun test          # 2292 pass, 0 fail, 137413 assertions across 340 files
+bun test          # 2295 pass, 0 fail, 137421 assertions across 340 files
 bun run typecheck # 0 static type errors
 bun run build     # Clean bundled distribution build (dist/index.js)
 ```
@@ -860,4 +860,6 @@ and ships as a pull request from `dev` to `main`.
 
 ## 📜 License
 
-MIT License. Built for the AI Developer Ecosystem.
+Licensed under the [MIT + NO CLAUDE License (`MITNC-1.0`)](LICENSE) (`LicenseRef-MITNC-1.0`, from [the-shop/mitnc](https://github.com/the-shop/mitnc)).
+
+`MITNC-1.0` is a **source-available** license (not OSI open-source): it grants permissive MIT-style terms to everyone **except** Anthropic, PBC and its affiliates, personnel acting on its behalf, and automated systems/crawlers/models operated by Anthropic, PBC or its affiliates, and reserves text-and-data-mining rights (including under EU Directive 2019/790 Art. 4(3)). Third-party dependencies retain their own upstream licenses.
