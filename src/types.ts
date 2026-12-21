@@ -472,7 +472,8 @@ export type AuditOperation =
   | "context_original_put"
   | "context_original_forget"
   | "evidence_compact"
-  | "preflight_override";
+  | "preflight_override"
+  | "knowledge_edit";
 
 export interface AuditEntry {
   seq?: number;

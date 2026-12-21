@@ -16,6 +16,7 @@
 ---
 
 - **Compression contracts (`T-601`–`T-608`, `T-612`, `T-614`)**: shortened views emit `[muse: level N, ...]`; originals are recoverable via `memory_more` / `memory_query`; `src/context/rerun.ts` (`checkOrRecordRerun`, `recordRerunCompaction`) returns a one-line pointer for byte-identical in-session reruns within 2 h unless compacted, forgotten, or secret-bearing.
+- **Knowledge context packs (`T-623`)**: `memory knowledge import|review|export` imports external exports strictly as `proposed`, exports only human-approved `internal` statements inside `<memory-context data-not-instructions="true">`, keeps `sensitive` rows out of packs, writes content-free `knowledge_edit` audit rows on edits, and treats `readKnowledgePack` as an honest-client filter only (not a security boundary).
 
 ---
 

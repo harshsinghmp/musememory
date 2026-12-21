@@ -355,6 +355,28 @@ function initSchema(db: SqliteDatabase): void {
     CREATE INDEX IF NOT EXISTS idx_contradiction_flags_status ON contradiction_flags(status);
   `);
 
+  // T-623: reviewable knowledge context packs (nothing visible before human review).
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS knowledge_statements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      memory_id TEXT NOT NULL,
+      project TEXT NOT NULL,
+      source_platform TEXT NOT NULL,
+      ingestion_method TEXT NOT NULL,
+      source_hash TEXT NOT NULL,
+      statement TEXT NOT NULL,
+      masked_excerpt TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'proposed',
+      sensitivity TEXT,
+      version INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      reviewed_at TEXT,
+      updated_at TEXT NOT NULL,
+      UNIQUE(memory_id, source_hash)
+    );
+    CREATE INDEX IF NOT EXISTS idx_knowledge_project_status ON knowledge_statements(project, status);
+  `);
+
   // T-402: Only create indexes on post-v0 columns if those columns actually exist (or have been migrated)
   try {
     const cols = db.query<{ name: string }>(`PRAGMA table_info(memories)`).all().map((c) => c.name);
