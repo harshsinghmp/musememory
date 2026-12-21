@@ -1,4 +1,5 @@
 import type { Store } from "./store.ts";
+import { getSettings } from "./settings/index.ts";
 import { list, get, noteAccess } from "./store.ts";
 import type { MemoryEntry, VeracityClass } from "./types.ts";
 import { nowIso } from "./store.ts";
@@ -710,6 +711,14 @@ function queryContextImpl(
   withheld.push(...narrowed.withheld);
 
   const wantExplain = options.explain === true;
+  let useNormalized = options.normalizedScoring;
+  if (useNormalized === undefined) {
+    try {
+      useNormalized = getSettings(store.memoryDir ?? store.dir).retrieval?.normalizedScoring === true;
+    } catch {
+      useNormalized = false;
+    }
+  }
   const scored = sortCandidates(
     entries,
     queryTokens,
@@ -718,6 +727,7 @@ function queryContextImpl(
     options.workspaceRoot,
     validAsOfMs,
     wantExplain,
+    useNormalized,
   );
   const scoredUndetermined =
     options.as_of !== undefined && undeterminedEntries.length > 0
@@ -729,6 +739,7 @@ function queryContextImpl(
           options.workspaceRoot,
           validAsOfMs,
           wantExplain,
+          useNormalized,
         )
       : [];
 

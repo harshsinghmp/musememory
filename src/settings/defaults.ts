@@ -11,6 +11,7 @@ export const DEFAULT_SETTINGS: GlobalSettings = {
     hybridVectorWeight: 0.5,
     hybridTreeWeight: 0.5,
     nativeAcceleration: false,
+    normalizedScoring: false,
   },
   wiki: {
     autoCompile: false,

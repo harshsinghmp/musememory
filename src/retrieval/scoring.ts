@@ -20,6 +20,7 @@ import { computeIntentMultiplier, detectQueryIntent, type TaskIntent } from "./i
 import { computeEffectiveScore, computeReinforcementMultiplier } from "./effective_score.ts";
 import type { ScoredEntry } from "./contracts.ts";
 import { buildAdditiveExplain, type AdditiveExplainMeta, type ScoreAdjustment } from "./explain.ts";
+import { normalizeApplicableSignals } from "./normalized_scoring.ts";
 import { NON_TIME_RECENCY_WEIGHT, isTimeQuery } from "./time_query.ts";
 export {
   KNOWN_HASH_LANGUAGE_TOKENS,
@@ -873,13 +874,22 @@ export function sortCandidates(
   workspaceRoot?: string,
   asOf?: number,
   explain?: boolean,
+  normalizedScoring?: boolean,
 ): ScoredEntry[] {
   const fileVerificationCache = new Map<string, RuntimeVerificationVerdict>();
   const filePathCache = new Map<string, boolean>();
   const collectExplain = explain === true;
+  const useNormalized = normalizedScoring === true;
+  const collectMeta = collectExplain || useNormalized;
 
   type PendingCandidate = ScoredEntry & {
-    _explainState?: { factors: ScoreFactors; meta: AdditiveExplainMeta; whyRetrieved: string[] };
+    _explainState?: {
+      factors: ScoreFactors;
+      meta: AdditiveExplainMeta;
+      whyRetrieved: string[];
+      baseScore: number;
+      normalizedSignals?: ReturnType<typeof normalizeApplicableSignals>["signals"];
+    };
   };
 
   const scored: PendingCandidate[] = candidates
@@ -896,16 +906,42 @@ export function sortCandidates(
           filePathCache,
           asOf,
         },
-        collectExplain,
+        collectMeta,
         hasSemanticScore,
       );
       const whyRetrieved = deriveWhyRetrieved(factors, entry);
+      if (useNormalized && meta) {
+        const additive = buildAdditiveExplain({
+          entry,
+          factors,
+          meta,
+          whyRetrieved,
+          score: factors.totalScore,
+        });
+        const norm = normalizeApplicableSignals(additive.signals);
+        return {
+          entry,
+          score: norm.score,
+          why_retrieved: whyRetrieved,
+          ...(collectExplain
+            ? {
+                _explainState: {
+                  factors,
+                  meta,
+                  whyRetrieved,
+                  baseScore: norm.score,
+                  normalizedSignals: norm.signals,
+                },
+              }
+            : {}),
+        };
+      }
       if (collectExplain && meta) {
         return {
           entry,
           score: factors.totalScore,
           why_retrieved: whyRetrieved,
-          _explainState: { factors, meta, whyRetrieved },
+          _explainState: { factors, meta, whyRetrieved, baseScore: factors.totalScore },
         };
       }
       return {
@@ -925,14 +961,16 @@ export function sortCandidates(
       return (Number.isNaN(bC) ? 0 : bC) - (Number.isNaN(aC) ? 0 : aC);
     });
 
-  const reranked = conditionalRerank(scored);
+  const reranked = conditionalRerank(scored).map((item) =>
+    useNormalized ? { ...item, score: Math.max(0, Math.min(1, item.score)) } : item,
+  );
   if (!collectExplain) return reranked;
 
   return reranked.map((item) => {
     const state = item._explainState;
     if (!state) return item;
     const { _explainState: _, ...rest } = item;
-    const delta = item.score - state.factors.totalScore;
+    const delta = item.score - state.baseScore;
     const adjustments: ScoreAdjustment[] =
       Math.abs(delta) > 1e-12
         ? [
@@ -943,16 +981,32 @@ export function sortCandidates(
             },
           ]
         : [];
+    const baseExplain = buildAdditiveExplain({
+      entry: item.entry,
+      factors: state.factors,
+      meta: state.meta,
+      whyRetrieved: state.whyRetrieved,
+      score: item.score,
+      adjustments,
+    });
+    if (useNormalized && state.normalizedSignals) {
+      const signalsTotal = state.normalizedSignals.reduce((s, x) => s + x.contribution, 0);
+      return {
+        ...rest,
+        explain: {
+          ...baseExplain,
+          scorer: "normalized" as const,
+          score: item.score,
+          signals: state.normalizedSignals,
+          signals_total: signalsTotal,
+          adjustments,
+          adjustments_total: delta,
+        },
+      };
+    }
     return {
       ...rest,
-      explain: buildAdditiveExplain({
-        entry: item.entry,
-        factors: state.factors,
-        meta: state.meta,
-        whyRetrieved: state.whyRetrieved,
-        score: item.score,
-        adjustments,
-      }),
+      explain: baseExplain,
     };
   });
 }
