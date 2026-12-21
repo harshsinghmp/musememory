@@ -20,6 +20,7 @@ import { computeIntentMultiplier, detectQueryIntent, type TaskIntent } from "./i
 import { computeEffectiveScore, computeReinforcementMultiplier } from "./effective_score.ts";
 import type { ScoredEntry } from "./contracts.ts";
 import { buildAdditiveExplain, type AdditiveExplainMeta, type ScoreAdjustment } from "./explain.ts";
+import { NON_TIME_RECENCY_WEIGHT, isTimeQuery } from "./time_query.ts";
 export {
   KNOWN_HASH_LANGUAGE_TOKENS,
   isKnownHashLanguageToken,
@@ -477,10 +478,17 @@ function computeFactorsWithMeta(
   const effectiveRecencyDays = entry.src_ts ? Math.max(baseRecencyDays, srcRecencyDays) : baseRecencyDays;
   const cappedBySrcTs = Boolean(entry.src_ts && srcRecencyDays > baseRecencyDays);
 
-  const recencyDecay =
+  // T-618: recency gets full weight only when the query asks about time (or
+  // when browsing with an empty query); otherwise it retains 10% weight so
+  // newer weaker matches cannot outrank stronger older content.
+  const timeAsked = queryTokens.length > 0 && isTimeQuery(queryTokens);
+  const recencyWeight = queryTokens.length === 0 || timeAsked ? 1.0 : NON_TIME_RECENCY_WEIGHT;
+  const rawRecencyDecay =
     !isTimelessOrConstraint
       ? -0.05 * Math.min(Math.floor(effectiveRecencyDays / 30), 6)
       : 0;
+  const recencyDecay =
+    rawRecencyDecay === 0 ? 0 : Number((rawRecencyDecay * recencyWeight).toFixed(4));
 
   // Runtime trust verdict bonus/penalty (SOW-201, T-021 memoized)
   let trustAdjustment = 0;
@@ -688,6 +696,9 @@ function computeFactorsWithMeta(
       isTimelessOrConstraint,
       effectiveRecencyDays,
       cappedBySrcTs,
+      recencyWeight,
+      rawRecencyDecay,
+      timeAsked,
       hasAffectedPaths,
       runtimeVerdict,
       effectiveCount,

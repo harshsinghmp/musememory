@@ -530,7 +530,7 @@ describe("T-615: retrieval explain mode", () => {
       "    utilityBonus          n/a                      +0.000  not applicable (no recorded applications)",
       "    negativeWarningBonus  n/a                      +0.000  not applicable (not a negative memory)",
       "    timelessBoost         n/a                      +0.000  not applicable (not timeless or constraint)",
-      "    recencyDecay          w=1.00  s=0.000    +0.000  age=10d (0x30d bucket)",
+      "    recencyDecay          w=0.10  s=0.000    +0.000  age=10d (0x30d bucket), tie-breaker only (query asks nothing about time)",
       "    trustAdjustment       n/a                      +0.000  not applicable (no affected_paths)",
       "    veracityBonus         w=1.00  s=0.150    +0.150  class=user (weight=1)",
       "    frequencyScore        n/a                      +0.000  not applicable (no accesses or successful applications)",

@@ -146,6 +146,9 @@ export interface AdditiveExplainMeta {
   isTimelessOrConstraint: boolean;
   effectiveRecencyDays: number;
   cappedBySrcTs: boolean;
+  recencyWeight: number;
+  rawRecencyDecay: number;
+  timeAsked: boolean;
   hasAffectedPaths: boolean;
   runtimeVerdict?: RuntimeVerificationVerdict;
   effectiveCount: number;
@@ -489,11 +492,11 @@ export function buildAdditiveExplain(params: {
     !meta.isTimelessOrConstraint
       ? {
           factor: "recencyDecay",
-          weight: 1,
-          raw: factors.recencyDecay,
+          weight: meta.recencyWeight,
+          raw: meta.rawRecencyDecay,
           contribution: factors.recencyDecay,
           applicable: true,
-          evidence: `age=${Math.floor(meta.effectiveRecencyDays)}d (${Math.min(Math.floor(meta.effectiveRecencyDays / 30), 6)}x30d bucket)${meta.cappedBySrcTs ? ", capped by src_ts" : ""}`,
+          evidence: `age=${Math.floor(meta.effectiveRecencyDays)}d (${Math.min(Math.floor(meta.effectiveRecencyDays / 30), 6)}x30d bucket)${meta.cappedBySrcTs ? ", capped by src_ts" : ""}${meta.recencyWeight < 1 ? ", tie-breaker only (query asks nothing about time)" : meta.timeAsked ? ", time query (full recency weight)" : ""}`,
         }
       : naSignal("recencyDecay", "not applicable (timeless or constraint)"),
 
