@@ -364,6 +364,7 @@ propose → candidate → confirmed → superseded
 | Citation verification | every write with a code anchor | The write is **refused** under the default `fail_fast` policy if the cited file/symbol does not exist. Drift is flagged and stamped. |
 | Freshness gate | every recall | Memories whose anchors drifted are **withheld** and reported via `withheld_memories` + `freshness_notice`. They are never silently served. `include_drifted: true` returns them with a `⚠ FRESHNESS` provenance warning. |
 | Ingest sanitisation | import / harvest | Injected `<memory-context>` blocks and base64 payloads are stripped before the text is considered. |
+| Zero-content search abstention (`T-616`) | every non-empty text query | Rows without a positive content-similarity signal (content/title/graph-symbol overlap, explicit query path match, or precomputed dense semantic score clearing the existing scorer gate) are dropped before `limit` is applied; recency, importance, reinforcement, project tags, and task context alone cannot admit a row. Empty results return `insufficient_evidence` across CLI, MCP, and HTTP. Empty-text list/browse mode (`memory recall --recent`) is unchanged. **This removes zero-content matches only; it is not a calibrated confidence threshold.** |
 
 **Instruction-bearing writes.** OWASP LLM Top 10 2026 (LLM01) names memory
 persistence as a first-class injection path and Agentic ASI06 calls the same

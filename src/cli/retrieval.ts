@@ -14,6 +14,10 @@ import { resolveAgentFile, parseAgentMemoryContract } from "../agentcontract.ts"
 import { askMemoryQuestion } from "../intelligence/workflows.ts";
 import { buildHitReceipts, resolveHitReceipt, serializeScoredHitsWithReceipts, type SerializeHitsOptions } from "../retrieval/receipts.ts";
 import { buildIndexExplain, finalizeHitExplain, formatHitExplain } from "../retrieval/explain.ts";
+import {
+  INSUFFICIENT_EVIDENCE_REASON,
+  INSUFFICIENT_EVIDENCE_TEXT,
+} from "../retrieval/search_abstention.ts";
 import { focusScoredEntries } from "../context/focus.ts";
 import { applySharedBudgetToEntries } from "../context/shared.ts";
 import { produceSharedBudgetView, sharedBudgetPayload } from "../context/producers.ts";
@@ -318,6 +322,7 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
       candidateSource,
       scoring,
       explain,
+      requireContentMatch: true,
     });
     if (!hybrid) {
       console.error("no vector index found — run 'memory reindex' first; falling back to live scoring");
@@ -343,6 +348,7 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
         score: r.score,
         ...(r.explain ? { explain: r.explain } : {}),
       }));
+      const emptyHybrid = positional[0].trim().length > 0 && focusedHybrid.length === 0;
       if (flags["json"] === "true") {
         console.log(
           JSON.stringify(
@@ -350,12 +356,19 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
               results: serializeScoredHitsWithReceipts(asScored, ctx.memoryDir, explainOpts),
               source: "hybrid",
               count: focusedHybrid.length,
+              ...(emptyHybrid
+                ? { abstention_reason: INSUFFICIENT_EVIDENCE_REASON, message: INSUFFICIENT_EVIDENCE_TEXT }
+                : {}),
               ...(shared ? { shared_budget: sharedBudgetPayload(shared.view) } : {}),
             },
             null,
             2,
           ),
         );
+        return 0;
+      }
+      if (emptyHybrid) {
+        console.log(INSUFFICIENT_EVIDENCE_TEXT);
         return 0;
       }
       const receipts = buildHitReceipts(asScored, ctx.memoryDir);
@@ -445,6 +458,7 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
   const focusedSearchResults = sharedSearch
     ? sharedSearch.results
     : focusScoredEntries(res.results, focus, focusFlags.keep);
+  const emptySearch = positional[0].trim().length > 0 && focusedSearchResults.length === 0;
   if (flags["json"] === "true") {
     console.log(
       JSON.stringify(
@@ -454,12 +468,22 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
           stale: res.stale,
           total_tokens_used: res.totalTokensUsed ?? 0,
           count: focusedSearchResults.length,
+          ...(emptySearch
+            ? {
+                abstention_reason: res.abstention_reason ?? INSUFFICIENT_EVIDENCE_REASON,
+                message: res.message ?? INSUFFICIENT_EVIDENCE_TEXT,
+              }
+            : {}),
           ...(sharedSearch ? { shared_budget: sharedBudgetPayload(sharedSearch.view) } : {}),
         },
         null,
         2,
       ),
     );
+    return 0;
+  }
+  if (emptySearch) {
+    console.log(res.message ?? INSUFFICIENT_EVIDENCE_TEXT);
     return 0;
   }
   const receipts = buildHitReceipts(focusedSearchResults, ctx.memoryDir);
@@ -522,7 +546,8 @@ export async function handleSearchCommand({ positional, flags }: ParsedArgs): Pr
 export async function handleRecallCommand({ positional, flags }: ParsedArgs): Promise<number> {
   const ctx = requireRoot(flags);
   if (!ctx) return 1;
-  const query = positional[0] ?? "";
+  const recent = flags["recent"] === "true";
+  const query = recent && !positional[0] ? "" : (positional[0] ?? "");
   const limit = parseInt(flags["limit"] ?? String(DEFAULT_CONTEXT_LIMIT), 10) || DEFAULT_CONTEXT_LIMIT;
   const tokenBudget = flags["token-budget"] ? parseInt(flags["token-budget"], 10) : undefined;
   const focusFlags = parseFocusFlags(flags);
@@ -565,9 +590,18 @@ export async function handleRecallCommand({ positional, flags }: ParsedArgs): Pr
         project: flags["project"],
       })
     : null;
+  const orderedRecallResults =
+    recent && !query.trim()
+      ? [...res.results].sort((a, b) => {
+          const bTs = Date.parse(b.entry.updated_at || b.entry.created_at || "");
+          const aTs = Date.parse(a.entry.updated_at || a.entry.created_at || "");
+          return (Number.isNaN(bTs) ? 0 : bTs) - (Number.isNaN(aTs) ? 0 : aTs);
+        })
+      : res.results;
   const focusedRecallResults = sharedRecall
     ? sharedRecall.results
-    : focusScoredEntries(res.results, focus, focusFlags.keep);
+    : focusScoredEntries(orderedRecallResults, focus, focusFlags.keep);
+  const emptyRecall = query.trim().length > 0 && focusedRecallResults.length === 0;
   if (flags["json"] === "true") {
     console.log(
       JSON.stringify(
@@ -577,12 +611,22 @@ export async function handleRecallCommand({ positional, flags }: ParsedArgs): Pr
           source: res.source,
           stale: res.stale,
           total_tokens_used: res.totalTokensUsed ?? 0,
+          ...(emptyRecall
+            ? {
+                abstention_reason: res.abstention_reason ?? INSUFFICIENT_EVIDENCE_REASON,
+                message: res.message ?? INSUFFICIENT_EVIDENCE_TEXT,
+              }
+            : {}),
           ...(sharedRecall ? { shared_budget: sharedBudgetPayload(sharedRecall.view) } : {}),
         },
         null,
         2,
       ),
     );
+    return 0;
+  }
+  if (emptyRecall) {
+    console.log(res.message ?? INSUFFICIENT_EVIDENCE_TEXT);
     return 0;
   }
   const receipts = buildHitReceipts(focusedRecallResults, ctx.memoryDir);

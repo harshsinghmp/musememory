@@ -250,6 +250,7 @@ export function formatPromptContext(
   } else if (query.trim() && result.no_confident_match) {
     parts.push("### Relevant Memories & Learned Patterns");
     parts.push("_No confident prior memories matched this query._");
+    parts.push("_Insufficient evidence: no entries matched this query's content (removes zero-content matches only; not a calibrated confidence threshold)._");
     parts.push("");
   }
 

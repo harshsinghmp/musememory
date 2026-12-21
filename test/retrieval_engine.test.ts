@@ -26,7 +26,7 @@ describe("Adaptive RetrievalEngine & Query Planner", () => {
     const { root, memoryDir } = setupFixtureRoot();
     const store = openStore(memoryDir);
 
-    const ctx = RetrievalEngine.formatPromptContext(store, memoryDir, "rate limit", {
+    const ctx = RetrievalEngine.formatPromptContext(store, memoryDir, "auth token", {
       project: "aria",
     });
 

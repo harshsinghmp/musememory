@@ -9,6 +9,11 @@ import {
   getVeracityWeight,
 } from "./retrieval/validity.ts";
 import { gateServing } from "./retrieval/serving.ts";
+import {
+  INSUFFICIENT_EVIDENCE_REASON,
+  INSUFFICIENT_EVIDENCE_TEXT,
+  hasContentSimilaritySignal,
+} from "./retrieval/search_abstention.ts";
 import { startSpan } from "./observability/trace.ts";
 import { buildSafeFtsQuery } from "./sqlite.ts";
 import { expandAssociativeDetailed } from "./associative.ts";
@@ -528,6 +533,8 @@ function queryContextImpl(
         totalTokensUsed: 0,
         mode: "no_confident_match",
         no_confident_match: true,
+        abstention_reason: INSUFFICIENT_EVIDENCE_REASON,
+        message: INSUFFICIENT_EVIDENCE_TEXT,
         hidden_count: 0,
       };
     }
@@ -653,6 +660,27 @@ function queryContextImpl(
         // "invalid" entries are dropped
       }
       entries = validEntries;
+    }
+
+    // T-616: for non-empty text queries, remove rows with zero content-similarity
+    // signal BEFORE scoring and applying `limit`. Recency, salience, reinforcement,
+    // project tags, and caller task context cannot admit a row on their own.
+    // Empty-text browse/list mode (`queryTokens.length === 0`) is unchanged.
+    if (queryTokens.length > 0) {
+      entries = entries.filter((e) =>
+        hasContentSimilaritySignal(e, queryTokens, {
+          semanticScore: options.semanticScores?.get(e.id),
+        }),
+      );
+      if (undeterminedEntries.length > 0) {
+        const filteredUndetermined = undeterminedEntries.filter((e) =>
+          hasContentSimilaritySignal(e, queryTokens, {
+            semanticScore: options.semanticScores?.get(e.id),
+          }),
+        );
+        undeterminedEntries.length = 0;
+        undeterminedEntries.push(...filteredUndetermined);
+      }
     }
 
     return { entries, hidden_count, undetermined: undeterminedEntries, withheld };
@@ -969,6 +997,7 @@ function queryContextImpl(
   }
 
   const hasConfidentMatch = confident_answers.length > 0;
+  const insufficientEvidence = queryTokens.length > 0 && results.length === 0;
 
   const asOfIso =
     options.as_of !== undefined
@@ -991,6 +1020,12 @@ function queryContextImpl(
     watermark: getStoreWatermark(store),
     mode: hasConfidentMatch ? "confident_match" : "no_confident_match",
     no_confident_match: !hasConfidentMatch,
+    ...(insufficientEvidence
+      ? {
+          abstention_reason: INSUFFICIENT_EVIDENCE_REASON,
+          message: INSUFFICIENT_EVIDENCE_TEXT,
+        }
+      : {}),
     confident_answers,
     draft_answers: draft_answers.length > 0 ? draft_answers : undefined,
     ladder_rungs_used: [2],
