@@ -9,6 +9,7 @@ import { rowGateVerdict, trustGateVerdict } from "./retrieval/serving.ts";
 import { softOrFusion } from "./retrieval/ranking.ts";
 import { startSpan } from "./observability/trace.ts";
 import { buildFusionExplain, type HitExplain } from "./retrieval/explain.ts";
+import { hasContentSimilaritySignal } from "./retrieval/search_abstention.ts";
 import {
   type RrfConfig,
   type RrfVariant,
@@ -333,6 +334,11 @@ export interface HybridSearchOptions {
   scoring?: "fusion" | "additive";
   /** T-615: Attach deterministic per-signal score breakdowns without changing ranking. */
   explain?: boolean;
+  /**
+   * T-616: For non-empty queries, drop rows with zero content-similarity signal
+   * (excluding project/tags and task context) before `limit` is applied.
+   */
+  requireContentMatch?: boolean;
 }
 
 /**
@@ -779,9 +785,15 @@ function scoreAdditively(
   if (rows.length === 0) return [];
 
   const workspaceRoot = options.workspaceRoot ?? dirname(store.memoryDir ?? memoryDir);
+  const queryTokens = tokenize(query);
+  const filteredRows =
+    options.requireContentMatch === true && queryTokens.length > 0
+      ? rows.filter((entry) => hasContentSimilaritySignal(entry, queryTokens))
+      : rows;
+  if (filteredRows.length === 0) return [];
   const scored = sortCandidates(
-    rows,
-    tokenize(query),
+    filteredRows,
+    queryTokens,
     now,
     undefined,
     workspaceRoot,
@@ -835,6 +847,13 @@ function runHybridSearch(
   const qVec = embed(effectiveQuery);
   const { tf: qTf } = termFrequencies(effectiveQuery);
 
+  const filterByContent = (fused: HybridResult[]): HybridResult[] => {
+    if (options.requireContentMatch !== true) return fused;
+    const queryTokens = tokenize(effectiveQuery);
+    if (queryTokens.length === 0) return fused;
+    return fused.filter((hit) => hasContentSimilaritySignal(hit.entry, queryTokens));
+  };
+
   // 1. Issue #498: the opt-in lexical ∪ semantic candidate union, fused. Checked
   // here because it can answer without any vector index at all (FTS5 alone is
   // enough), which is the point: a memory the vector index never received is still
@@ -848,7 +867,7 @@ function runHybridSearch(
       stats.mode = "union";
       stats.candidates = candidates.length;
       const fused = fuseCandidates(scored, options);
-      const gated = gateFusedResults(fused, store, memoryDir, options);
+      const gated = gateFusedResults(filterByContent(fused), store, memoryDir, options);
       stats.withheld = Math.max(0, fused.length - gated.length);
       return gated;
     }
@@ -864,7 +883,7 @@ function runHybridSearch(
       stats.mode = "vec0";
       stats.candidates = total;
       const fused = fuseCandidates(scoreVecCandidates(store, vec, entries, qVec, qTf, options, now, total, limit), options);
-      const gated = gateFusedResults(fused, store, memoryDir, options);
+      const gated = gateFusedResults(filterByContent(fused), store, memoryDir, options);
       stats.withheld = Math.max(0, fused.length - gated.length);
       return gated;
     }
@@ -921,7 +940,7 @@ function runHybridSearch(
   stats.mode = "index_json";
   stats.candidates = scored.length;
   const fused = fuseCandidates(scored, options);
-  const gated = gateFusedResults(fused, store, memoryDir, options);
+  const gated = gateFusedResults(filterByContent(fused), store, memoryDir, options);
   stats.withheld = Math.max(0, fused.length - gated.length);
   return gated;
 }

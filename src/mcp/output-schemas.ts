@@ -277,6 +277,15 @@ export const SEARCH_OUTPUT_SCHEMA: ToolOutputSchema = {
     explanation: { type: "string", description: "Human-readable account of the retrieval decision, when the engine emits one" },
     mode: CONFIDENCE_MODE,
     no_confident_match: { type: "boolean", description: "True when nothing cleared the confidence threshold" },
+    abstention_reason: {
+      type: "string",
+      enum: ["insufficient_evidence"],
+      description: "T-616: present when a non-empty query returned no rows after removing zero-content matches (not a calibrated confidence threshold)",
+    },
+    message: {
+      type: "string",
+      description: "T-616: human-readable explanation when a non-empty query returned no rows",
+    },
     as_of: { type: "string", description: "The bi-temporal instant the page was evaluated at, when one was requested" },
     undetermined: {
       type: "array",

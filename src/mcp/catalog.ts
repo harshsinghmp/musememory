@@ -73,7 +73,7 @@ export const MCP_TOOL_CATALOG: Tool[] = [
   {
     name: "search",
     description:
-      "Ranked search over memory entries. `prefilter` (default false) restricts scoring to the FTS5 + vector candidates instead of the whole store: lower latency on large stores, but a memory neither index surfaces is scored as a zero-match, so it can miss results the full scan would rank — leave it off unless you measure the recall you need",
+      "Ranked search over memory entries. Non-empty queries drop zero-content matches before applying `limit` (not a calibrated confidence threshold). `prefilter` (default false) restricts scoring to the FTS5 + vector candidates instead of the whole store: lower latency on large stores, but a memory neither index surfaces is scored as a zero-match, so it can miss results the full scan would rank — leave it off unless you measure the recall you need",
     inputSchema: {
       type: "object",
       properties: {
@@ -207,7 +207,7 @@ export const MCP_TOOL_CATALOG: Tool[] = [
   {
     name: "memory_recall",
     description:
-      "Recall active and confirmed memories for a query, with verification levels and related graph links. `prefilter` (default false) restricts scoring to the FTS5 + vector candidates instead of the whole store: lower latency on large stores, but a memory neither index surfaces is scored as a zero-match, so it can miss results the full scan would rank — leave it off unless you measure the recall you need",
+      "Recall active and confirmed memories for a query, with verification levels and related graph links. Non-empty queries drop zero-content matches before applying `limit` (not a calibrated confidence threshold). `prefilter` (default false) restricts scoring to the FTS5 + vector candidates instead of the whole store: lower latency on large stores, but a memory neither index surfaces is scored as a zero-match, so it can miss results the full scan would rank — leave it off unless you measure the recall you need",
     inputSchema: {
       type: "object",
       properties: {

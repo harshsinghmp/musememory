@@ -251,8 +251,9 @@ describe("unified context & retrieval engine", () => {
     expect(cjkRes.results[0].score).toBeGreaterThan(0);
 
     const cafeRes = queryContext(store, "café", { project: "aria" });
-    const scoreOf = (id: string) => cafeRes.results.find((r) => r.entry.id === id)!.score;
-    expect(scoreOf(cafe.id)).toBeGreaterThan(scoreOf(styling.id));
+    expect(cafeRes.results.map((r) => r.entry.id)).toEqual([cafe.id]);
+    expect(cafeRes.results.map((r) => r.entry.id)).not.toContain(styling.id);
+    expect(cafeRes.results[0]!.score).toBeGreaterThan(0);
 
     cleanup(root);
   });
@@ -279,12 +280,14 @@ describe("unified context & retrieval engine", () => {
       6,
     );
 
-    // Tokens that exist but hit no entry are honestly reported as "no confident match"
-    // instead of falling back to "most recently confirmed".
+    // T-616: tokens that exist but hit no entry's content are abstained rather
+    // than falling back to "most recently confirmed".
     const noSignal = queryContext(store, "量子 场论", { project: "aria" });
     expect(tokenize("量子 场论")).toEqual(["量子", "场论"]);
-    expect(noSignal.results.map((r) => r.entry.id)).toEqual([entry.id]);
-    expect(filterByRelevanceThreshold(noSignal.results)).toEqual([]);
+    expect(noSignal.results).toEqual([]);
+    expect(noSignal.no_confident_match).toBe(true);
+    expect(noSignal.abstention_reason).toBe("insufficient_evidence");
+    expect(filterByRelevanceThreshold(sortCandidates([entry], tokenize("量子 场论"), now))).toEqual([]);
 
     cleanup(root);
   });
@@ -637,11 +640,13 @@ describe("unified context & retrieval engine", () => {
     const nonConfident = queryContext(store, "quantum computing entanglement superconductors");
     expect(nonConfident.mode).toBe("no_confident_match");
     expect(nonConfident.no_confident_match).toBe(true);
+    expect(nonConfident.results).toHaveLength(0);
+    expect(nonConfident.abstention_reason).toBe("insufficient_evidence");
 
     const formattedNonConfident = formatPromptContext(store, undefined, "quantum computing entanglement superconductors");
     expect(formattedNonConfident.mode).toBe("no_confident_match");
     expect(formattedNonConfident.no_confident_match).toBe(true);
-    expect(formattedNonConfident.entries.length).toBeGreaterThanOrEqual(1);
+    expect(formattedNonConfident.entries).toHaveLength(0);
     expect(formattedNonConfident.markdown).toContain("_No confident prior memories matched this query._");
 
     // 3. Empty query returns default confident match when entries exist
@@ -845,10 +850,11 @@ describe("issue #502: SQL filter pushdown + opt-in candidate prefilter", () => {
       });
 
       // One FTS hit, page size 5: the candidate set cannot fill the page, so
-      // the prefilter must decline and let the full scan answer.
+      // the prefilter must decline and let the full scan answer. Under T-616,
+      // both paths return only the matching row (zero-content filler dropped).
       expect(on.prefilter_candidate_count).toBeLessThan(5);
       expect(on.prefilter_used).toBe(false);
-      expect(on.results.length).toBe(5);
+      expect(on.results.length).toBe(1);
 
       // Off by default: an explicit `prefilter: true` on a fixture where the
       // candidates are few is the full path, id for id.

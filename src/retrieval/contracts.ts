@@ -153,6 +153,10 @@ export interface SearchResult {
   mode?: "confident_match" | "no_confident_match";
   /** T-073: Explicit flag indicating whether confident memories were returned. */
   no_confident_match?: boolean;
+  /** T-616: Present when a non-empty query returned no rows after removing zero-content matches (not a calibrated confidence threshold). */
+  abstention_reason?: "insufficient_evidence";
+  /** T-616: Human-readable explanation when a non-empty query returned no rows. */
+  message?: string;
   /** T-128: Confident non-draft answers meeting confidence threshold. */
   confident_answers?: ScoredEntry[];
   /** T-128: Draft answers segregated from confident answers. */
@@ -205,6 +209,10 @@ export interface FormattedContext {
   mode?: "confident_match" | "no_confident_match";
   /** T-073: Explicit flag indicating whether confident memories were returned. */
   no_confident_match?: boolean;
+  /** T-616: Present when a non-empty query returned no rows after removing zero-content matches (not a calibrated confidence threshold). */
+  abstention_reason?: "insufficient_evidence";
+  /** T-616: Human-readable explanation when a non-empty query returned no rows. */
+  message?: string;
   /** T-128: Confident non-draft answers meeting confidence threshold. */
   confident_answers?: ScoredEntry[];
   /** T-128: Draft answers segregated from confident answers. */

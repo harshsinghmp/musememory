@@ -41,6 +41,7 @@ import {
 } from "../retrieval.ts";
 import { searchMemoriesFts } from "../sqlite.ts";
 import { defaultRegistry } from "../intelligence/registry.ts";
+import { hasContentSimilaritySignal } from "./search_abstention.ts";
 import { getHotCandidateIds } from "../compounding/temporal.ts";
 import {
   defaultReinjectionTracker,
@@ -246,6 +247,7 @@ export async function rankAndRetrieveMemories(
   }
 
   // 1.5. T-307: Hebbian associative candidate expansion from top matches
+  const hebbianExpandedIds = new Set<string>();
   if (store.memoryDir && ftsMatchIds.size > 0) {
     try {
       const { getAssociatedMemories } = await import("../plasticity.ts");
@@ -254,6 +256,7 @@ export async function rankAndRetrieveMemories(
         for (const assoc of associated.slice(0, 5)) {
           if (assoc.weight >= 0.2) {
             ftsMatchIds.add(assoc.targetId);
+            hebbianExpandedIds.add(assoc.targetId);
           }
         }
       }
@@ -343,6 +346,20 @@ export async function rankAndRetrieveMemories(
         candidateSources.get(id)!.add("vector");
       }
     }
+  }
+
+  // T-616: for non-empty text queries, drop rows with zero content-similarity
+  // signal BEFORE scoring and applying `limit` / `tokenBudget`.
+  // Hebbian-expanded graph associates (weight >= 0.2 from an FTS match) stay
+  // eligible because they are linked from a content-matching anchor.
+  if (queryTokens.length > 0) {
+    entries = entries.filter(
+      (entry) =>
+        hebbianExpandedIds.has(entry.id) ||
+        hasContentSimilaritySignal(entry, queryTokens, {
+          semanticScore: semanticScores?.get(entry.id),
+        }),
+    );
   }
 
   // Score candidates
