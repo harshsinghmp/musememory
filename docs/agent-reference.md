@@ -15,6 +15,10 @@
 
 ---
 
+- **Compression contracts (`T-601`–`T-608`, `T-612`, `T-614`)**: shortened views emit `[muse: level N, ...]`; originals are recoverable via `memory_more` / `memory_query`; `src/context/rerun.ts` (`checkOrRecordRerun`, `recordRerunCompaction`) returns a one-line pointer for byte-identical in-session reruns within 2 h unless compacted, forgotten, or secret-bearing.
+
+---
+
 ## 1. Install
 
 ```bash

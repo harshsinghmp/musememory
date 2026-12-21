@@ -6,6 +6,7 @@ export * from "./meter.ts";
 export * from "./originals.ts";
 export * from "./query.ts";
 export * from "./recover.ts";
+export * from "./rerun.ts";
 export * from "./shared.ts";
 export * from "./producers.ts";
 export * from "./verify.ts";
