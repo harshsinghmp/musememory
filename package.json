@@ -82,7 +82,7 @@
     "type": "git",
     "url": "git+ssh://git@github.com/harshsinghmp/musememory.git"
   },
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "MIT",
   "publishConfig": {
     "access": "public"
   },

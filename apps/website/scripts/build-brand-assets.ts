@@ -171,7 +171,7 @@ const MONO_CMD = "npx musememory connect";
 const PROOF: Array<[string, string]> = [
   [`sub-${claims.latency.recallMillis}ms recall`, T.cyan],
   ["runs offline", T.violet],
-  ["MITNC-1.0", T.green],
+  ["MIT", T.green],
   [`${claims.tests.count.toLocaleString("en-US")} tests`, T.amber],
 ];
 
@@ -384,7 +384,7 @@ ${headline(cx, 700, 84, wrap(HERO_H1, 17), { leading: 1.14 })}
 ${proofRow(cx, 1300, 18, 20)}
   <rect x="90" y="1450" width="900" height="2" fill="url(#rule)" opacity="0.55"/>
 ${textLine(cx, 1520, MONO_CMD, { size: 28, family: MONO_FAMILY, fill: T.textDim, anchor: "middle" })}
-${textLine(cx, 1600, "Runs on your machine. MITNC-1.0. No account.", { size: 22, fill: T.textFaint, anchor: "middle" })}
+${textLine(cx, 1600, "Runs on your machine. MIT. No account.", { size: 22, fill: T.textFaint, anchor: "middle" })}
 `,
   );
 }

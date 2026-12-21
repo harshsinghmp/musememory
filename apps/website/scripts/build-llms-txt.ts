@@ -154,7 +154,7 @@ const CURATED = `# musememory
 
 > Persistent, local-first memory for AI coding agents. Runs in-process on the user's
 > machine: sub-${claims.latency.recallMillis}ms recall, write-time citation verification, the majority
-> of coding agents wired by one command, ${claims.backgroundDaemons} background daemons, MITNC-1.0 licensed (source-available).
+> of coding agents wired by one command, ${claims.backgroundDaemons} background daemons, MIT licensed.
 >
 > Version ${claims.version} · https://harshsinghmp.github.io/musememory/
 
