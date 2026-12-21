@@ -849,10 +849,10 @@ and ships as a pull request from `dev` to `main`.
 
 | Phase | Status |
 | :--- | :--- |
-| 📋 Requested | 4 items in the backlog |
-| 📅 Planned | 7 confirmed features scheduled |
-| ⚡ In progress | none — sprint SOW-200 shipped |
-| ✅ Done | shipped to production |
+| 📋 Requested | none — open requests tracked on GitHub issues |
+| 📅 Planned | deferred horizons live in `docs/roadmap.md` and ADR-016 |
+| ⚡ In progress | none — `T-501`–`T-516` and `T-601`–`T-625` landed on `dev` |
+| ✅ Done | `v3.6.0` on `main`; post-`v3.6.0` waves landed on `dev` |
 
 **[Full roadmap →](docs/roadmap.md)** · [Live issues & milestones](https://github.com/harshsinghmp/musememory/issues) · [CHANGELOG](CHANGELOG.md)
 
