@@ -35,7 +35,7 @@ const npm = "https://www.npmjs.com/package/musememory";
 const proofChips = [
   `sub-${claims.latency.recallMillis}ms recall`,
   "runs offline",
-  "MITNC-1.0",
+  "MIT",
   `${claims.tests.count.toLocaleString("en-US")} tests`,
 ];
 
@@ -206,7 +206,7 @@ const faqs = [
   },
   {
     q: "Do I need an API key or a subscription?",
-    a: "No account, no API key, no subscription. musememory is free and source-available under MITNC-1.0. It never calls a model: recall is a database query on your own machine, so there is nothing to bill.",
+    a: "No account, no API key, no subscription. musememory is MIT-licensed and free. It never calls a model: recall is a database query on your own machine, so there is nothing to bill.",
   },
   {
     q: "Where is my data stored?",
@@ -234,7 +234,7 @@ const faqs = [
   },
   {
     q: "Is it really free?",
-    a: "Yes. Source-available under MITNC-1.0, no paid tier, no telemetry. The whole engine — capture, ranking and recall — runs in-process on your machine, so there is no hosted component to charge for.",
+    a: "Yes. MIT-licensed, no paid tier, no telemetry. The whole engine — capture, ranking and recall — runs in-process on your machine, so there is no hosted component to charge for.",
   },
 ];
 
@@ -271,7 +271,7 @@ const jsonLd = [
     url: "https://harshsinghmp.github.io/musememory/",
     downloadUrl: npm,
     codeRepository: repo,
-    license: "https://github.com/harshsinghmp/musememory/blob/main/LICENSE",
+    license: "https://opensource.org/licenses/MIT",
     runtimePlatform: "Node.js, Bun",
     offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
     featureList: [
@@ -341,7 +341,7 @@ const jsonLd = [
 
 <Base
   title="musememory — your AI agent gets a memory that lasts"
-  description="musememory saves what your AI coding agent learns to plain files on your machine, then hands the right notes back next session. No cloud, no daemon, no re-explaining. Free, MITNC-1.0, runs offline."
+  description="musememory saves what your AI coding agent learns to plain files on your machine, then hands the right notes back next session. No cloud, no daemon, no re-explaining. Free, MIT, runs offline."
   jsonLd={jsonLd}
 >
   <Nav />
@@ -806,20 +806,17 @@ const jsonLd = [
       <div class="container container-narrow licence-inner">
         <h2 id="licence-title">Free forever. No paid tier, no telemetry.</h2>
         <p class="answer">
-          musememory is source-available under
-          <a href="https://github.com/the-shop/mitnc" rel="noopener">MITNC-1.0</a>
-          (MIT-style terms for everyone except Anthropic, PBC and its affiliates
-          and automated systems). The whole engine — capture, ranking and recall
-          — runs in-process on your machine, so there is no hosted component to
-          charge for and nothing to phone home about. Independent users can
-          clone it, fork it, and ship it inside their own products.
+          musememory is MIT-licensed. The whole engine — capture, ranking and
+          recall — runs in-process on your machine, so there is no hosted
+          component to charge for and nothing to phone home about. Clone it,
+          fork it, ship it inside your product.
         </p>
         <div class="licence-actions">
           <a class="btn btn-primary" href={npm} rel="noopener">Install from npm</a>
           <a class="btn btn-ghost" href={repo} rel="noopener">Read the source ↗</a>
         </div>
         <dl class="licence-facts">
-          <div><dt>Licence</dt><dd>MITNC-1.0</dd></div>
+          <div><dt>Licence</dt><dd>MIT</dd></div>
           <div><dt>Cost</dt><dd>Free</dd></div>
           <div><dt>Account</dt><dd>None</dd></div>
           <div><dt>Telemetry</dt><dd>None</dd></div>

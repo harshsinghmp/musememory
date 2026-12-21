@@ -23,7 +23,7 @@
 ![CI Tests](https://img.shields.io/badge/Tests-2295%20Passed-brightgreen?style=for-the-badge&logo=checkmarx)
 ![Security](https://img.shields.io/badge/Security-Vibeguard_Zero--Leak-DC2626?style=for-the-badge&logo=shield)
 ![Agent Coverage](https://img.shields.io/badge/Agents-Majority%20Supported-4F46E5?style=for-the-badge&logo=openai)
-[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg?style=for-the-badge)](LICENSE)
+![License](https://img.shields.io/badge/License-MIT-9333EA?style=for-the-badge)
 
 **Persistent, local-first memory for AI agents and the projects they work on.**
 
@@ -60,7 +60,7 @@ has since changed.
 | **Requires** | Node.js ≥ 18 or Bun ≥ 1.2 — nothing else |
 | **Storage** | `.memory/` (project) + `~/.memory/` (global) |
 | **Data leaves your machine** | Never |
-| **Cost** | Free, MITNC-1.0 (source-available), no telemetry |
+| **Cost** | Free, MIT, no telemetry |
 
 ---
 
@@ -860,6 +860,4 @@ and ships as a pull request from `dev` to `main`.
 
 ## 📜 License
 
-Licensed under the [MIT + NO CLAUDE License (`MITNC-1.0`)](LICENSE) (`LicenseRef-MITNC-1.0`, from [the-shop/mitnc](https://github.com/the-shop/mitnc)).
-
-`MITNC-1.0` is a **source-available** license (not OSI open-source): it grants permissive MIT-style terms to everyone **except** Anthropic, PBC and its affiliates, personnel acting on its behalf, and automated systems/crawlers/models operated by Anthropic, PBC or its affiliates, and reserves text-and-data-mining rights (including under EU Directive 2019/790 Art. 4(3)). Third-party dependencies retain their own upstream licenses.
+MIT License. Built for the AI Developer Ecosystem.
