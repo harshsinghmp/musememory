@@ -76,7 +76,11 @@ describe("R5 Multi-Factor Ranking Engine", () => {
       standard.valid_from = ninetyDaysAgo;
 
       const standardScore = calculateMultiFactorScore(standard, ["build"]);
-      expect(standardScore.factors.recencyDecay).toBeLessThanOrEqual(-0.15); // -0.05 * 3
+      // T-618: non-time queries retain 10% recency weight (-0.15 * 0.1 = -0.015).
+      expect(standardScore.factors.recencyDecay).toBeLessThanOrEqual(-0.015);
+      // Explicit time queries keep full recency weight (-0.05 * 3 = -0.15).
+      const timeScore = calculateMultiFactorScore(standard, ["recent", "build"]);
+      expect(timeScore.factors.recencyDecay).toBeLessThanOrEqual(-0.15);
 
       // 2. Timeless Constraint untouched for 90 days
       const timeless = propose(store, {
