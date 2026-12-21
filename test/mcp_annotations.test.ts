@@ -56,12 +56,12 @@ const DESTRUCTIVE_TOOLS = [
 ] as const;
 
 describe("TOOL_ANNOTATIONS coverage", () => {
-  test("covers exactly the catalog's 128 tool names — no missing, no extra", () => {
+  test("covers exactly the catalog's 130 tool names — no missing, no extra", () => {
     const mapped = Object.keys(TOOL_ANNOTATIONS).sort();
     const catalog = [...CATALOG_NAMES].sort();
 
-    expect(mapped.length).toBe(128);
-    expect(catalog.length).toBe(128);
+    expect(mapped.length).toBe(130);
+    expect(catalog.length).toBe(130);
     expect(new Set(mapped).size).toBe(mapped.length); // no duplicate keys
     expect(mapped).toEqual(catalog);
     expect(mapped.filter((name) => !catalog.includes(name))).toEqual([]);
@@ -185,7 +185,7 @@ describe("tools/list over the real server", () => {
 
   test("every advertised tool carries annotations", async () => {
     const { tools } = await client.listTools();
-    expect(tools.length).toBe(128);
+    expect(tools.length).toBe(130);
     const unannotated = tools.filter((tool) => tool.annotations === undefined).map((tool) => tool.name);
     expect(unannotated).toEqual([]);
     // …and they are the hints from the map, not a per-request invention.

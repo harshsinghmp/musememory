@@ -118,12 +118,15 @@ export interface ImportSettings {
 }
 
 export type AutoSaveState = boolean | "pending";
+export type PreflightGuardMode = "off" | "warn" | "deny";
 
 export interface HookSettings {
   /** T-508: Auto-save consent state (`true` | `false` | `"pending"`). Defaults to `"pending"`, which blocks auto-save until TTY consent. */
   autoSave: AutoSaveState;
   /** T-509: Opt-in one-line PostToolUse `systemMessage` narration (default `false`). */
   postToolUseNarration?: boolean;
+  /** T-621: Pre-run command guard mode (`"off"` | `"warn"` | `"deny"`). Default `"warn"`. */
+  preflight?: PreflightGuardMode;
 }
 
 export interface CommandSettings {

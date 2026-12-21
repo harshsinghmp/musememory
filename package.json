@@ -29,6 +29,7 @@
     "claims:generate": "bun scripts/generate-claims.ts && bun scripts/generate-cli-reference.ts",
     "claims:check": "bun scripts/generate-claims.ts --check",
     "cli:check": "bun scripts/generate-cli-reference.ts --check",
+    "agents:check": "bun scripts/generate-agent-matrix.ts --check",
     "changelog:check": "bun scripts/check-changelog.ts",
     "attribution:check": "bun scripts/check-attribution.ts",
     "check:landed": "bun run scripts/check-landed.ts",

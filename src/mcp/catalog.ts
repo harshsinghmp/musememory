@@ -1893,4 +1893,30 @@ export const MCP_TOOL_CATALOG: Tool[] = [
       required: ["tool"],
     },
   },
+  {
+    name: "memory_query",
+    description:
+      "Read-only: run exact SQL (SELECT, WITH, EXPLAIN, table_info PRAGMA) or shortcuts (count, find, grep, contains) over round-trip-verified frames of a stored original. Empty SQL lists tables, columns, and examples.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        handle: { type: "string", description: "16-char handle shown in a [muse: level N, ...] note" },
+        sql: { type: "string", description: "Read-only SQL or shortcut (count/find/grep). Omit or leave empty to list tables." },
+      },
+      required: ["handle"],
+    },
+  },
+  {
+    name: "memory_preflight",
+    description:
+      "Read-only: check a proposed shell command against confirmed negative lessons before running it (allow|warn|deny). Never executes the command; deny requires opt-in guard tag/when and hooks.preflight='deny'.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        command: { type: "string", description: "Shell command to check before running" },
+        agent: { type: "string", description: "Optional caller agent identifier" },
+      },
+      required: ["command"],
+    },
+  },
 ];

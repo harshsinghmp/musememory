@@ -1,7 +1,7 @@
 /**
  * T-613: lazy MCP tool descriptions.
  *
- * The full catalog ships 128 tools whose descriptions and input schemas cost
+ * The full catalog ships 130 tools whose descriptions and input schemas cost
  * tens of thousands of input tokens on every session. Most sessions call a
  * handful of them. `MUSE_TOOL_DESCRIPTIONS` lets a client trade schema detail
  * for context at list time without removing a single tool:

@@ -56,6 +56,8 @@ const CLAIMED = [
   "memory_pageindex_import",
   "memory_disconnect_pageindex",
   "memory_more",
+  "memory_query",
+  "memory_preflight",
   "memory_describe",
 ];
 

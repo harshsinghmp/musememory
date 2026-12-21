@@ -42,6 +42,8 @@ export interface NegativeMemoryDetails {
   reproduction_command?: string;
   evidence_snippet?: string;
   severity?: "low" | "medium" | "high" | "critical";
+  /** T-621: Optional structured command/condition opting this negative lesson into pre-run guard denial. */
+  when?: string;
 }
 
 export interface ObservationEntry {
@@ -339,6 +341,12 @@ export interface MemoryEntry {
   contains_instructions?: boolean;
   /** #515: Per-write provenance (channel, agent, prompt hash, capture time). */
   provenance?: MemoryProvenance;
+  /** T-620: Preserved original body byte count after evidence compaction. */
+  original_bytes?: number;
+  /** T-620: ISO timestamp when bulky body content was compacted. */
+  compacted_at?: string;
+  /** T-621: Optional explicit pre-run command guard trigger pattern. */
+  when?: string;
 }
 
 export type TrustTier = "trusted" | "candidate" | "untrusted" | "T1" | "T2" | "T3" | "T4";
@@ -462,7 +470,9 @@ export type AuditOperation =
   | "dispute_triggered"
   | "policy_apply"
   | "context_original_put"
-  | "context_original_forget";
+  | "context_original_forget"
+  | "evidence_compact"
+  | "preflight_override";
 
 export interface AuditEntry {
   seq?: number;

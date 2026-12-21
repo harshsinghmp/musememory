@@ -16,6 +16,17 @@ export type AgentMcpFormat =
   | "openclaw-json"
   | "manual";
 
+export interface AgentCapabilityEvidence {
+  supported: boolean;
+  evidence: string;
+}
+
+export interface AgentCapabilities {
+  access: AgentCapabilityEvidence;
+  capture: AgentCapabilityEvidence;
+  guidance: AgentCapabilityEvidence;
+}
+
 export interface AgentDefinition {
   id: string;
   name: string;
@@ -25,6 +36,7 @@ export interface AgentDefinition {
   configPaths: string[];
   mcpFormat: AgentMcpFormat;
   description: string;
+  capabilities: AgentCapabilities;
 }
 
 export interface DetectedAgent {
