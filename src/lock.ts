@@ -10,6 +10,7 @@ import {
   fsyncSync,
   statSync,
 } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 
 export class StoreLockError extends Error {
@@ -70,7 +71,7 @@ export function acquireStoreLock(
   const staleAgeMs = options.staleAgeMs ?? 30000; // 30s stale threshold for crashed processes
   const start = Date.now();
 
-  const nonce = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const nonce = `${Date.now()}-${randomUUID()}`;
   const lockInfo: LockInfo = {
     pid: process.pid,
     hostname: typeof process.env.HOSTNAME === "string" ? process.env.HOSTNAME : "localhost",
@@ -99,6 +100,7 @@ export function acquireStoreLock(
       // Lockfile already exists. Inspect if it's stale or from a deceased process.
       const existingInfo = readLockInfo(lockPath);
       let isStale = false;
+      let unparseableIno: number | undefined;
 
       if (existingInfo) {
         // If holder PID is on same machine and dead, lock is definitely stale
@@ -114,15 +116,62 @@ export function acquireStoreLock(
         // Unparseable lock file older than 5s
         try {
           const stat = statSync(lockPath);
-          if (Date.now() - stat.mtimeMs > 5000) isStale = true;
+          if (Date.now() - stat.mtimeMs > 5000) {
+            isStale = true;
+            unparseableIno = stat.ino;
+          }
         } catch {}
       }
 
       if (isStale) {
+        // Serialize stale-lock reaping and re-verify inside the guard so a
+        // waiter preempted after reading a soon-to-exit holder's PID cannot
+        // unlink a new holder's live lock.
+        const reapPath = `${lockPath}.reap`;
+        let reapFd: number | null = null;
         try {
-          unlinkSync(lockPath);
-          continue; // Immediate retry after unlinking dead lock
-        } catch {}
+          try {
+            reapFd = openSync(reapPath, "wx");
+          } catch (reapErr: any) {
+            if (reapErr?.code === "EEXIST") {
+              try {
+                const reapStat = statSync(reapPath);
+                if (Date.now() - reapStat.mtimeMs > 5000) unlinkSync(reapPath);
+              } catch {}
+            }
+            throw reapErr;
+          }
+          if (existingInfo) {
+            const latest = readLockInfo(lockPath);
+            if (latest && latest.nonce === existingInfo.nonce) {
+              const latestDead = typeof latest.pid === "number" && !isPidAlive(latest.pid);
+              const latestExpired =
+                Boolean(latest.timestamp) && Date.now() - new Date(latest.timestamp).getTime() > staleAgeMs;
+              if (latestDead || latestExpired) {
+                unlinkSync(lockPath);
+                continue; // Immediate retry after unlinking dead lock
+              }
+            }
+          } else if (unparseableIno !== undefined) {
+            const latest = readLockInfo(lockPath);
+            if (!latest) {
+              const latestStat = statSync(lockPath);
+              if (latestStat.ino === unparseableIno && Date.now() - latestStat.mtimeMs > 5000) {
+                unlinkSync(lockPath);
+                continue;
+              }
+            }
+          }
+        } catch {} finally {
+          if (reapFd !== null) {
+            try {
+              closeSync(reapFd);
+            } catch {}
+            try {
+              unlinkSync(reapPath);
+            } catch {}
+          }
+        }
       }
 
       const elapsed = Date.now() - start;
@@ -149,9 +198,12 @@ export function releaseStoreLock(handle: StoreLockHandle): void {
   } catch {}
 
   try {
-    // Only unlink if the lock still belongs to us (matches nonce)
+    // Only unlink if the lock still belongs to us (matches nonce).
+    // Never unlink when readLockInfo returns null: another process may have
+    // just created the lock via O_EXCL before finishing writeSync; genuinely
+    // stale unparseable locks are broken by acquireStoreLock after 5s.
     const current = readLockInfo(handle.lockPath);
-    if (!current || current.nonce === handle.info.nonce) {
+    if (current && current.nonce === handle.info.nonce) {
       unlinkSync(handle.lockPath);
     }
   } catch {}

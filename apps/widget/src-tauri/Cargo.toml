@@ -3,7 +3,7 @@ name = "muse-widget"
 version = "0.1.0"
 edition = "2021"
 description = "Lightweight Tauri 2 project-selector tray widget for musememory"
-license = "MIT"
+license-file = "../../../LICENSE"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
