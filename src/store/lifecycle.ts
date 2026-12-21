@@ -4,6 +4,7 @@ import * as yaml from "js-yaml";
 import type { MemoryEntry } from "../types.ts";
 import type { Store } from "../store.ts";
 import { recordAuditEvent, getAuditTrail } from "../audit.ts";
+import { findLinkedCaseIds } from "../cases/files.ts";
 import { syncConstraints } from "../current.ts";
 import { determineQuality } from "../quality/index.ts";
 import { redactSecrets } from "../secrets.ts";
@@ -60,6 +61,13 @@ export function deleteEntry(store: Store, id: string, reason?: string, actor?: s
   const { get, save, nowIso, withTransaction, setTombstone } = storeKernel();
   const entry = get(store, id);
   if (!entry) return false;
+  // T-625: entries explicitly linked to an evidence case file are retained.
+  const linkedCases = findLinkedCaseIds(store, id);
+  if (linkedCases.length > 0) {
+    throw new Error(
+      `Cannot delete memory "${id}": linked to evidence case file(s) ${linkedCases.map((c) => `#${c}`).join(", ")}`,
+    );
+  }
   const who = actor ?? "agent";
 
   if (!store.db) {

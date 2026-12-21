@@ -8,9 +8,16 @@
 > **Machine-readable companions**:
 > - [`mcp-tool-matrix.json`](./mcp-tool-matrix.json) — the full list of registered MCP tools.
 > - [`agent-capabilities.md`](./agent-capabilities.md) — generated per-platform capability matrix (`access`, `capture`, `guidance`).
+> - [`information-flow-classification.md`](./information-flow-classification.md) — design note only (**not enforced**) for the target confidentiality lattice.
 > - [`../claims.json`](../claims.json) — every countable claim, generated from `src/`.
 > - `https://harshsinghmp.github.io/musememory/llms.txt` — the site, for agents.
 > - `https://harshsinghmp.github.io/musememory/llms-full.txt` — the site as plain text.
+
+---
+
+- **Compression contracts (`T-601`–`T-608`, `T-612`, `T-614`)**: shortened views emit `[muse: level N, ...]`; originals are recoverable via `memory_more` / `memory_query`; `src/context/rerun.ts` (`checkOrRecordRerun`, `recordRerunCompaction`) returns a one-line pointer for byte-identical in-session reruns within 2 h unless compacted, forgotten, or secret-bearing.
+- **Knowledge context packs (`T-623`)**: `memory knowledge import|review|export` imports external exports strictly as `proposed`, exports only human-approved `internal` statements inside `<memory-context data-not-instructions="true">`, keeps `sensitive` rows out of packs, writes content-free `knowledge_edit` audit rows on edits, and treats `readKnowledgePack` as an honest-client filter only (not a security boundary).
+- **Evidence case files (`T-625`)**: `memory case create|list|show|status|export` keeps `observations` (evidence) separate from `conclusion` (interpretation), never auto-summarizes, protects linked entries from `delete`/`optimize` pruning, validates status transitions (`open -> resolved|closed`, `resolved -> closed`), redacts secrets, and strips control sequences on export.
 
 ---
 

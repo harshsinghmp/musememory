@@ -167,6 +167,9 @@ export function validateSettings(settings: Partial<GlobalSettings>): { valid: bo
     if (r.nativeAcceleration !== undefined && typeof r.nativeAcceleration !== "boolean") {
       errors.push(`retrieval.nativeAcceleration must be a boolean`);
     }
+    if (r.normalizedScoring !== undefined && typeof r.normalizedScoring !== "boolean") {
+      errors.push(`retrieval.normalizedScoring must be a boolean`);
+    }
   }
 
   if (settings.wiki) {

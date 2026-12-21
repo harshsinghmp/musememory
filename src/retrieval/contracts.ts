@@ -114,6 +114,8 @@ export interface ContextQueryOptions extends SearchOptions {
   prefilter?: boolean;
   /** T-615: Attach deterministic per-signal score breakdowns without changing ranking. */
   explain?: boolean;
+  /** T-617: Opt-in override for applicable-signal normalized scoring in [0, 1]. */
+  normalizedScoring?: boolean;
 }
 
 export interface SearchResult {

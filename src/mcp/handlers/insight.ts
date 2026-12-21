@@ -439,6 +439,11 @@ export async function handleInsightTool(
       }
     }
 
+    const sessionId = a.session_id ? String(a.session_id) : undefined;
+    if (sessionId) {
+      const { recordRerunCompaction } = await import("../../context/rerun.ts");
+      recordRerunCompaction(activeStore, sessionId);
+    }
     const result = generateSessionHandoff(
       activeMemoryDir,
       {
@@ -452,7 +457,7 @@ export async function handleInsightTool(
       },
       {
         agent: a.agent ? String(a.agent) : undefined,
-        sessionId: a.session_id ? String(a.session_id) : undefined,
+        sessionId,
         project,
         recoverable,
       },

@@ -184,3 +184,21 @@ await mcpClient.callTool("memory_capture", {
   tags: ["filesystem", "atomic", "reliability"]
 });
 ```
+
+---
+
+## Applicable-Signal Normalized Scoring (`T-617`, Opt-In)
+
+Set `retrieval.normalizedScoring: true` (default `false`) to score candidates via a weighted mean over applicable signals in `[0, 1]` instead of raw additive summation:
+
+- Implemented in `src/retrieval/normalized_scoring.ts` (`NORMALIZED_SIGNAL_SPECS`, `normalizeApplicableSignals`).
+- Inapplicable signals leave the denominator and remain explicitly marked `applicable: false` (`weight: null`, `contribution: 0`).
+- `explain` output uses `scorer: "normalized"` and reconciles `signals_total + adjustments_total` to `score` within floating-point epsilon.
+- Default remains `false` so existing rankings are unchanged until opted in.
+
+Golden-corpus benchmark comparison (`test/fixtures/recall-golden.json`, `k=5`, floor `0.8`):
+
+| Mode | `recall@5` | `distractor_violations` | `abstention_acc` | `p50` | `p95` | Passed |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `normalizedScoring: false` (additive) | `0.944` | `0` | `100%` | `1.21 ms` | `8.39 ms` | yes |
+| `normalizedScoring: true` (normalized) | `0.944` | `0` | `100%` | `1.68 ms` | `61.97 ms` | yes |

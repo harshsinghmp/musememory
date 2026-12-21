@@ -130,3 +130,17 @@ To integrate these capabilities into your daily engineering setup:
 1. Add `memory upgrade --check --strict` to your GitHub Actions pre-commit or CI workflow.
 2. Run `memory daemon` in a background terminal when running multi-agent swarms.
 3. Configure your agents to use `L1` disclosure depth when exploring indexes and switch to `L3` only when reading detailed implementation files.
+
+---
+
+## 6. Context Savings Meter (`T-609`)
+
+Shortened views produced through `produceShortenedView` append a content-free record (`{ t, source, tool, tokens_in, tokens_out, method, handle, recovered }`) to `.memory/context-meter.jsonl` (capped at `1 MiB`). When `memory_more` or `memory_query` reads a handle, a recovery event is appended and counted at most once per handle.
+
+```bash
+memory gain                       # today / this week / all time (UTC)
+memory gain --json                # machine-readable summary
+memory gain --price-per-million 5 # override reference input price ($/1M tokens)
+```
+
+Studio's Health view (`GET /api/context-savings`) reads the exact same `summarizeContextMeter` output so CLI and UI figures never drift.

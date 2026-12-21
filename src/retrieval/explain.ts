@@ -106,7 +106,7 @@ export interface HitExplainDerived {
 }
 
 export interface HitExplain {
-  scorer: "additive" | "hybrid_fusion" | "tree_index" | "pageindex";
+  scorer: "additive" | "normalized" | "hybrid_fusion" | "tree_index" | "pageindex";
   score: number;
   signals_total: number;
   adjustments_total: number;

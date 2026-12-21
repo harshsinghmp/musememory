@@ -23,6 +23,8 @@ export interface RetrievalSettings {
   embedderModel?: string;
   /** T-511: Opt-in native Rust FFI acceleration for cosine top-k (default false = pure TypeScript). */
   nativeAcceleration?: boolean;
+  /** T-617: Opt-in applicable-signal normalized scoring in [0, 1] (default false = additive scorer). */
+  normalizedScoring?: boolean;
 }
 
 export interface LlmSettings {

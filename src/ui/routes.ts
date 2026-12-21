@@ -53,6 +53,7 @@ import {
 import { getWikiPage, listWikiPages } from "../wiki/index.ts";
 import { RetrievalEngine, rankAndRetrieveMemories } from "../retrieval/index.ts";
 import { estimateTokens } from "../compress.ts";
+import { summarizeContextMeter } from "../context/meter.ts";
 import { validateStore } from "../schema.ts";
 import { exportSnapshot } from "../snapshot.ts";
 import { evaluateProjectHealth, formatAvailable, resolveProjectName } from "../health/index.ts";
@@ -1220,6 +1221,10 @@ add("POST", "/api/mesh/link", async (req, res, ctx) => {
     res.writeHead(500, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
   }
+});
+
+add("GET", "/api/context-savings", async (_req, _res, ctx) => {
+  ctx.json(200, summarizeContextMeter(ctx.store));
 });
 
 add("GET", "/api/export-html", async (req, res, ctx) => {

@@ -21,6 +21,7 @@
 import { spawnSync } from "node:child_process";
 import type { Store } from "../store.ts";
 import { getOriginal, missingHandleMessage, readOriginalText } from "./originals.ts";
+import { markHandleRecovered } from "./meter.ts";
 import { MAX_FRAME_BUILD_BYTES, parseFrames, type FrameTable } from "./frames.ts";
 
 export const MAX_SQL_BYTES = 1 * 1024 * 1024;
@@ -746,6 +747,9 @@ export function queryOriginal(store: Store, req: MemoryQueryRequest): MemoryQuer
   if (!row || text === null) {
     return { ok: false, text: "", error: missingHandleMessage(store, handle) };
   }
+  try {
+    markHandleRecovered(store, handle);
+  } catch {}
 
   const parsed = parseFrames(text);
   if (!parsed.ok) {

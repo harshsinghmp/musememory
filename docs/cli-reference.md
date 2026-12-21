@@ -71,6 +71,7 @@ Context & Retrieval Commands:
   recall [query] [--recent] [--as-of T] [--expired] [--keep 0.3] [--focus TEXT] [--shared-budget] [--explain] Search active/confirmed memories with filters (--recent lists most recently updated entries; non-empty queries drop zero-content matches only, not a calibrated confidence threshold)
   preflight [files...] | -- <command> [--force-anyway] [--json] Speculative file context, or pre-run command guard against confirmed negative lessons
   query <handle> [sql] [--json]  Read-only SQL or shortcut (count|find|grep) query over verified frames of a stored original
+  gain [--json] [--price-per-million N] Context token savings meter (today / this week / all time, UTC)
   project [name]                 Show or set the configured project identity
   projects [list|add|remove|open] Manage ~/.config/musememory/projects.json registry & launch Studio
   search-transcript <query> [file.jsonl] [--window N] Full-text transcript search with bookends
@@ -112,6 +113,9 @@ Ecosystem, Migration & Connectivity:
   mesh [query|check|link|unlink|propagate] Multi-repo & monorepo cross-project mesh
   health [--project P]         Run unified 5-pillar architectural health evaluation; --project scopes it to one memory project
   conflicts [--dry-run] [--llm] [--model M] Inspect recorded contradictions; --dry-run previews; --llm gives read-only advice
+  contradictions [<a> <b> | list | confirm <id> | reject <id>] [--json] Reviewable heuristic contradiction flags (never mutates memory rows)
+  knowledge [import <path> | review | export] [--project P] [--platform S] [--client C] [--allow internal] Reviewable knowledge context packs (filter for honest clients, not a security boundary)
+  case [create | list | show <id> | status <id> <S> | export <id> [--format json|markdown]] Evidence case files keeping observations separate from conclusion (protects linked entries from delete/prune)
   reconcile [--prune] [--stale] Reconcile orphaned & drifted code anchors across memories
   adr list [--status S] [--json] List Architecture Decision Records (proposed|accepted|superseded|rejected)
   adr create --title T --context C --decision D --consequences C [--status S] [--supersedes ID|N] [--number N]
