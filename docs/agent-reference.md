@@ -8,6 +8,7 @@
 > **Machine-readable companions**:
 > - [`mcp-tool-matrix.json`](./mcp-tool-matrix.json) — the full list of registered MCP tools.
 > - [`agent-capabilities.md`](./agent-capabilities.md) — generated per-platform capability matrix (`access`, `capture`, `guidance`).
+> - [`information-flow-classification.md`](./information-flow-classification.md) — design note only (**not enforced**) for the target confidentiality lattice.
 > - [`../claims.json`](../claims.json) — every countable claim, generated from `src/`.
 > - `https://harshsinghmp.github.io/musememory/llms.txt` — the site, for agents.
 > - `https://harshsinghmp.github.io/musememory/llms-full.txt` — the site as plain text.
