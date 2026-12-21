@@ -2,7 +2,7 @@
 
 > musememory — local-first memory for AI coding agents. Autonomous cognitive memory engine for agents and agency networks. Runs in-process: sub-2ms recall, write-time citation verification, 52 agent platforms wired by one command, 0 background daemons, MIT licensed.
 >
-> Version 3.3.0 · https://harshsinghmp.github.io/musememory/
+> Version 3.6.0 · https://harshsinghmp.github.io/musememory/
 
 musememory gives an AI agent a memory that survives between sessions. Every memory is checked against the real code before it is stored and re-checked before it is served, so an agent is never handed a fact that has since become false.
 
@@ -55,7 +55,7 @@ Never hand-edit these three; regenerate with `bun run claims:generate`.
 | `muse_why` | Explain why the code is the way it is, from ADRs and past fixes. |
 | `memory_supersede` | Replace an outdated memory with a newer one. |
 
-126 tools are registered in total, exposed through 7 task-focused profiles (`core`, `coding`, `debugging`, `review`, `architecture`, `maintenance`, `full`).
+130 tools are registered in total, exposed through 7 task-focused profiles (`core`, `coding`, `debugging`, `review`, `architecture`, `maintenance`, `full`).
 
 ## Behaviour an agent must know
 
