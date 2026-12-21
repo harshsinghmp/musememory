@@ -1220,11 +1220,46 @@
     }
 
     // R15 Studio Loaders
+    async function fetchContextSavings() {
+      const summaryEl = document.getElementById('contextSavingsSummary');
+      const bodyEl = document.getElementById('contextSavingsBody');
+      if (!summaryEl || !bodyEl) return;
+      try {
+        const res = await fetch('/api/context-savings');
+        const data = await res.json();
+        if (!data || !data.allTime) return;
+        summaryEl.textContent =
+          'Today: ' + data.today.tokensSaved + ' saved (' + data.today.shortened + ' shortened, ' + data.today.recovered + ' recovered) · ' +
+          'This week: ' + data.thisWeek.tokensSaved + ' saved · ' +
+          'All time: ' + data.allTime.tokensSaved + ' saved (~$' + Number(data.allTime.estimatedUsd || 0).toFixed(2) + ')';
+        bodyEl.textContent = '';
+        for (const rec of (data.recent || [])) {
+          const tr = document.createElement('tr');
+          const cells = [
+            rec.source + ' / ' + String(rec.handle || '').slice(0, 8),
+            rec.tokens_in + ' -> ' + rec.tokens_out,
+            rec.method || '--',
+            rec.recovered ? 'yes' : 'no',
+            rec.shownPreview || '(no preview)',
+          ];
+          for (const text of cells) {
+            const td = document.createElement('td');
+            td.textContent = text;
+            tr.appendChild(td);
+          }
+          bodyEl.appendChild(tr);
+        }
+      } catch (err) {
+        console.error('Failed to load context savings:', err);
+      }
+    }
+
     async function fetchHealth() {
       try {
         const res = await fetch('/api/health' + projectScopeQuery());
         const data = await res.json();
         renderHealth(data);
+        fetchContextSavings();
       } catch (err) {
         console.error('Failed to load health report:', err);
       }

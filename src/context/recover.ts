@@ -16,6 +16,7 @@
 
 import type { Store } from "../store.ts";
 import { getOriginal, missingHandleMessage, readOriginalText } from "./originals.ts";
+import { markHandleRecovered } from "./meter.ts";
 
 export const DEFAULT_PAGE_LINES = 60;
 export const MAX_PAGE_LINES = 200;
@@ -435,6 +436,9 @@ export function recoverOriginal(store: Store, req: RecoverRequest): RecoverResul
   if (!row || text === null) {
     return { ok: false, text: "", error: missingHandleMessage(store, handle) };
   }
+  try {
+    markHandleRecovered(store, handle);
+  } catch {}
 
   const structured = structuredLookup(handle, text, req);
   if (structured !== null) return { ok: true, text: structured };

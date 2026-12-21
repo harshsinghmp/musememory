@@ -2,6 +2,7 @@ export * from "./budgets.ts";
 export * from "./contract.ts";
 export * from "./focus.ts";
 export * from "./frames.ts";
+export * from "./meter.ts";
 export * from "./originals.ts";
 export * from "./query.ts";
 export * from "./recover.ts";

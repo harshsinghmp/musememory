@@ -19,6 +19,8 @@ import {
   type ContractLevel,
 } from "./contract.ts";
 import { handleFor, putOriginal } from "./originals.ts";
+import { recordContextSaving } from "./meter.ts";
+import { estimateTokens } from "../compress.ts";
 import {
   selectSharedBudgetPassages,
   sharedBudgetKeptPhrase,
@@ -115,6 +117,18 @@ export function produceShortenedView(store: Store, input: ShortenInput): Shorten
     contract,
     note,
   });
+  if (put.stored && input.shown !== undefined) {
+    try {
+      recordContextSaving(store, {
+        source: input.source,
+        tool: input.source,
+        tokens_in: estimateTokens(input.text),
+        tokens_out: estimateTokens(input.shown),
+        method: kind,
+        handle,
+      });
+    } catch {}
+  }
 
   return {
     note,

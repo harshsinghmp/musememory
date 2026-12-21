@@ -16,7 +16,7 @@ import {
   handleCompressCommand,
 } from "./cli/ecosystem.ts";
 import { handleUpgradeCommand, getCurrentVersion } from "./cli/upgrade.ts";
-import { handleMoreCommand, handleOriginalsCommand, handleQueryCommand, handleCompactCommand } from "./cli/context.ts";
+import { handleMoreCommand, handleOriginalsCommand, handleQueryCommand, handleCompactCommand, handleGainCommand } from "./cli/context.ts";
 import { handleLearnCommand } from "./harvester.ts";
 import {
   handleContextCommand,
@@ -164,6 +164,7 @@ Context & Retrieval Commands:
   recall [query] [--recent] [--as-of T] [--expired] [--keep 0.3] [--focus TEXT] [--shared-budget] [--explain] Search active/confirmed memories with filters (--recent lists most recently updated entries; non-empty queries drop zero-content matches only, not a calibrated confidence threshold)
   preflight [files...] | -- <command> [--force-anyway] [--json] Speculative file context, or pre-run command guard against confirmed negative lessons
   query <handle> [sql] [--json]  Read-only SQL or shortcut (count|find|grep) query over verified frames of a stored original
+  gain [--json] [--price-per-million N] Context token savings meter (today / this week / all time, UTC)
   project [name]                 Show or set the configured project identity
   projects [list|add|remove|open] Manage ~/.config/musememory/projects.json registry & launch Studio
   search-transcript <query> [file.jsonl] [--window N] Full-text transcript search with bookends
@@ -282,6 +283,8 @@ export async function main(argv: string[]): Promise<number> {
       return handleMoreCommand(parsed);
     case "query":
       return handleQueryCommand(parsed);
+    case "gain":
+      return handleGainCommand(parsed);
     case "compact":
       return handleCompactCommand(parsed);
     case "originals":

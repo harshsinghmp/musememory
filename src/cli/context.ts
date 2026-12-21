@@ -7,6 +7,7 @@ import { fail, requireRoot, usageError, type ParsedArgs } from "./shared.ts";
 import { recoverOriginal } from "../context/recover.ts";
 import { queryOriginal } from "../context/query.ts";
 import { compactEvidence, formatEvidenceCompactionReport } from "../compaction/evidence.ts";
+import { formatContextGain, summarizeContextMeter } from "../context/meter.ts";
 import {
   forgetOriginal,
   listOriginals,
@@ -151,5 +152,20 @@ export async function handleCompactCommand({ flags = {} }: ParsedArgs): Promise<
     return 0;
   }
   console.log(formatEvidenceCompactionReport(report));
+  return 0;
+}
+
+export async function handleGainCommand({ flags = {} }: ParsedArgs): Promise<number> {
+  const ctx = requireRoot(flags);
+  if (!ctx) return 1;
+  const price = num(flags["price-per-million"]);
+  const summary = summarizeContextMeter(ctx.store, {
+    referencePricePerMillion: price !== undefined && price >= 0 ? price : undefined,
+  });
+  if (flags["json"] === "true") {
+    console.log(JSON.stringify(summary, null, 2));
+    return 0;
+  }
+  console.log(formatContextGain(summary));
   return 0;
 }
