@@ -149,6 +149,8 @@ const READ_ONLY_TOOLS: readonly string[] = [
   // ledgers, settings and history
   "memory_audit",
   "memory_more",
+  "memory_query",
+  "memory_preflight",
   "memory_describe",
   "memory_export",
   "memory_validate",

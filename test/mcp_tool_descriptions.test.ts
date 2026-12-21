@@ -124,7 +124,7 @@ describe("T-613: tool description modes", () => {
     try {
       for (const mode of ["full", "compact", "lazy"] as const) {
         const { tools } = await withDescriptionMode(mode, () => client.listTools());
-        expect(tools.length).toBe(128);
+        expect(tools.length).toBe(130);
         expect(tools.map((t) => t.name).sort()).toEqual(MCP_TOOL_CATALOG.map((t) => t.name).sort());
         if (mode === "lazy") {
           for (const tool of tools) {
@@ -202,7 +202,7 @@ describe("T-613: tool description modes", () => {
       review: { count: 12, tokens: 3310 },
       architecture: { count: 27, tokens: 6038 },
       maintenance: { count: 16, tokens: 3960 },
-      full: { count: 128, tokens: 29285 },
+      full: { count: 130, tokens: 29591 },
     });
     const compact = await toolSurfaceByProfile("compact");
     const lazy = await toolSurfaceByProfile("lazy");
@@ -219,7 +219,7 @@ describe("T-613: tool description modes", () => {
     cleanups.push(root);
     const report = await runDoctor(root);
     expect(report.tools?.mode).toBe("full");
-    expect(report.tools?.profiles.full).toEqual({ count: 128, tokens: 29285 });
+    expect(report.tools?.profiles.full).toEqual({ count: 130, tokens: 29591 });
     expect(report.tools?.profiles.core).toEqual({ count: 5, tokens: 5589 });
     const logs: string[] = [];
     const originalLog = console.log;
@@ -235,6 +235,6 @@ describe("T-613: tool description modes", () => {
     expect(printed).toContain("[TOOLS] MCP Tool Surface (descriptions: full)");
     expect(printed).toContain("MUSE_TOOL_DESCRIPTIONS=compact|lazy");
     expect(printed).toContain("full");
-    expect(printed).toContain("29285 tokens");
+    expect(printed).toContain("29591 tokens");
   });
 });

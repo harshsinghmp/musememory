@@ -1,4 +1,5 @@
 import { preflightContext, DEFAULT_TOKEN_BUDGET } from "../hooks/preflight.ts";
+import { evaluateCommandPreflight, formatCommandPreflight } from "../hooks/command_guard.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { queryContext, formatPromptContext, isExpired, VERACITY_RANK_WEIGHTS, type DisclosureDepth } from "../retrieval.ts";
@@ -859,9 +860,31 @@ export async function handleHarvestAutoCommand({ flags }: ParsedArgs): Promise<n
   return 0;
 }
 
-export async function handlePreflightCommand({ positional, flags }: ParsedArgs): Promise<number> {
+export async function handlePreflightCommand(
+  { positional, flags }: ParsedArgs,
+  rawArgs: string[] = [],
+): Promise<number> {
   const ctx = requireRoot(flags);
   if (!ctx) return 1;
+  // T-621: `memory preflight -- <command>` runs the pre-run command guard.
+  const dashDashIdx = rawArgs.indexOf("--");
+  if (dashDashIdx >= 0 || flags["command"] !== undefined) {
+    const command =
+      flags["command"] !== undefined
+        ? String(flags["command"])
+        : rawArgs.slice(dashDashIdx + 1).join(" ").trim();
+    if (!command) return usageError("preflight -- requires <command>");
+    const result = evaluateCommandPreflight(ctx.store, command, {
+      agent: flags["agent"],
+      override: flags["force-anyway"] === "true",
+    });
+    if (flags["json"] === "true") {
+      console.log(JSON.stringify(result, null, 2));
+    } else {
+      console.log(formatCommandPreflight(result));
+    }
+    return result.decision === "deny" ? 2 : 0;
+  }
   const budgetRaw = flags["budget"];
   const tokenBudget = budgetRaw !== undefined ? parseInt(budgetRaw, 10) : undefined;
   if (budgetRaw !== undefined && (!Number.isFinite(tokenBudget) || (tokenBudget as number) <= 0)) {

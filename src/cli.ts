@@ -16,7 +16,7 @@ import {
   handleCompressCommand,
 } from "./cli/ecosystem.ts";
 import { handleUpgradeCommand, getCurrentVersion } from "./cli/upgrade.ts";
-import { handleMoreCommand, handleOriginalsCommand } from "./cli/context.ts";
+import { handleMoreCommand, handleOriginalsCommand, handleQueryCommand, handleCompactCommand } from "./cli/context.ts";
 import { handleLearnCommand } from "./harvester.ts";
 import {
   handleContextCommand,
@@ -131,6 +131,7 @@ Core Memory Lifecycle Commands:
   policy show [--json]          Inspect active expiry policy (expiry.yaml or built-in default)
   policy apply-preset <name> [--dry-run] [--json] Apply expiry preset (conservative|balanced|aggressive)
   consolidate [--project P] [--dry-run]  Cluster confirmed memories into scene rollups
+  compact [--apply] [--json] [--session-bytes N] [--session-days N] [--lesson-session-days N] [--output-bytes N] Compact aged sessions and bulky successful command outputs without deleting rows (dry-run by default; protects failures, pinned, lessons, confirmed/open-case refs, missing backing files, and originals)
   optimize [--dry-run] [--project P] [--force] Prune test noise, junk, duplicates & vacuum SQLite DB
   trace <id> [--depth N]        Walk causal graph pathways from an entry (default depth 5)
   loops                         Prioritized open-loop report: git state, stale candidates, constraints
@@ -161,7 +162,8 @@ Context & Retrieval Commands:
   reindex                       Rebuild the local vector index (.memory/index.json) for hybrid search
   embed [status|build|reindex]  Manage semantic embeddings (llama.cpp / OpenAI-compatible endpoint; opt-in)
   recall [query] [--recent] [--as-of T] [--expired] [--keep 0.3] [--focus TEXT] [--shared-budget] [--explain] Search active/confirmed memories with filters (--recent lists most recently updated entries; non-empty queries drop zero-content matches only, not a calibrated confidence threshold)
-  preflight [files...]           Speculative context for the files being edited
+  preflight [files...] | -- <command> [--force-anyway] [--json] Speculative file context, or pre-run command guard against confirmed negative lessons
+  query <handle> [sql] [--json]  Read-only SQL or shortcut (count|find|grep) query over verified frames of a stored original
   project [name]                 Show or set the configured project identity
   projects [list|add|remove|open] Manage ~/.config/musememory/projects.json registry & launch Studio
   search-transcript <query> [file.jsonl] [--window N] Full-text transcript search with bookends
@@ -278,6 +280,10 @@ export async function main(argv: string[]): Promise<number> {
       return handleCompressCommand(parsed);
     case "more":
       return handleMoreCommand(parsed);
+    case "query":
+      return handleQueryCommand(parsed);
+    case "compact":
+      return handleCompactCommand(parsed);
     case "originals":
       return handleOriginalsCommand(parsed);
     case "mcp":
@@ -300,7 +306,7 @@ export async function main(argv: string[]): Promise<number> {
     case "recall":
       return handleRecallCommand(parsed);
     case "preflight":
-      return handlePreflightCommand(parsed);
+      return handlePreflightCommand(parsed, rest);
     case "project":
       return handleProjectCommand(parsed);
     case "projects":

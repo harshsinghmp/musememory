@@ -5,6 +5,8 @@
 
 import { fail, requireRoot, usageError, type ParsedArgs } from "./shared.ts";
 import { recoverOriginal } from "../context/recover.ts";
+import { queryOriginal } from "../context/query.ts";
+import { compactEvidence, formatEvidenceCompactionReport } from "../compaction/evidence.ts";
 import {
   forgetOriginal,
   listOriginals,
@@ -110,4 +112,44 @@ export async function handleOriginalsCommand({ positional = [], flags = {} }: Pa
   }
 
   return usageError(`unknown originals action "${action}" (expected list | forget | sweep)`);
+}
+
+export async function handleQueryCommand({ positional = [], flags = {} }: ParsedArgs): Promise<number> {
+  const ctx = requireRoot(flags);
+  if (!ctx) return 1;
+  const handle = positional[0] ?? "";
+  if (!handle) return usageError("query requires <handle> [sql]");
+  const sql = flags["sql"] ?? positional.slice(1).join(" ");
+  const timeoutRaw = num(flags["timeout-ms"]);
+  const result = queryOriginal(ctx.store, {
+    handle,
+    sql: sql.trim().length > 0 ? sql : undefined,
+    timeoutMs: timeoutRaw !== undefined && timeoutRaw > 0 ? timeoutRaw : undefined,
+  });
+  if (!result.ok) return fail(result.error ?? "query failed");
+  if (flags["json"] === "true") {
+    console.log(JSON.stringify(result, null, 2));
+    return 0;
+  }
+  console.log(result.text);
+  return 0;
+}
+
+export async function handleCompactCommand({ flags = {} }: ParsedArgs): Promise<number> {
+  const ctx = requireRoot(flags);
+  if (!ctx) return 1;
+  const apply = flags["apply"] === "true";
+  const report = compactEvidence(ctx.store, {
+    apply,
+    sessionTranscriptMinBytes: num(flags["session-bytes"]),
+    sessionTranscriptMinDays: num(flags["session-days"]),
+    lessonSessionMinDays: num(flags["lesson-session-days"]),
+    commandOutputMinBytes: num(flags["output-bytes"]),
+  });
+  if (flags["json"] === "true") {
+    console.log(JSON.stringify(report, null, 2));
+    return 0;
+  }
+  console.log(formatEvidenceCompactionReport(report));
+  return 0;
 }

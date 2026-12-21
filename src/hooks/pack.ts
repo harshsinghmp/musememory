@@ -11,6 +11,7 @@ import { queryContext } from "../retrieval.ts";
 import { isTrivialQuery } from "../orchestrator/trivial_gate.ts";
 import { recordObservation, listObservations } from "../learning/observation.ts";
 import { preflightContext } from "./preflight.ts";
+import { evaluateCommandPreflight, formatCommandPreflight } from "./command_guard.ts";
 import { sanitizeContextForAgent } from "../security/context_sanitizer.ts";
 import { sanitizeMemoryContextContent, wrapMemoryContext } from "../security/fencing.ts";
 import { redactSecrets, scanSecrets } from "../secrets.ts";
@@ -435,6 +436,20 @@ export function runPreToolUseHook(): void {
     const ctx = resolveHookContext(payload.cwd);
     if (!ctx) return;
     const input = payload.tool_input ?? {};
+    // T-621: pre-run command guard for shell tool invocations.
+    if (typeof input.command === "string" && input.command.trim().length > 0) {
+      const guard = evaluateCommandPreflight(ctx.store, input.command, { agent: "hook:pre-tool-use" });
+      if (guard.decision === "allow" && !guard.timedOut) return;
+      const output = {
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          ...(guard.decision === "deny" ? { permissionDecision: "deny" } : {}),
+          additionalContext: sanitizeContextForAgent(formatCommandPreflight(guard), 1200),
+        },
+      };
+      process.stdout.write(JSON.stringify(output));
+      return;
+    }
     const rawPath = input.file_path ?? input.filePath ?? input.path;
     const files = typeof rawPath === "string" ? [rawPath] : undefined;
     const result = preflightContext(ctx.store, {

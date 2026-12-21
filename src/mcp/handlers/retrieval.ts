@@ -44,6 +44,8 @@ import { loadEntities, findEntity, findRelatedEntities } from "../../entities/in
 import { buildPageIndex, searchPageIndex, loadPageIndex, deletePageIndex } from "../../pageindex/index.ts";
 import { recordRetrievals } from "../../quality/index.ts";
 import { recoverOriginal } from "../../context/recover.ts";
+import { queryOriginal } from "../../context/query.ts";
+import { evaluateCommandPreflight, formatCommandPreflight } from "../../hooks/command_guard.ts";
 import { focusScoredEntries } from "../../context/focus.ts";
 import { applySharedBudgetToEntries } from "../../context/shared.ts";
 import { produceSharedBudgetView, sharedBudgetPayload } from "../../context/producers.ts";
@@ -99,6 +101,8 @@ export const RETRIEVAL_TOOL_NAMES: ReadonlySet<string> = new Set([
   "memory_pageindex_import",
   "memory_disconnect_pageindex",
   "memory_more",
+  "memory_query",
+  "memory_preflight",
   "memory_describe",
 ]);
 
@@ -630,6 +634,24 @@ export async function handleRetrievalTool(
     const entry = ANNOTATED_TOOL_CATALOG.find((tool) => tool.name === toolName);
     if (!entry) return toolError(`unknown tool ${toolName}`);
     return toolResult(entry);
+  }
+  case "memory_query": {
+    const result = queryOriginal(activeStore, {
+      handle: String(a.handle ?? ""),
+      sql: a.sql !== undefined && a.sql !== null ? String(a.sql) : undefined,
+    });
+    if (!result.ok) return toolError(result.error ?? "query failed");
+    return { content: [{ type: "text", text: result.text }] };
+  }
+  case "memory_preflight": {
+    const command = String(a.command ?? "");
+    const result = evaluateCommandPreflight(activeStore, command, {
+      agent: a.agent !== undefined && a.agent !== null ? String(a.agent) : "mcp",
+    });
+    return toolResult({
+      ...result,
+      summary: formatCommandPreflight(result),
+    });
   }
   default:
     // Same wording the dispatcher produced before the split: an unclaimed

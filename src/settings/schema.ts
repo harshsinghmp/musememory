@@ -278,6 +278,9 @@ export function validateSettings(settings: Partial<GlobalSettings>): { valid: bo
     if (h.postToolUseNarration !== undefined && typeof h.postToolUseNarration !== "boolean") {
       errors.push(`hooks.postToolUseNarration must be a boolean`);
     }
+    if (h.preflight !== undefined && !["off", "warn", "deny"].includes(h.preflight)) {
+      errors.push(`hooks.preflight must be 'off', 'warn', or 'deny'`);
+    }
   }
 
   return {

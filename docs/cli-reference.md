@@ -38,6 +38,7 @@ Core Memory Lifecycle Commands:
   policy show [--json]          Inspect active expiry policy (expiry.yaml or built-in default)
   policy apply-preset <name> [--dry-run] [--json] Apply expiry preset (conservative|balanced|aggressive)
   consolidate [--project P] [--dry-run]  Cluster confirmed memories into scene rollups
+  compact [--apply] [--json] [--session-bytes N] [--session-days N] [--lesson-session-days N] [--output-bytes N] Compact aged sessions and bulky successful command outputs without deleting rows (dry-run by default; protects failures, pinned, lessons, confirmed/open-case refs, missing backing files, and originals)
   optimize [--dry-run] [--project P] [--force] Prune test noise, junk, duplicates & vacuum SQLite DB
   trace <id> [--depth N]        Walk causal graph pathways from an entry (default depth 5)
   loops                         Prioritized open-loop report: git state, stale candidates, constraints
@@ -68,7 +69,8 @@ Context & Retrieval Commands:
   reindex                       Rebuild the local vector index (.memory/index.json) for hybrid search
   embed [status|build|reindex]  Manage semantic embeddings (llama.cpp / OpenAI-compatible endpoint; opt-in)
   recall [query] [--recent] [--as-of T] [--expired] [--keep 0.3] [--focus TEXT] [--shared-budget] [--explain] Search active/confirmed memories with filters (--recent lists most recently updated entries; non-empty queries drop zero-content matches only, not a calibrated confidence threshold)
-  preflight [files...]           Speculative context for the files being edited
+  preflight [files...] | -- <command> [--force-anyway] [--json] Speculative file context, or pre-run command guard against confirmed negative lessons
+  query <handle> [sql] [--json]  Read-only SQL or shortcut (count|find|grep) query over verified frames of a stored original
   project [name]                 Show or set the configured project identity
   projects [list|add|remove|open] Manage ~/.config/musememory/projects.json registry & launch Studio
   search-transcript <query> [file.jsonl] [--window N] Full-text transcript search with bookends
@@ -138,7 +140,7 @@ Version Control (R23):
 
 ## MCP tools
 
-**128 tools** are registered, exposed through **7 task-focused profiles** (`core`, `coding`, `debugging`, `review`, `architecture`, `maintenance`, `full`). The authoritative machine-readable list is [`mcp-tool-matrix.json`](./mcp-tool-matrix.json).
+**130 tools** are registered, exposed through **7 task-focused profiles** (`core`, `coding`, `debugging`, `review`, `architecture`, `maintenance`, `full`). The authoritative machine-readable list is [`mcp-tool-matrix.json`](./mcp-tool-matrix.json).
 
 Select a profile with the `MUSE_MCP_PROFILE` environment variable. Call `muse_profile_list` for the live mapping.
 
@@ -304,7 +306,9 @@ Select a profile with the `MUSE_MCP_PROFILE` environment variable. Call `muse_pr
 | `muse_attestation_verify` | `public_key` | Read-only: verify a packet attestation (registry-dispatched; Ed25519 today) or an attestation chain against an inline public key |
 | `memory_more` | `handle` | Read-only: recover part of a shortened output by handle — page lines, grep with context, ask 'about' for omitted paragraphs, or read structured JSON via item/record/field/path |
 | `memory_describe` | `tool` | Read-only: return the full catalog entry (description and input schema) for one MCP tool |
+| `memory_query` | `handle` | Read-only: run exact SQL (SELECT, WITH, EXPLAIN, table_info PRAGMA) or shortcuts (count, find, grep, contains) over round-trip-verified frames of a stored original. Empty SQL lists tables, columns, and examples. |
+| `memory_preflight` | `command` | Read-only: check a proposed shell command against confirmed negative lessons before running it (allow\|warn\|deny). Never executes the command; deny requires opt-in guard tag/when and hooks.preflight='deny'. |
 
 ---
 
-Counts in this file are generated from the same source as [`claims.json`](../claims.json): 128 tools, 7 profiles, 30 import formats, 8 credential rule families.
+Counts in this file are generated from the same source as [`claims.json`](../claims.json): 130 tools, 7 profiles, 30 import formats, 8 credential rule families.

@@ -8,6 +8,8 @@ import { getAuditTrail, getAuditStorageStats, auditFilePath } from "./audit.ts";
 import { getSchemaVersion, LATEST_SCHEMA_VERSION } from "./migrate.ts";
 import { openDatabase } from "./sqlite.ts";
 import { detectAgents, findBinary } from "./agents/detect.ts";
+import { AGENT_REGISTRY } from "./agents/registry.ts";
+import { evaluateInstalledAgentCapabilities, type AgentCapabilityDoctorReport } from "./agents/capabilities.ts";
 import { embedStatus } from "./retrieval/embed-store.ts";
 
 export interface DoctorReport {
@@ -73,6 +75,8 @@ export interface DoctorReport {
     mode: string;
     profiles: Record<string, { count: number; tokens: number }>;
   };
+  /** T-622: independent per-capability doctor matrix for installed agents. */
+  capabilities?: AgentCapabilityDoctorReport;
 }
 
 /**
@@ -171,6 +175,7 @@ export async function runDoctor(targetDir?: string, options: { global?: boolean 
   const installed = agents.filter((a) => a.installed);
   const connected = installed.filter((a) => a.connected);
   const unwired = installed.filter((a) => !a.connected);
+  const capabilities = evaluateInstalledAgentCapabilities(AGENT_REGISTRY, agents, home, targetDir || process.cwd());
 
   // 4. Transcripts & Auto-Learner status
   const { discoverAgentTranscripts, getHarvestedTranscriptLedger } = await import("./harvester.ts");
@@ -213,6 +218,7 @@ export async function runDoctor(targetDir?: string, options: { global?: boolean 
   return {
     embeddings: embeddingsReport,
     tools: toolsReport,
+    capabilities,
     storage: {
       type: options.global ? "global" : (isInitialized ? "local" : "uninitialized"),
       path: storagePath,
@@ -330,6 +336,21 @@ export function printDoctorReport(report: DoctorReport): void {
   if (report.agents.unwiredList.length > 0) {
     console.log(`  [!] Installed (Not Wired): ${report.agents.unwiredList.join(", ")}`);
     console.log(`     -> Run 'memory connect --all' or 'npx musememory connect --all' to wire them.`);
+  }
+  if (report.capabilities && report.capabilities.rows.length > 0) {
+    const icon = (s: "pass" | "missing" | "broken" | "unsupported") =>
+      s === "pass" ? "✓" : s === "unsupported" ? "-" : "✗";
+    console.log(`\n  platform      access  capture  guidance`);
+    for (const row of report.capabilities.rows) {
+      const reasons: string[] = [];
+      if (row.access.reason) reasons.push(`access: ${row.access.reason}`);
+      if (row.capture.reason) reasons.push(`capture: ${row.capture.reason}`);
+      if (row.guidance.reason) reasons.push(`guidance: ${row.guidance.reason}`);
+      const suffix = reasons.length > 0 ? `  ${reasons.join("; ")}` : "";
+      console.log(
+        `  ${row.id.padEnd(13)} ${icon(row.access.status).padEnd(7)} ${icon(row.capture.status).padEnd(8)} ${icon(row.guidance.status)}${suffix}`,
+      );
+    }
   }
 
   // Auto-Learner & Transcripts
