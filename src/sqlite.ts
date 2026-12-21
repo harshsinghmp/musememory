@@ -377,6 +377,22 @@ function initSchema(db: SqliteDatabase): void {
     CREATE INDEX IF NOT EXISTS idx_knowledge_project_status ON knowledge_statements(project, status);
   `);
 
+  // T-625: evidence case files (matches T-620's `SELECT memory_ids FROM cases WHERE status = 'open'`).
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS cases (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      memory_ids TEXT NOT NULL DEFAULT '[]',
+      observations TEXT NOT NULL,
+      conclusion TEXT NOT NULL,
+      unresolved TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_cases_status ON cases(status);
+  `);
+
   // T-402: Only create indexes on post-v0 columns if those columns actually exist (or have been migrated)
   try {
     const cols = db.query<{ name: string }>(`PRAGMA table_info(memories)`).all().map((c) => c.name);

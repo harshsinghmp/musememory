@@ -96,6 +96,7 @@ import { handlePlaybookCommand } from "./cli/playbook.ts";
 import { handleConflictsCommand } from "./cli/conflicts.ts";
 import { handleContradictionsCommand } from "./cli/contradictions.ts";
 import { handleKnowledgeCommand } from "./cli/knowledge.ts";
+import { handleCaseCommand } from "./cli/cases.ts";
 import { handleSyncCommand } from "./cli/sync.ts";
 import { handleMeshCommand } from "./cli/mesh.ts";
 import { handleBranchCommand, handleCheckoutCommand, handleBlameCommand, handleLsBranchesCommand } from "./cli/versioning.ts";
@@ -210,6 +211,7 @@ Ecosystem, Migration & Connectivity:
   conflicts [--dry-run] [--llm] [--model M] Inspect recorded contradictions; --dry-run previews; --llm gives read-only advice
   contradictions [<a> <b> | list | confirm <id> | reject <id>] [--json] Reviewable heuristic contradiction flags (never mutates memory rows)
   knowledge [import <path> | review | export] [--project P] [--platform S] [--client C] [--allow internal] Reviewable knowledge context packs (filter for honest clients, not a security boundary)
+  case [create | list | show <id> | status <id> <S> | export <id> [--format json|markdown]] Evidence case files keeping observations separate from conclusion (protects linked entries from delete/prune)
   reconcile [--prune] [--stale] Reconcile orphaned & drifted code anchors across memories
   adr list [--status S] [--json] List Architecture Decision Records (proposed|accepted|superseded|rejected)
   adr create --title T --context C --decision D --consequences C [--status S] [--supersedes ID|N] [--number N]
@@ -454,6 +456,8 @@ export async function main(argv: string[]): Promise<number> {
       return handleContradictionsCommand(parsed);
     case "knowledge":
       return handleKnowledgeCommand(parsed);
+    case "case":
+      return handleCaseCommand(parsed);
     case "reconcile":
       return handleReconcileCommand(parsed);
     case "benchmark":
