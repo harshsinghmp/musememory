@@ -813,7 +813,7 @@ bun run typecheck # 0 static type errors
 bun run build     # Clean bundled distribution build (dist/index.js)
 ```
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for the branch/PR model, the per-commit gate, and the post-merge sequence.
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for the branch/PR model, the per-commit gate, and the post-merge sequence. CI enforces [`.github/workflows/landing-gate.yml`](./.github/workflows/landing-gate.yml) (remote reachability), [`.github/workflows/sync-gate.yml`](./.github/workflows/sync-gate.yml) (PR base freshness), and `bun run attribution:check` ([`scripts/check-attribution.ts`](./scripts/check-attribution.ts)) alongside the test, type, and doc gates.
 
 ---
 
