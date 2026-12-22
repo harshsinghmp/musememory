@@ -20,11 +20,21 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Fork-safe: refs/pull/<n>/head exists in the base repository for forks too.
+      # Fork-safe: prefer refs/pull/<n>/head; fall back to the immutable
+      # pull_request.head.sha when GitHub has not materialized the pull ref yet.
       - name: Fetch the PR head commit
         env:
           PR_NUMBER: ${{ github.event.number }}
-        run: git fetch --no-tags origin "pull/$PR_NUMBER/head:pr-head" --force
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -e
+          if git fetch --no-tags origin "pull/$PR_NUMBER/head:pr-head" --force; then
+            exit 0
+          fi
+          if ! git cat-file -e "$PR_HEAD_SHA^{commit}" 2>/dev/null; then
+            git fetch --no-tags origin "$PR_HEAD_SHA"
+          fi
+          git branch -f pr-head "$PR_HEAD_SHA"
 
       - name: Verify the PR contains the latest base
         env:
