@@ -1,8 +1,13 @@
-import { chmodSync, existsSync, mkdirSync, writeFileSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { dirname, join, parse, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { initUserProfile, userFilePath } from "./user.ts";
 import { ensureWikiStructure } from "./wiki/index.ts";
+import {
+  enforcePrivateModeSync,
+  ensurePrivateDirSync,
+  writePrivateFileSync,
+} from "./permissions.ts";
 
 export type MarkerKind = "memory" | "git" | "global" | "env" | "auto" | null;
 
@@ -41,38 +46,28 @@ export function getGlobalMemoryDir(): string {
   return join(home, ".memory");
 }
 
-/** #512: memory is private. A store is never group- or world-readable. */
-const DIR_MODE = 0o700;
-const FILE_MODE = 0o600;
-
 /**
  * Create the memory directory tree, or tighten one that already exists.
  *
  * #512: this used plain `mkdirSync(..., { recursive: true })` and a default
  * `writeFileSync`, so a fresh store landed at 0755/0644 — on a shared host any
  * other user could read the constraints, decisions and audit actors inside it.
- * `mode` covers creation (filtered through the umask), the `chmodSync` calls
- * make the result exact and also fix a store created before this change.
+ *
+ * The permission helpers keep that 0700/0600 default for an unshared store
+ * while preserving POSIX ACLs: on an ACL-enabled directory `chmod`/`mode:0700`
+ * rewrites the ACL mask and hides named-user grants. New entries under a
+ * parent with a default ACL inherit it with an effective mask instead.
  */
 function ensureMemoryDirectory(memoryDir: string): void {
   const memoriesDir = join(memoryDir, "memories");
-  mkdirSync(memoriesDir, { recursive: true, mode: DIR_MODE });
-  for (const dir of [memoryDir, memoriesDir]) {
-    try {
-      chmodSync(dir, DIR_MODE);
-    } catch {
-      // Best effort: a read-only or foreign-owned mount keeps the mode it has.
-    }
-  }
+  ensurePrivateDirSync(memoryDir);
+  ensurePrivateDirSync(memoriesDir);
 
   const currentPath = join(memoryDir, "CURRENT.md");
   if (!existsSync(currentPath)) {
-    writeFileSync(currentPath, "# Active Project Constraints\n", { encoding: "utf8", mode: FILE_MODE });
-  }
-  try {
-    chmodSync(currentPath, FILE_MODE);
-  } catch {
-    // Same best effort as above.
+    writePrivateFileSync(currentPath, "# Active Project Constraints\n", { encoding: "utf8" });
+  } else {
+    enforcePrivateModeSync(currentPath, 0o600);
   }
 
   // Ensure USER.md exists (local points to global; global creates default developer template)
@@ -126,32 +121,41 @@ export function findProjectRoot(startDir: string, options: ResolveOptions = {}):
 }
 
 /**
- * Resolve project root or automatically initialize `.memory/` (and CURRENT.md) in startDir (or global) if none found.
+ * Resolve the project root and memory directory path without creating or
+ * tightening anything. Safe for diagnostics and error fallbacks on stores the
+ * current user cannot access.
  */
-export function findOrCreateProjectRoot(
+export function resolveMemoryRoot(
   startDir: string,
   options: ResolveOptions = {},
 ): { root: string; memoryDir: string; marker: MarkerKind } {
   if (options.global) {
     const globalDir = getGlobalMemoryDir();
-    ensureMemoryDirectory(globalDir);
     return { root: globalDir, memoryDir: globalDir, marker: "global" };
   }
 
   const res = findProjectRoot(startDir, options);
   if (res.marker === "env" || res.marker === "global") {
     const memoryDir = res.root!;
-    ensureMemoryDirectory(memoryDir);
     return { root: memoryDir, memoryDir, marker: res.marker };
   }
 
   const root = res.root ?? startDir;
   const memoryDirName =
     res.memoryDirName ?? MEMORY_DIR_NAMES.find((n) => existsSync(join(root, n))) ?? ".memory";
-  const memoryDir = join(root, memoryDirName);
-  const marker = res.marker ?? "auto";
-  ensureMemoryDirectory(memoryDir);
-  return { root, memoryDir, marker };
+  return { root, memoryDir: join(root, memoryDirName), marker: res.marker ?? "auto" };
+}
+
+/**
+ * Resolve project root or automatically initialize `.memory/` (and CURRENT.md) in startDir (or global) if none found.
+ */
+export function findOrCreateProjectRoot(
+  startDir: string,
+  options: ResolveOptions = {},
+): { root: string; memoryDir: string; marker: MarkerKind } {
+  const resolved = resolveMemoryRoot(startDir, options);
+  ensureMemoryDirectory(resolved.memoryDir);
+  return resolved;
 }
 
 function projectCandidateChain(startDir: string): string[] {

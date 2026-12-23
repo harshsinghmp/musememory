@@ -6,7 +6,7 @@
  * Pin-capable rules can mark entries as pinned, permanently exempting them from expiration.
  */
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as yaml from "js-yaml";
 import type { MemoryEntry } from "../types.ts";
@@ -14,6 +14,7 @@ import { defaultExpiryDays } from "../retention.ts";
 import { type Store, list, expireEntry, save } from "../store.ts";
 import { recordAuditEvent } from "../audit.ts";
 import { resolveWithin } from "../paths.ts";
+import { ensurePrivateDirSync, writePrivateFileSync } from "../permissions.ts";
 
 export interface ProvenanceMatcher {
   channel?: string | string[];
@@ -728,9 +729,9 @@ export function applyExpiryPolicyPreset(
   let wrotePolicy = false;
 
   if (!dryRun && policyPath && store.memoryDir) {
-    mkdirSync(store.memoryDir, { recursive: true, mode: 0o700 });
+    ensurePrivateDirSync(store.memoryDir);
     const tmpPath = `${policyPath}.tmp`;
-    writeFileSync(tmpPath, serializeExpiryPolicyYaml(target), { encoding: "utf8", mode: 0o600 });
+    writePrivateFileSync(tmpPath, serializeExpiryPolicyYaml(target), { encoding: "utf8" });
     renameSync(tmpPath, policyPath);
     wrotePolicy = true;
   }

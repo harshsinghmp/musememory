@@ -1,8 +1,13 @@
-import { chmodSync, existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import type { AuditEntry, AuditOperation, MerkleCheckpoint, MerkleProof } from "./types.ts";
 import { appendJsonlWithFsync } from "./lock.ts";
+import {
+  enforcePrivateModeSync,
+  ensurePrivateDirSync,
+  writePrivateFileSync,
+} from "./permissions.ts";
 
 export const GENESIS_HASH = "0".repeat(64);
 
@@ -92,14 +97,14 @@ function readAuditAnchorSeq(memoryDir: string): number {
 }
 
 function writeAuditAnchor(memoryDir: string, anchorHash: string, anchorSeq?: number): void {
-  mkdirSync(memoryDir, { recursive: true, mode: 0o700 });
+  ensurePrivateDirSync(memoryDir);
   const path = auditAnchorFilePath(memoryDir);
   const tmp = `${path}.${process.pid}.tmp`;
   const payload: { anchor_hash: string; anchor_seq?: number } = { anchor_hash: anchorHash };
   if (typeof anchorSeq === "number" && Number.isFinite(anchorSeq)) {
     payload.anchor_seq = anchorSeq;
   }
-  writeFileSync(tmp, JSON.stringify(payload, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+  writePrivateFileSync(tmp, JSON.stringify(payload, null, 2) + "\n", { encoding: "utf8" });
   renameSync(tmp, path);
 }
 
@@ -161,7 +166,7 @@ export function rotateAuditIfNeeded(memoryDir: string): boolean {
   if (!existsSync(active)) return false;
   if (statSync(active).size < auditMaxBytes()) return false;
   const dir = auditArchiveDir(memoryDir);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  ensurePrivateDirSync(dir);
   let counter = listAuditArchives(memoryDir).length;
   let target: string;
   do {
@@ -218,17 +223,14 @@ export function getDailySalt(memoryDir: string, dateStr?: string): string {
     return salts[dateKey];
   }
 
-  if (!existsSync(memoryDir)) {
-    mkdirSync(memoryDir, { recursive: true, mode: 0o700 });
-  }
+  ensurePrivateDirSync(memoryDir);
 
   const newSalt = randomBytes(16).toString("hex");
   salts[dateKey] = newSalt;
   try {
-    writeFileSync(saltsPath, JSON.stringify(salts, null, 2), { encoding: "utf8", mode: 0o600 });
-    // #512: the salt file is what makes an audit hash unguessable; a
-    // pre-existing copy keeps whatever mode it was created with.
-    chmodSync(saltsPath, 0o600);
+    // #512: the salt file is what makes an audit hash unguessable. Create it
+    // 0o600 and tighten a pre-existing plain copy without stripping ACLs.
+    writePrivateFileSync(saltsPath, JSON.stringify(salts, null, 2), { encoding: "utf8" });
   } catch {}
 
   return newSalt;
@@ -341,9 +343,7 @@ export function recordAuditEvent(
   },
 ): AuditEntry {
   const auditPath = auditFilePath(memoryDir);
-  if (!existsSync(memoryDir)) {
-    mkdirSync(memoryDir, { recursive: true, mode: 0o700 });
-  }
+  ensurePrivateDirSync(memoryDir);
 
   rotateAuditIfNeeded(memoryDir);
 
@@ -374,10 +374,10 @@ export function recordAuditEvent(
   };
 
   appendJsonlWithFsync(auditPath, JSON.stringify(entry));
-  // #512: `appendJsonlWithFsync` opens with "a", so a new segment is created
-  // 0666 & ~umask and an existing one keeps its mode. Tighten both.
+  // #512: a new segment must not inherit a public default; tighten a plain
+  // file, but preserve an ACL-managed shared store.
   try {
-    chmodSync(auditPath, 0o600);
+    enforcePrivateModeSync(auditPath, 0o600);
   } catch {}
   return entry;
 }
@@ -649,12 +649,10 @@ export function createSessionMerkleCheckpoint(
   };
 
   const chkPath = checkpointsFilePath(memoryDir);
-  if (!existsSync(memoryDir)) {
-    mkdirSync(memoryDir, { recursive: true, mode: 0o700 });
-  }
+  ensurePrivateDirSync(memoryDir);
   appendJsonlWithFsync(chkPath, JSON.stringify(checkpoint));
   try {
-    chmodSync(chkPath, 0o600);
+    enforcePrivateModeSync(chkPath, 0o600);
   } catch {}
 
   recordAuditEvent(memoryDir, {

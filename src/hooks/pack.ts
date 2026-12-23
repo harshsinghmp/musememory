@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync } from "node:fs";
+import { ensurePrivateDirSync, writePrivateFileSync } from "../permissions.ts";
 import { join, dirname, basename } from "node:path";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
@@ -550,9 +551,9 @@ function shouldEmitPostToolNarration(
 
   entries[dedupKey] = nowMs;
   try {
-    mkdirSync(memoryDir, { recursive: true, mode: 0o700 });
+    ensurePrivateDirSync(memoryDir);
     const tmpPath = `${lockPath}.${process.pid}.tmp`;
-    writeFileSync(tmpPath, JSON.stringify({ entries }), { encoding: "utf8", mode: 0o600 });
+    writePrivateFileSync(tmpPath, JSON.stringify({ entries }), { encoding: "utf8" });
     renameSync(tmpPath, lockPath);
   } catch {
     // Fail-open: lockfile write error must never block the turn

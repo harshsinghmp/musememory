@@ -69,7 +69,7 @@ import { recordIteration, detectIterationStatus } from "../../iterations.ts";
 import { verifyStrictIntegrity } from "../../verify.ts";
 import { rankAndRetrieveMemories } from "../../retrieval/index.ts";
 import { buildHitReceipts, resolveHitReceipt } from "../../retrieval/receipts.ts";
-import { toolResult, toolResultStructured, toolError, parseRequiredId, type ToolResultLike } from "../tool-result.ts";
+import { toolResult, toolResultStructured, toolError, toolErrorFrom, parseRequiredId, type ToolResultLike } from "../tool-result.ts";
 import type { DispatchContext } from "./context.ts";
 
 /**
@@ -149,7 +149,7 @@ export async function handleInsightTool(
         return toolResult(updated);
       }
     } catch (err: unknown) {
-      return toolError(err instanceof Error ? err.message : String(err));
+      return toolErrorFrom(err, activeMemoryDir);
     }
   }
   case "memory_compress": {
@@ -499,7 +499,7 @@ export async function handleInsightTool(
       );
       return toolResult(result);
     } catch (err: any) {
-      return toolError(err.message || String(err));
+      return toolErrorFrom(err, activeMemoryDir);
     }
   }
   case "memory_lifecycle_status": {

@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import * as yaml from "js-yaml";
 import type { MemoryEntry } from "../types.ts";
@@ -13,6 +13,7 @@ import { indexFilePath, loadIndex, upsertIndexEntry } from "../vector.ts";
 import { getVecIndex, vecHas } from "../vector/vec-index.ts";
 import { storeKernel } from "./kernel.ts";
 import { fileForId } from "./mirror.ts";
+import { enforcePrivateModeSync } from "../permissions.ts";
 
 /**
  * #506: the entry lifecycle — reject, soft delete (T-030 tombstone), restore (T-031)
@@ -268,10 +269,12 @@ export interface MirrorRestoreReport {
 }
 
 function enforceStorePermissions(store: Store): void {
+  // #512 privacy mode, but chmod rewrites POSIX ACL masks and hides grants
+  // configured for a shared multi-user store. The helper skips ACL paths.
   const dirs = [store.memoryDir, store.dir].filter((d): d is string => Boolean(d));
   for (const d of dirs) {
     try {
-      if (existsSync(d)) chmodSync(d, 0o700);
+      enforcePrivateModeSync(d, 0o700);
     } catch {}
   }
   const files = [
@@ -280,7 +283,7 @@ function enforceStorePermissions(store: Store): void {
   ].filter((f): f is string => Boolean(f));
   for (const f of files) {
     try {
-      if (existsSync(f)) chmodSync(f, 0o600);
+      enforcePrivateModeSync(f, 0o600);
     } catch {}
   }
 }

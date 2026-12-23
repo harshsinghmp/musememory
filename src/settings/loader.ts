@@ -1,8 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AutoSaveState, GlobalSettings, ProjectSettings, SettingsStore } from "./types.ts";
 import { DEFAULT_SETTINGS, DEFAULT_SETTINGS_STORE } from "./defaults.ts";
 import { validateSettings } from "./schema.ts";
+import { ensurePrivateDirSync, writePrivateFileSync } from "../permissions.ts";
 
 export function getSettingsFilePath(memoryDir: string): string {
   return join(memoryDir, "settings.json");
@@ -68,9 +69,9 @@ export function loadSettings(memoryDir?: string): SettingsStore {
 }
 
 function saveSettings(store: SettingsStore, memoryDir: string): void {
-  mkdirSync(memoryDir, { recursive: true });
+  ensurePrivateDirSync(memoryDir);
   const filePath = getSettingsFilePath(memoryDir);
-  writeFileSync(filePath, JSON.stringify(store, null, 2), "utf8");
+  writePrivateFileSync(filePath, JSON.stringify(store, null, 2), { encoding: "utf8" });
 }
 
 export function getSettings(memoryDir?: string): GlobalSettings {

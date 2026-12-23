@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { workspaceRootFor } from "../root.ts";
@@ -8,6 +8,7 @@ import type { MemoryEntry } from "../types.ts";
 import { validateEntry } from "../schema.ts";
 import { scanSecrets } from "../secrets.ts";
 import { withStoreLock } from "../lock.ts";
+import { ensurePrivateDirSync, writePrivateFileSync } from "../permissions.ts";
 import { recordAuditEvent } from "../audit.ts";
 import { archiveMemory } from "../promotion/archival.ts";
 import { mergeMemories3Way, type MergeStrategy, type MergeConflict } from "../quality/branch_merge.ts";
@@ -152,10 +153,10 @@ function writeOverlay(memoryDir: string, overlay: BranchOverlay): void {
   assertValidEntries(overlay.entries, "branch overlay");
   assertOverlayWithinLimits(overlay);
   const dir = join(memoryDir, "overlays");
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  ensurePrivateDirSync(dir);
   const path = branchOverlayPath(memoryDir, overlay.meta.branch);
   const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(overlay, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+  writePrivateFileSync(tmp, JSON.stringify(overlay, null, 2) + "\n", { encoding: "utf8" });
   renameSync(tmp, path);
 }
 

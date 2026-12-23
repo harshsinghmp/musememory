@@ -20,7 +20,7 @@
 ![AST Graph](https://img.shields.io/badge/AST-CodeGraph_%26_Graphify-orange?style=for-the-badge&logo=diagram-project&logoColor=white)
 ![Architecture](https://img.shields.io/badge/Storage-Zero--Daemon_%2F_Local--First-0D9488?style=for-the-badge)
 
-![CI Tests](https://img.shields.io/badge/Tests-2295%20Passed-brightgreen?style=for-the-badge&logo=checkmarx)
+![CI Tests](https://img.shields.io/badge/Tests-2301%20Passed-brightgreen?style=for-the-badge&logo=checkmarx)
 ![Security](https://img.shields.io/badge/Security-Vibeguard_Zero--Leak-DC2626?style=for-the-badge&logo=shield)
 ![Agent Coverage](https://img.shields.io/badge/Agents-Majority%20Supported-4F46E5?style=for-the-badge&logo=openai)
 ![License](https://img.shields.io/badge/License-MIT-9333EA?style=for-the-badge)
@@ -346,10 +346,17 @@ curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/script
 git clone https://github.com/harshsinghmp/musememory.git && cd musememory
 docker build -t musememory .
 
-# Pin your private host store (chmod 0700 ./.memory) as /data/.memory via MEMORY_DIR (no MUSE_HOME).
+# Pin your private host store as /data/.memory via MEMORY_DIR (no MUSE_HOME).
+# For a single OS user: private 0700 store.
 # --user keeps the 0700 host directory writable without chowning it to the image's muse UID.
 mkdir -p .memory && chmod 0700 .memory
 docker run --rm -i --user "$(id -u):$(id -g)" -e MEMORY_DIR=/data/.memory -v "$(pwd)/.memory:/data/.memory" musememory
+# For multiple OS users sharing one local store, never chmod an ACL-managed store
+# (chmod rewrites the POSIX ACL mask and hides named-user grants). Use ACLs instead:
+#   PEER=openbot; OWNER=$(id -un)
+#   setfacl -R -m "u:${PEER}:rwX" -m "u:${OWNER}:rwX" -m m::rwX .memory
+#   find .memory -type d -exec setfacl -d -m u::rwx -m "u:${PEER}:rwX" -m "u:${OWNER}:rwX" -m g::--- -m m::rwX -m o::--- {} +
+# Verify with `musememory doctor`; it reports ACL mask mismatches with exact repairs.
 
 # Or run via Docker Compose (mounts ./.memory:/data/.memory, sets MEMORY_DIR=/data/.memory, command: ["mcp"]).
 # Compose maps ${MUSE_UID:-1000}:${MUSE_GID:-1000}; pass your own IDs when they differ.
@@ -808,7 +815,7 @@ memory user set "- Prefers TypeScript, Bun, and ultra terse responses"
 
 ```bash
 bun install
-bun test          # 2295 pass, 0 fail, 137421 assertions across 340 files
+bun test          # 2301 pass, 0 fail, 137469 assertions across 341 files
 bun run typecheck # 0 static type errors
 bun run build     # Clean bundled distribution build (dist/index.js)
 ```

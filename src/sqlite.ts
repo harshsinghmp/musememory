@@ -2,6 +2,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { MemoryEntry, MemoryType, MemoryStatus } from "./types.ts";
 import { redactSecrets } from "./secrets.ts";
+import { ensurePrivateFilesSync } from "./permissions.ts";
 import { sanitizeSearchQuery } from "./retrieval/query_sanitize.ts";
 
 export interface SqliteDatabase {
@@ -50,6 +51,12 @@ export function openDatabase(dbPath: string): SqliteDatabase {
   const dir = dirname(dbPath);
   if (!existsSync(dir)) {
     mkdirSync(dir, { recursive: true });
+  }
+
+  if (dbPath !== ":memory:" && !dbPath.startsWith("file:")) {
+    // SQLite opens files with mode 0644, which masks named ACL grants. Create
+    // the database and its WAL sidecars with an ACL-compatible mode first.
+    ensurePrivateFilesSync([dbPath, `${dbPath}-wal`, `${dbPath}-shm`]);
   }
 
   const driver = getDriver();

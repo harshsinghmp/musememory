@@ -196,7 +196,7 @@ export async function handleDoctorCommand({ positional, flags }: ParsedArgs): Pr
   const report = await runDoctor(positional[0], { global: isGlobal });
   printDoctorReport(report);
   const brokenCaps = Boolean(report.capabilities?.hasBrokenInstalled);
-  return report.validation.valid && !brokenCaps ? 0 : 1;
+  return report.validation.valid && report.permissions.ok && !brokenCaps ? 0 : 1;
 }
 
 export async function handleUninstallCommand({ positional, flags }: ParsedArgs): Promise<number> {

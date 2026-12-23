@@ -53,7 +53,7 @@ import { ANNOTATED_TOOL_CATALOG } from "../annotations.ts";
 import type { MemoryEntry } from "../../types.ts";
 import type { ScoredEntry } from "../../retrieval/contracts.ts";
 import { serializeScoredHitsWithReceipts, type SerializeHitsOptions } from "../../retrieval/receipts.ts";
-import { toolResult, toolResultStructured, toolError, parseRequiredId, type ToolResultLike } from "../tool-result.ts";
+import { toolResult, toolResultStructured, toolError, toolErrorFrom, parseRequiredId, type ToolResultLike } from "../tool-result.ts";
 import type { DispatchContext } from "./context.ts";
 
 function serializeScoredEntries(
@@ -267,7 +267,7 @@ export async function handleRetrievalTool(
       });
       return toolResult({ success: true, handoff });
     } catch (err: unknown) {
-      return toolError(err instanceof Error ? err.message : String(err));
+      return toolErrorFrom(err, activeMemoryDir);
     }
   }
   case "memory_current":
@@ -284,7 +284,7 @@ export async function handleRetrievalTool(
       try {
         updated = setCurrent(activeMemoryDir, text, projectName);
       } catch (err: unknown) {
-        return toolError(err instanceof Error ? err.message : String(err));
+        return toolErrorFrom(err, activeMemoryDir);
       }
       syncConstraints(activeMemoryDir, activeStore);
       return toolResult({ success: true, updated_constraints: updated });
@@ -453,7 +453,7 @@ export async function handleRetrievalTool(
       });
       return toolResult(reports);
     } catch (err: unknown) {
-      return toolError(err instanceof Error ? err.message : String(err));
+      return toolErrorFrom(err, activeMemoryDir);
     }
   }
   case "memory_migrate": {
@@ -467,7 +467,7 @@ export async function handleRetrievalTool(
       });
       return toolResult(report);
     } catch (err: unknown) {
-      return toolError(err instanceof Error ? err.message : String(err));
+      return toolErrorFrom(err, activeMemoryDir);
     }
   }
   case "memory_get_user_profile": {
@@ -484,7 +484,7 @@ export async function handleRetrievalTool(
       setUserProfile(dir, String(a.content));
       return toolResult({ success: true, message: `Updated USER.md in ${dir}` });
     } catch (err: unknown) {
-      return toolError(err instanceof Error ? err.message : String(err));
+      return toolErrorFrom(err, activeMemoryDir);
     }
   }
   case "memory_search_transcripts": {
@@ -495,7 +495,7 @@ export async function handleRetrievalTool(
       });
       return toolResult(res);
     } catch (err: unknown) {
-      return toolError(err instanceof Error ? err.message : String(err));
+      return toolErrorFrom(err, activeMemoryDir);
     }
   }
   case "memory_tree_search": {
@@ -558,7 +558,7 @@ export async function handleRetrievalTool(
       });
       return toolResult(doc);
     } catch (err: unknown) {
-      return toolError(err instanceof Error ? err.message : String(err));
+      return toolErrorFrom(err, activeMemoryDir);
     }
   }
   case "memory_pageindex_search": {
