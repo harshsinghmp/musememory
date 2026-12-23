@@ -1,160 +1,8 @@
 # 📍 Current Shipped State & Active Invariants
 
-> **Version**: `v3.6.0` (npm `latest`; `dev` carries the post-release retrieval/architecture work)  
-> **Status**: Architecture target complete — dispatch/store/retrieval facades, one write contract; v4 register active in [`ticket-plan.md`](./ticket-plan.md) (`T-501`–`T-516`).  
+> **Version**: `v3.4.6` (npm `latest`, signed release assets)  
+> **Status**: Security hardening + release supply chain shipped; `dev` carries the post-release fixes.  
 > **Product**: **musememory** (short for AI Memory) — the package, binaries, `.memory/`, `muse_*` tools and `MUSE_*` env vars keep their historical names. Canonical naming rules: [`docs/brand.md`](../../docs/brand.md).
-
----
-
-## 🧾 Session — Context-Economy Wave 1: Recoverable Compression Core (T-601–T-607), Recoverable Handoff (T-608), Lazy Tool Descriptions (T-613) (2026-12-19, branch `feat/context-recovery`)
-
-Implemented the eight approved Wave 1 tickets (GitHub issues #637–#644) from `.agents/context/ticket-plan-context-economy.md`:
-
-- **T-601 contract notes**: `src/context/contract.ts` defines `CompressionContract` (re-exported from `src/compaction/types.ts`) and the single `[muse: level N, …]` note builder for levels 1–3; level 1 rejects omissions, level 2 only counts repeats, level 3 throws without a handle (or a `no copy kept` note). Producers (`compress.ts`, `memory_compress`, `get_context(compress=true)`, tiered context, CLI `compress`) emit notes.
-- **T-602 originals store**: `context_originals` table in `src/sqlite.ts`, `src/context/originals.ts` (SHA-256-16 handles, 7-day renewing expiry, 500 MB cap, hourly no-daemon sweep, protected recent entries, 256 KiB spill to `.memory/originals/` with `0700`/`0600`, put/forget audit events, `context.originalsRetentionDays` / `context.originalsMaxMb` settings). CLI `memory originals list|forget|sweep`.
-- **T-603 recovery**: `memory_more` MCP tool (read-only) and `memory more` CLI with bounded paging, grep (2 before/3 after, phrase → `a|b` → all-words fallbacks), `about` skipping already-shown paragraphs, and JSON item/record/field/path selectors.
-- **T-605 audit**: `src/context/verify.ts` deterministic contract verifier; `memory_audit mode='compression'` / `memory audit --compression` (exit 1 on failure) and `store_integrity` health-pillar metrics/remediation.
-- **T-606 invariants**: deterministic never-larger/never-empty compression with fuzz coverage (10k inputs), identity fallback on unsafe transforms.
-- **T-607 secrets**: fail-closed whole-output rejection in `putOriginal`/`produceShortenedView`; secret-bearing originals store nothing and emit `no copy kept`; a secret-bearing shown view is dropped while a clean original may still be stored. Partial `<<kept-line-N>>` masking was not adopted.
-- **T-608 handoff**: `memory_compact_handoff` stores optional `pre_compaction_context` / `tool_results` (or explicit `recoverable` refs) and writes `## Recoverable context` with `memory_more(handle='…')` lines; required handoff fields remain validated; secret payloads say not stored.
-- **T-613 tool descriptions**: `MUSE_TOOL_DESCRIPTIONS=full|compact|lazy` (invalid → `full`), `memory_describe(tool)` returns the full annotated catalog entry in every mode, `memory doctor` prints per-profile tool counts and token cost, and `docs/agent-reference.md` documents the modes.
-
-Verification on this branch: `bunx tsc --noEmit`, `bun run build`, `bun run docs:check`, `bun run attribution:check`, `bun run cli:check`, `bun run changelog:check` all pass; full suite `2220 pass / 0 fail / 324 files` (after README claims sync); `claims.json` regenerated to 128 tools / 2220 tests / 115713 assertions / 324 files. Landing gate pending merge.
-
----
-
-## 🧾 Session — Workspace Cleanup Invariant (2026-12-06)
-
-- Added core invariant 13 and [workspace-cleanup.md](../standards/workspace-cleanup.md): after every merge to `dev` and every release cut, sweep only regenerable build/test/scratch leftovers with explicit paths, preserving source, tracked files, `.memory/**`, durable `.agents/` docs, `docs/reviews/`, secrets, and live-process/global-install dependencies. Wired into the post-merge pipeline (`workflows.md` §3e) and the closeout checklist (`dox-hierarchy.md`).
-- First sweep under the rule: removed `apps/widget/src-tauri/target` (3.7 GB), `crates/muse-core/target` (8.2 MB), and `/tmp/muse-*` (58 MB); kept `node_modules`, `dist/` (global CLI symlink), and `docs/reviews/`.
-
----
-
-## 🧾 Session — v4 T-512 Phase 2: Tauri 2 Project-Selector Widget (2026-12-06, LANDED — PR #632)
-
-Merged to `dev` as `27afe19` (squash of PR #632, head `3ba266a`); `bun run check:landed` on `dev` → **LANDED** (`HEAD 27afe19 is an ancestor of origin/dev`). Final gate on the PR head: 8/8 checks, `2135 pass / 0 fail / 14256 assertions / 317 files`, `10 pass / 0 fail` Rust unit tests, typecheck/build/docs/claims/CLI/changelog/attribution green.
-
-- **Supporting CLI fix**: `handleUiCommand` (`src/cli/ecosystem.ts`) now accepts `--port 0` as an OS-assigned ephemeral port (`0-65535`) and logs the bound `http://localhost:<port>` URL (`test/ui.test.ts` regression test added).
-- **Widget app (`apps/widget`)**: Static frontend (`apps/widget/ui/`) + Tauri 2 Rust backend (`apps/widget/src-tauri/`) with tray icon and automatic window fallback when tray creation fails, read-only `projects.json` + symlink-safe `.yaml` store inspection, `MUSE_BIN` -> `musememory` -> `memory` CLI resolution, single-instance Studio child management with clean teardown on Stop/Quit/Exit, and `--self-test` JSON oracle.
-- **QA, docs & CI**: Added `apps/widget/scripts/qa-linux.sh`, `apps/widget/README.md`, `.github/workflows/widget.yml`, `package.json` `widget:build` / `widget:test` / `widget:qa` scripts, and `CHANGELOG.md` `[Unreleased]` entries. Measured Linux release QA: `4,919,600` bytes (`4.69 MiB` < `10 MB`), CLI `--version` startup `58 ms` (< `150 ms`), `--self-test` HTTP `200` + `0` orphan processes, `10` Rust unit tests, and a 5 s Xvfb GUI launch/close smoke. Review fix: a failed browser handoff is a warning after Studio starts, not a launch failure.
-
----
-
-## 🧾 Session — v4 T-511: Local Native Parity Closed (2026-12-06, LANDED — no code change)
-
-- User-approved rustup stable install (cargo/rustc `1.100.1`) unblocked the local native build. `bun run native:build` produced `dist/native/linux-x64/libmuse_core.so`; `bun run native:test` passed `6 pass / 0 fail / 58 assertions`; the `10k×256 top-10` benchmark measured TS 37.60 ms vs native 4.86 ms (**7.74×**, above the 2× acceptance floor).
-- `T-511` is now `DONE`; no `src/` change was required. The committed `crates/muse-core/Cargo.lock` (zero external dependencies) pins the local/CI build graph, and the 3-OS native CI matrix remains the cross-platform parity oracle.
-
----
-
-## 🧾 Session — v4 Wave C: Verifiable Receipts, Prompt-Submit Recall & OTel Bridge (2026-12-06, LANDED — PR #631)
-
-Merged to `dev` as `d9ba4c0` (squash of PR #631, head `6caa607`); `bun run check:landed` on `dev` → **LANDED** (`HEAD d9ba4c0 is an ancestor of origin/dev`).
-
-- **T-507 — receipts and restore**: Added monotonic audit `seq` tracking plus `getAuditReceipts` (`src/audit.ts`), shared `src/retrieval/receipts.ts`, and additive `content_hash` / `audit_seq` / optional `merkle_proof` serialization on MCP (`search`, `memory_recall`, `get_context`, `memory_ranked_retrieval`) and CLI (`recall`, `search`, `context`) without changing existing `structuredContent` fields. Added `restoreFromMirror` (`src/store/lifecycle.ts`) and `memory restore --from-mirror [--json]`: repairs only missing `memories`/FTS/index rows, never overwrites intact rows, respects tombstones, fails loud per corrupt YAML file without aborting the rest, and re-enforces `0600`/`0700` permissions.
-- **T-508 — prompt-submit recall and TTY-only consent**: Added `UserPromptSubmit` recall that wraps top hits in a fenced `<memory-context data-not-instructions="true">` block, strips injection markup, redacts secrets, and skips trivial prompts via `isTrivialQuery`. Added `autoSave: true | false | "pending"` (default `"pending"`), `resolveAutoSaveState` (`MUSE_AUTO_SAVE=0` is an unoverrideable kill switch; `pending`/`false` block PostToolUse/Stop auto-save), `promptAutoSaveConsent` (interactive TTY only; non-TTY returns `non_tty` without writing), and `containsAutoSaveTrue` rejection in MCP `memory_settings_set`.
-- **T-509 — opt-in narration**: Added `hooks.postToolUseNarration` (default `false`); a single-line `systemMessage` is emitted at most once per (session, tool, summary) inside a 10 s TTL via an atomic `0600` lockfile (`.post_tool_narration.lock.json`), with fail-open error handling and Vibeguard redaction before output.
-- **T-510 — OTel span bridge**: Added `src/observability/bridge.ts` (`ingestTraceSpans`) and `memory traces ingest [--file] [--json]`: classifies error/slow/costly spans into deduplicated `failure` memories keyed by `sig=sha256(signature)`, reinforces Bayesian confidence on repeats, skips tombstoned rows, blocks span lines and formatted summaries through `scanSecrets` before persistence, and reports `{processed, created, reinforced, skipped, secretsBlocked, malformed}`. `memory daily-summary` remains deterministic (T-513) and `collectLoops` gained deterministic tie-breaking.
-- **Verification**: independent orchestrator gate on `6caa607` — `2134 pass / 0 fail / 14213 assertions / 317 files`; `tsc --noEmit`, `build`, `docs:check`, `claims:check`, `cli:check`, `changelog:check`, `attribution:check`, and the retrieval benchmark gate all green; PR #631 passed 7/7 checks.
-
----
-
-## 🧾 Session — v4 Wave B: OKF v0.2 Bundles & Expiry Policy Presets (2026-12-06, LANDED — PR #630)
-
-Merged to `dev` as `2873210` (squash of PR #630, head `ab0c873`); `bun run check:landed` on `dev` → **LANDED** (`HEAD 2873210 is an ancestor of origin/dev`).
-
-- **T-505 — OKF v0.2 export/import**: Added `src/okf.ts`, `memory export --okf <dir> [--split auto|file|type]`, and `memory migrate okf <dir> [--dry-run]`. Exports `<bundle>/memories/<type>/<slug>.md`, switching to stacked `<type>.md` with bijective `<!-- okf-entry -->` escaping above 50 entries, preserves full `MemoryEntry` metadata under `x_muse` frontmatter, and includes `daily-summaries/`, `sessions/`, and `metrics/overview.md` when present. Bounded import walks only `memories/` under 50 MB/file, 64 MB/bundle, 10k files, and depth 32, blocks symlink/path traversal, validates schemas, runs Vibeguard `scanSecrets` before persistence, and supports zero-write `--dry-run` receipts.
-- **T-506 — expiry presets and matchers**: Extended `src/retention/expiry_policy.ts` with `confidence_below` and `provenance` (`channel`, `agent`, `prompt_hash`, `source`; string/array shorthand), `conservative`/`balanced`/`aggressive` presets, deterministic YAML serialization, policy diffing, active-policy resolution, and `applyExpiryPolicyPreset`. Added `memory policy show [--json]` and `memory policy apply-preset <name> [--dry-run] [--json]`, with pinned entries and timeless constraints unconditionally exempt from expiration.
-- **Review fix**: `propose()` now exposes a typed `confidence?: number`, persists it on the entry, and feeds it into write-time policy evaluation; a regression test proves a low-confidence write receives the `confidence_below` TTL while a high-confidence write does not.
-- **Verification**: `2116 pass / 0 fail / 14050 assertions / 313 files`; `typecheck`, `build`, `docs:check` (188 links), `claims:check`, `cli:check`, `changelog:check`, `attribution:check` (411 files), secret scan on `src` zero leaks. PR #630 passed 7/7 checks on `ab0c873`.
-
----
-
-## 🧾 Session — v4 Wave A: Adversarial Eval, Prefilter Verification & Historical Recall (2026-12-06, LANDED — PR #629)
-
-Merged to `dev` as `67be81a` (squash of PR #629, head `18261ba`); `bun run check:landed` on `dev` → **LANDED** (`HEAD 67be81a is an ancestor of origin/dev`).
-
-- **T-502 — adversarial resilience metrics**: `gradeRecallSet` now reports `stale_exposure`, `poison_exposure`, `foreign_exposure`, `retrieved_tokens`, seeded per-axis bootstrap confidence intervals, and paired baseline deltas. `GoldenQuery.must_not_return` marks per-axis exposure; clean fixtures score 0 while each adversarial marker trips exactly its own axis. Deterministic fixtures live in `test/fixtures/adversarial/fixtures.json`; the frozen golden corpus hash is untouched.
-- **T-503 — prefilter pool verification**: the temporal/status/expiry gate path already used `max(limit * 20, 200)` candidates, so the early 4x/40 slice did not reproduce. No constants were lowered and no production code changed; `test/t503_prefilter_pool.test.ts` pins 100-newer-vs-5-older retrieval under `as_of`, status, and hybrid (vec/union/additive) paths, with the union collector returning all 105 candidates without duplicates.
-- **T-504 — expired recall, historical as-of, `#` sanitization**: `sanitizeSearchQuery` strips leading `#` tokens while preserving `C#`/`F#` and intentional tags; `--expired` / `include_expired` surfaces expired rows labeled `[EXPIRED]` on recall/search/context and MCP tools without polluting default results; `--as-of` / `as_of` reconstructs beliefs valid at a historical instant (filtering, historical status scoring, labels, and exact non-index retrieval).
-- **Review fixes**: corrected two test-only T-504 bugs (wrong hardcoded type badge; CLI store-layout mismatch resolved with `MEMORY_DIR`) and replaced invalid `type: "note"` fixtures in T-503 with a valid `MemoryType`.
-- **Verification**: `2104 pass / 0 fail / 12400 assertions / 311 files`; `typecheck`, `build`, `claims:check`, `cli:check`, `docs:check` (188 links), `changelog:check`, `attribution:check` (409 files); secret scan on `src` zero leaks (the test scan flags an existing `[REDACTED_SECRET]` assertion as a false positive). PR #629 passed 7/7 checks on `18261ba`.
-- **Worker note**: the Gemini 4 Hydrogen worker committed T-502/T-503 and most of T-504 before its quota reset; the orchestrator finished the T-504 test corrections and closeout. Wave B still waits on the quota reset.
-
----
-
-## 🧾 Session — v4 T-501: Global CLI SQLite Bind Crash (2026-12-06, LANDED — PR #628)
-
-Merged to `dev` as `3db4dfd` (squash of PR #628, head `4a1483d`); `bun run check:landed` on `dev` → **LANDED** (`HEAD 3db4dfd is an ancestor of origin/dev`).
-
-- **Root cause**: `node:sqlite` rejects `undefined` bound parameters (`ERR_INVALID_ARG_TYPE`) while `bun:sqlite` treats them as `NULL`; legacy YAML mirrors with a missing/non-string `id` reached `readEntry -> get -> recordAccess -> getMemoryById` and crashed under the Node CLI/MCP path. A stale global install also carried the old `list()` sweep.
-- **Fix**: Hardened SQLite scalar readers (`getMemoryById`, `getMemoriesByIds`, idempotency/hash/conflict lookups, sidecars), required a non-empty string `id` in `getFromYaml`, made `recordAccess` a safe no-op for invalid IDs, guarded `get`/`readEntry`/`list`/wikilinks/retrieval-engine/quality telemetry, and added `parseRequiredId` validation to MCP handlers.
-- **Regression coverage**: `test/global_cli_bind.test.ts` (3 pass / 137 assertions) covers non-string/empty IDs, a fresh temp `MEMORY_DIR` with malformed YAML, a copied store, and the built `dist/index.js` under Node CLI + MCP stdio. CI pins Node 24 and reruns the file after Build so the `node:sqlite` path is not skipped.
-- **Verification**: `2096 pass / 0 fail / 12275 assertions / 309 files`; `typecheck`, `build`, `docs:check` (188 links), `claims:check`, `cli:check`, `changelog:check`, `attribution:check` (408 files), secret scan zero leaks. PR #628 passed 7/7 checks on `4a1483d`.
-- **Caveat**: `/home/harsh/.bun/install/global/node_modules/musememory` still carries an October build and was intentionally left untouched; reinstall the global package to pick up the fix.
-
----
-
-## 🧾 Session — v4 Wave 2: Opt-In LLM Adapter, Rust Native Core Scaffold & Project Registry (2026-12-06, LANDED — PR #627)
-
-Merged to `dev` as `363f401` (squash of PR #627, head `f71ef57`); `bun run check:landed` on `dev` → **LANDED** (`HEAD 363f401 is an ancestor of origin/dev`).
-
-- **Opt-in LLM adapter (`T-513`)**: Added `intelligence.llm` settings (`url`, `model`, `apiKeyEnv`, `timeoutMs`, `maxTokens`, `temperature`) with `validateLlmUrl` SSRF defense (HTTPS or strict loopback HTTP only, blocking metadata/link-local hosts and embedded credentials), `src/intelligence/llm.ts` (pure `fetch` OpenAI-compatible `/chat/completions`, `AbortController` timeout, 1 MiB response cap, API key redaction, tool-call rejection), `memory ask <question> [--context N] [--json] [--model <id>]` (read-only retrieval with `recordAccess: false`, fenced `<muse-memory>` context, verified `[id]` citations), deterministic `memory daily-summary [--date] [--json]` with optional `--llm`, `--llm` synthesis on `memory distill`, advisory-only `memory conflicts --llm`, `docs/llm-adapter.md`, and ADR-017. Covered by `test/llm_adapter.test.ts` (11 pass / 0 fail, including refused redirects).
-- **Hybrid Rust native core Phase 1 scaffold (`T-511` — scaffold landed; ticket `BLOCKED` on local toolchain)**: Added `crates/muse-core` (`cdylib` + `staticlib`, pure `std` Rust) with C ABI functions `muse_cosine_topk`, `muse_sha256`, and `muse_scan_secrets`; `src/native/index.ts` (`bun:ffi` `dlopen` returning `null` with transparent pure-TS fallback when absent); `retrieval.nativeAcceleration` opt-in wiring in `src/vector.ts`; `scripts/build-native.ts` (`native:build` / `native:test`); `.github/workflows/native.yml` (Ubuntu/macOS/Windows matrix); `docs/native-core.md`; and ADR-018. Local `cargo`/`rustc` are absent (`cargo --version` fails, so `native:build` exits 1 honestly and `T-511` stays `BLOCKED` per its contract); fallback suite passes (`test/native_core.test.ts`, 6 pass / 0 fail), and the 3-OS CI matrix passed `cargo test` plus FFI parity on `f71ef57`.
-- **Project registry & bounded discovery (`T-512` Phase 1)**: Added `memory projects list|add|remove|open` (`src/projects/registry.ts`, `src/cli/projects.ts`) backed by `~/.config/musememory/projects.json`, discovering `~/.memory` and current `.memory` with depth-bounded scan and zero direct `.memory` writes (`test/projects_registry.test.ts`, 2 pass / 0 fail). Phase 2 Tauri widget remains queued.
-- **Review fixes before merge**: Refused LLM redirects (`redirect: "manual"`, 3xx → `HTTP_ERROR`) to close an SSRF bypass, with a regression test; closed tracked SQLite stores before temp-dir cleanup so the Windows native job passes; synced claims/README/register/handoff evidence.
-- **Claims & generated docs**: Regenerated `claims.json` (`2093` tests / `12137` assertions / `308` files), `docs/mcp-tool-matrix.json`, and `docs/cli-reference.md`; updated `README.md` test counts and `CHANGELOG.md` (`[Unreleased]`). Full suite green: `2093 pass / 0 fail / 12137 assertions / 308 files`; `typecheck`, `build`, `native:test`, `docs:check` (188 links), `claims:check`, `cli:check`, `changelog:check`, `attribution:check` (408 files).
-
----
-
-## 🧾 Session — v4 Wave 1: Archive, Cleanup, Register Refresh, Docker & One-Ledger Scrub (2026-12-06, LANDED — PR #626)
-
-Merged to `dev` as `f4a512f` (squash of PR #626); `bun run check:landed` on `dev` → **LANDED** (`HEAD f4a512f is an ancestor of origin/dev`).
-
-- **Archive & workspace cleanup (`T-515`)**: Retired completed October–November 2026 artifacts, gauntlet packets, research briefs, deep-research documents, completed plans, `MISSING_RECEIPTS_REPORT.md`, and the historical 751-line register into `.agents/archive/` (`artifacts-2026-12-06/`, `research-2026-12-06/`, `plans-2026-12-06/`, `ticket-plan-r17-r18-2026-10-14.md`) with `README.md` indexes; added `.agents/goals/README.md`, `.agents/plans/README.md`, `.agents/research/README.md`; deleted regenerable local caches (`.codegraph/`, `.commandcode/`, `.crush/`, `.docs.hash`, `dist/`, empty `.worktrees/`); preserved `.memory/**`, Syncthing metadata, and `docs/reviews/`.
-- **One-ledger rule & attribution scrub (`T-516`)**: Designated [`docs/research/musememory-comparison.html`](../../docs/research/musememory-comparison.html) as the sole competition-attribution ledger with its canonical HTML comment; archived `docs/sow-memai-parity.md` and the four `deep-research-*.md` documents intact; scrubbed competitor/attribution comments and prose across `src/`, `docs/`, `README.md`, `apps/website/src/pages/docs.astro`, and `.agents/context/` while preserving functional migrator/registry identifiers and `CHANGELOG.md` history; added `scripts/check-attribution.ts` + `bun run attribution:check`.
-- **Docker runtime & Compose refresh (`T-514`)**: Rewrote `Dockerfile` as a multi-stage `builder` / `prod-deps` / `runtime` image (no `bun test` or `tsc --noEmit` on build, non-root `muse` UID `10001`, `ENTRYPOINT ["bun", "/app/dist/index.js"]`, `CMD ["mcp"]`, `MEMORY_DIR=/data/.memory`); updated `docker-compose.yml` to mount `./.memory:/data/.memory` with `MEMORY_DIR=/data/.memory` (no `MUSE_HOME`); added `.dockerignore` and `test/dockerfile_contract.test.ts`; updated Docker instructions in `README.md` and `docs/team-getting-started.md`.
-- **v4 ticket register & context refresh**: Replaced `.agents/context/ticket-plan.md` with the v4 register (`T-501`–`T-516`, plus deferred `SOW-101`–`SOW-106` dispositions); updated `index.md`, `roadmap.md` (with archived research conclusions), `decisions.md`, `CHANGELOG.md` (`[Unreleased]`), and `.agents/artifacts/HANDOFF.md`.
-
----
-
-## 🧾 Session — v3.6.0, Retrieval Seams & the Module Split (2026-12-02)
-
-**v3.6.0 shipped.** Tag, signed assets and npm `latest` = 3.6.0, confirmed by the publish workflow's
-registry verifier (it polls the exact version, checks the payload and downloads the tarball).
-The release contains the #498 strategy seams; none changes a default.
-
-**#498, three opt-in seams.**
-1. *Shared serving gates* (#602): one `retrieval/serving.ts` chain — untrusted → revalidation →
-   veracity → project → superseded/rejected → conflicted → archived → expiry — used by both
-   `queryContext` and `hybridSearch`, with row gates pre-fusion and trust gates post-fusion so
-   `maxBm25` is preserved. 20 parity tests.
-2. *Candidate union* (#603, 3.5.9): `--candidates union` gathers FTS5/BM25 ∪ vec0 KNN with the
-   prefilter's over-fetch, scores with the same cosine/BM25 inputs, and still runs the shared gates.
-3. *Additive scoring* (#606, 3.6.0): `--scoring additive` ranks hybrid candidates with the same
-   `sortCandidates`/`computeFactors` scorer `queryContext` uses — no duplicated factor math.
-
-**Evidence and the no-flip decision.** 10,000 entries: default hybrid p50 **20.19 ms**, union
-**62.39 ms**, union+additive **43.89 ms**, full-store additive **488.31 ms**; cold open **1,505 ms**.
-A labeled synthetic quality set, graded on a **fresh** store, gives hybrid **1.000**, additive
-**0.980**, `queryContext` **0.980**. Defaults stay `vec`/`fusion`; a labeled large-store query log
-remains the unblock. The first quality run was contaminated by access telemetry from the latency
-stages in the same store and read `queryContext` 0.05 — fixed by grading the cold-open copy.
-
-**Move 2, module split — complete.** `mcp/dispatch.ts` **1,894 → 77 lines** after six domain
-modules (`muse` #611, `audit` #615, `lifecycle` #617, `retrieval` #620, `ingest` #621, `insight`
-#622) behind a router; zero `case` lines remain. `store.ts` **2,916 → 1,981** across
-`store/{lifecycle,mirror,propose,query-cache,kernel}` (#623); `retrieval.ts` **2,568 → 1,103**
-across `retrieval/{scoring,wikilinks,format,candidates,contracts,kernel}` (#624). Public exports are
-identity-checked and unchanged. The memory write contract is `storage/memory-writes.ts`
-(`sqlite.ts` 1,331 → 1,100); other tables keep their own SQL by decision (#612).
-
-**Also shipped.** Cold open **1,145 → 348 ms** for 2,000 entries via bulk hydration (#595/#599);
-`memory adr list|create|record` (#576); TypeScript 7.0.2 with a three-OS types matrix (#573); the
-published `/benchmarks` page with latency, variants and quality (#586/#609/#614).
-
-Gate: **2,069 tests / 0 fail / 11,985 assertions / 304 files**, `tsc` 7.0.2 clean, `build`,
-`site:qa` 20/20, `claims:check`, `cli:check`, `changelog:check`, `docs:check` green.
 
 ---
 
@@ -486,7 +334,7 @@ Gate at merge: `bun test` **1451 pass / 0 fail** across 217 files, `tsc --noEmit
 
 ### Gauntlet run — CAPPED at the 5-round ceiling (2026-11-08)
 
-Ran the bounded gauntlet loop against this PR (contract + ledger + packet archived 2026-12-06 in `.agents/archive/artifacts-2026-12-06/gauntlet-wave23-pr1/`). Five rounds: Fresh Critic scores **5.95 → 7.63 → 7.90 → 8.85 → 7.99**. Both R5 blockers were confirmed closed (mesh-link cache invalidation; scope-generation guards on every scoped fetch); the final critic left only small markup/ARIA/banner defects, which were fixed in the post-ceiling Integrator delta and verified by the gate but not re-critiqued. The packet is explicitly **CAPPED, not a PASS**. Final gate: **1450/0**, tsc clean, build 434 modules, zero overflow at 375/768/1280, 44×44 targets at 375/768, headers 4/4 (HSTS N/A), per-encoding ETags + wildcard 304 + 406 negotiation, secret scan clean. Residual debt (scope-race test, CSP `unsafe-inline`, mesh read-only store minting, duplicated `escapeHtml`, standalone export zeros) is in `TECHNICAL_DEBT.md`.
+Ran the bounded gauntlet loop against this PR (contract + ledger + packet in `.agents/artifacts/gauntlet-wave23-pr1/`). Five rounds: Fresh Critic scores **5.95 → 7.63 → 7.90 → 8.85 → 7.99**. Both R5 blockers were confirmed closed (mesh-link cache invalidation; scope-generation guards on every scoped fetch); the final critic left only small markup/ARIA/banner defects, which were fixed in the post-ceiling Integrator delta and verified by the gate but not re-critiqued. The packet is explicitly **CAPPED, not a PASS**. Final gate: **1450/0**, tsc clean, build 434 modules, zero overflow at 375/768/1280, 44×44 targets at 375/768, headers 4/4 (HSTS N/A), per-encoding ETags + wildcard 304 + 406 negotiation, secret scan clean. Residual debt (scope-race test, CSP `unsafe-inline`, mesh read-only store minting, duplicated `escapeHtml`, standalone export zeros) is in `TECHNICAL_DEBT.md`.
 
 ---
 
@@ -520,7 +368,7 @@ redesign landed together. Everything below is verified by the test suite.
 - **Store could fail its own schema (BLOCKER)**: `schema.json` had `additionalProperties: false` but omitted `stale_embedder`, a flag the embedder writes onto entries. Every entry that failed embedding was reported corrupt by `memory validate`, `memory doctor` and `memory verify --strict`.
 - **Bi-temporal queries served the wrong snapshot (BLOCKER)**: the L1 context cache key omitted `as_of` (and the include/type/tag flags), so a "what did we believe in Q1?" query could be answered from a 30-second-old current-state cache entry.
 - **Tiered context dropped `as_of` (BLOCKER)**: `get_context(tier=1, as_of=...)` returned the current state while the untiered path returned the historical one. Both branches now forward `as_of` and `depth`.
-- **Access counter never accumulated (BLOCKER)**: `readEntry()` re-inserted the YAML mirror over the SQLite row, resetting `access_count` to its baseline on every read. The counter fed the access-frequency ranking axis, the logarithmic frequency axis and the retention half-life — all were permanently starved. The database row is now authoritative for the counter.
+- **Access counter never accumulated (BLOCKER)**: `readEntry()` re-inserted the YAML mirror over the SQLite row, resetting `access_count` to its baseline on every read. The counter fed the access-frequency ranking axis, the LangMem frequency axis and the retention half-life — all were permanently starved. The database row is now authoritative for the counter.
 - **Tier token budget was declared but never enforced**: `resolveTierBudget()` was exported and documented but never called, so Tier 0 emitted 327 tokens against a 200-token budget. The budget now bounds the rendered output and reports what it dropped.
 - **MCP server advertised version `1.6.0`** while the package was at `3.0.0`. The version now comes from `package.json` (`src/version.ts`).
 - **Undiscoverable tools**: `memory_recall`, `memory_get_constraints` and `memory_set_constraints` were callable but absent from `ListTools`. All three are now registered.
@@ -625,13 +473,13 @@ code — critical paths, the keyboard-only path, 200% zoom reflow, the
 no-JavaScript first frame, animation performance, a placeholder/debug
 sweep, the payload budget, and a second rendering engine. It exits non-zero
 on any blocking failure, so CI runs it. Report:
-`.agents/archive/artifacts-2026-12-06/qa-gate-2026-10-22.md` (archived 2026-12-06) — **16/16, SHIP**.
+`.agents/artifacts/qa-gate-2026-10-22.md` — **16/16, SHIP**.
 
 ---
 
 ## ⏭️ Next Up (Post-Release Focus)
 - **Waves 23–25 are complete.** Next is **Wave 26–29** (`T-432`–`T-443`): AST associative retrieval (`T-432`–`T-435`), branchable/enclave memory (`T-436`–`T-439`), test-driven reinforcement (`T-440`–`T-443`). Site note: unblock the Astro/cookie prerender error before any visual QA on the new pages:
-  - Full UI overhaul with fixed 76px left-rail cyber-minimalist navigation, instant Canvas Graph ↔ Filterable List toggle, 60fps kinetic-settling physics loop, and 52-week activity calendar heatmap.
+  - Full UI overhaul inspired by Ryoku Rashin (`http://127.0.0.1:3600`): fixed 76px left-rail cyber-minimalist navigation, instant Canvas Graph ↔ Filterable List toggle, 60fps kinetic-settling physics loop, and 52-week activity calendar heatmap.
   - Multi-scope switcher: Project Scope (`./.memory`) vs Global User Scope (`~/.memory`) vs Cross-Project Mesh.
   - Workspace Terrain Maps (`stack.md`, `habits.md`, `ownership.md`, `packages.md`, `repo.md`, `logs.md`) for token-efficient agent orientation.
   - Universal Agents Hub: Auto-discovery, 1-click MCP wiring, and drop-in prompt snippets for 10+ agents (Antigravity, OpenCode, Claude Code, Cursor, Copilot, Hermes).
@@ -661,7 +509,7 @@ on any blocking failure, so CI runs it. Report:
 - [x] **Wave 24 (`T-423`–`T-426`)** (2026-11-08) — terminal demo script/recipe, vendored sql.js playground, capability-only benchmark matrix, accessible agent demos. PRs #362–#365. Site prerender has a pre-existing Astro/cookie CJS blocker (entrypoints compile).
 - [x] **Wave 25 (`T-427`–`T-431`)** (2026-11-08) — playbooks, episodes, bi-temporal belief windows, reinforced decay, and playbook CLI/MCP commands. PRs #356–#361.
 - [x] **Post-Wave-23 debt sweep** (2026-11-08) — PR #355 merged at `432cf01`: agents discovery cache, backup retention, unwire tool-grant cleanup, mesh freshness bucket.
-- [x] **Wave 23 gauntlet hardening** (2026-11-08) — PR #354 merged at `d2ea59c`; complete config backups (XDG-aware, timestamped, fail-loud), unknown-agent 404s, honest wire reporting, WAL/layout cache freshness, 44px phone controls. Gauntlet: 7.35 critic → REQUEST-CHANGES review → fixed; **CAPPED, not a PASS**. Evidence archived 2026-12-06 in `.agents/archive/artifacts-2026-12-06/gauntlet-wave23-pr456/`.
+- [x] **Wave 23 gauntlet hardening** (2026-11-08) — PR #354 merged at `d2ea59c`; complete config backups (XDG-aware, timestamped, fail-loud), unknown-agent 404s, honest wire reporting, WAL/layout cache freshness, 44px phone controls. Gauntlet: 7.35 critic → REQUEST-CHANGES review → fixed; **CAPPED, not a PASS**. Evidence: `.agents/artifacts/gauntlet-wave23-pr456/`.
 - [x] **Wave 23 PR 6 (`T-466`–`T-468`)** (2026-11-08) — projection cache, hidden-tab pause and the UI performance benchmark. **Wave 23 complete.** PRs #351–#353.
 - [x] **Wave 23 PR 5 (`T-463`–`T-465`)** (2026-11-08) — poster About panel, quick-start cards and searchable command deck. PRs #348–#350.
 - [x] **Wave 23 PR 4 (`T-460`–`T-462`)** (2026-11-08) — agents hub: discovery statuses, one-click wire/unwire with `.bak` backups and harness opt-in, point-any-agent manifest. PRs #345–#347.
@@ -672,7 +520,7 @@ on any blocking failure, so CI runs it. Report:
 - [x] **Wave 23 PR 2 / `T-456`** (2026-11-08) — PR #341 merged at `436d198`; scope-aware activity endpoint, 52-week heatmap and agent session cards.
 - [x] **T-449 test hermeticity** (2026-11-08) — PR #338 merged at `94620895`; `findProjectRoot` no longer adopts `$HOME`/`/` as a project root, doc-link scan skips local sync state, regression test with a fake home. Earlier caller-scan fix merged via #337 (`c0f7aef`). Issue #336 closes.
 - [x] **Wave 23 PR 2 / `T-454`** (2026-11-08) — PR #339 merged at `3e621fa`; instant graph/list toggle with a sortable table, `aria-sort`, and a 100ms debounced filter.
-- [x] **Wave 23 PR 1 (`T-451`–`T-453`)** (2026-11-08) — merged in PR #337 at `d0c9600`; `check:landed` → **LANDED**. Left rail, dual-scope switcher, modular ETag/gzip assets, read-only global/mesh reads, 375/768/1280 verified, 1451/0 at merge. Follow-ups in PR #337's thread: stateful-regex flake fixed (`c0f7aef`), npm Bun CI fallback (`b298beb`). Gauntlet verdict: CAPPED at 7.99 (not a 9.0 PASS) — evidence archived 2026-12-06 in `.agents/archive/artifacts-2026-12-06/gauntlet-wave23-pr1/`.
+- [x] **Wave 23 PR 1 (`T-451`–`T-453`)** (2026-11-08) — merged in PR #337 at `d0c9600`; `check:landed` → **LANDED**. Left rail, dual-scope switcher, modular ETag/gzip assets, read-only global/mesh reads, 375/768/1280 verified, 1451/0 at merge. Follow-ups in PR #337's thread: stateful-regex flake fixed (`c0f7aef`), npm Bun CI fallback (`b298beb`). Gauntlet verdict: CAPPED at 7.99 (not a 9.0 PASS) — evidence in `.agents/artifacts/gauntlet-wave23-pr1/`.
 - [x] **Released: v3.1.2** (2026-10-25) — completes the silent-casing fan-out:
   - PR #330 merged at `d7e875b` (*"Release: v3.1.2"*); annotated tag
     [`v3.1.2`](https://github.com/harshsinghmp/musememory/releases/tag/v3.1.2)
@@ -740,7 +588,7 @@ on any blocking failure, so CI runs it. Report:
   - `T-313`: Scoped failure attribution matching code anchors (`file_path`, `symbol_name`), affected paths, and reproduction commands; session-deduplicated strikes (max 1/session); dual-decay strike counter (2 clean runs or 30 days without failure); constitutional immunity protecting constraints, timeless memories, and salience $\ge 0.95$ from auto-dispute (`test/failure_attribution.test.ts`, commit `41feec4`, `3b270b5`).
   - `T-144`: Trajectory fix-pair mining discovering negative memories (`AVOID: ...`) from *Error ➔ Remediation ➔ No Recurrence* observation sequences with affinity filters excluding non-mutating commands (`ls`, `cat`), dynamic line number normalization, Vibeguard secret scrubbing, and session volume cap of max 3 candidates (`test/fix_pair_mining.test.ts`, commit `cc4b5c5`).
   - `T-314`: Source-tagged recall hits wiring `.memory/HOT.md` candidates into retrieval ranking with sub-millisecond memoized `mtime` cache, origin tagging (`source_channels: ("hot" | "fts" | "vector" | "tree" | "distilled")[]`), relevance-gated `sourceBonus` (+0.20), and explainability tokens (`source:hot`, `source:fts`) (`test/source_tagging_frequency.test.ts`, commit `f9f6a93`).
-  - `T-315`: Logarithmic frequency rank curve ($0.25 \times \frac{\ln(1 + \text{effectiveCount})}{\ln(1 + 50)}$) replacing unbounded linear frequency scoring; weights verified memory applications $2\times$ over passive context loads; 7-day recency bonus (+0.05) capped at 0.30; outputs `freq:high` tokens (`test/source_tagging_frequency.test.ts`, commit `f3c8f1d`).
+  - `T-315`: LangMem logarithmic frequency rank curve ($0.25 \times \frac{\ln(1 + \text{effectiveCount})}{\ln(1 + 50)}$) replacing unbounded linear frequency scoring; weights verified memory applications $2\times$ over passive context loads; 7-day recency bonus (+0.05) capped at 0.30; outputs `freq:high` tokens (`test/source_tagging_frequency.test.ts`, commit `f3c8f1d`).
 - [x] **Wave 21: Ecosystem Distillation, Mutation Safety & Knowledge Routing**:
   - `T-050`: Overnight & in-lock mutation safety guards (`verifyMutationSafety`, `MutationSafetyError`, `ESUSPECT_SHRINK`, `ESUSPECT_EROSION`, `allowDrastic`) preventing accidental bulk erasure or semantic erosion during compaction/governance (`test/mutation_guards.test.ts`, commit `439e31c`).
   - `T-177`: Pre-mutation 30-snapshot rolling ring buffer (`captureSnapshotRing`, `listSnapshotRing`, `restoreSnapshotRing`) with zero resident daemons in `.memory/snapshots/` before write transactions and compaction handoffs (`test/snapshot_ring.test.ts`, commit `76c58eb`).
@@ -776,7 +624,7 @@ on any blocking failure, so CI runs it. Report:
   - `T-113`: Trivial-prompt gate bypassing recall on conversational greetings while preserving constraints (PR #270, Closes #269)
 - [x] **Wave 17: Packing, Graph, Lineage & Provenance**:
   - `T-095`: `linked_memory_ids` write-time graph edges auto-seeded during capture and indexed in SQLite (PR #239, Closes #238)
-  - `T-096`: Supersede-not-delete lifecycle marking `valid_to`/`valid_to_exact` with hidden-count-aware over-fetching (PR #241, Closes #240)
+  - `T-096`: HyAtlas supersede-not-delete lifecycle marking `valid_to`/`valid_to_exact` with hidden-count-aware over-fetching (PR #241, Closes #240)
   - `T-097`: `prefer_observations` recall-time dedup scoped to top-2×budget candidate window with Jaccard threshold $\ge 0.65$ and $+0.10$ veracity boost (PR #243, Closes #242)
   - `T-098`: Progressive multi-hop wikilink expansion after reciprocal rank fusion (`extractWikilinks`, `expandFusedWikilinks`) with token budget bounds (PR #245, Closes #244)
   - `T-099`: Semantic `fact_provenance` append-only SQLite table with triple-unique index `(entity, relation, target)` (PR #247, Closes #246)
@@ -789,7 +637,7 @@ on any blocking failure, so CI runs it. Report:
   - `T-084`: Five-verb lifecycle (`change`, `end`, `correct`, `revert`, `forget` with GDPR hard/soft tombstones) and typed audit logging (PR #223, Closes #222)
   - `T-085`: `searchTemporal(atTime)` default-excluding superseded knowledge while returning undetermined boundary candidates (PR #225, Closes #224)
   - `T-086`: Keep-both `conflicts` SQLite table (Migration v6) preserving contradictions without deletion (PR #227, Closes #226)
-  - `T-087`: Scoped invalidation requiring semantic `(entity, relation, target, scope)` alignment to eliminate false-positive conflicts across environments (PR #229, Closes #228)
+  - `T-087`: Scoped invalidation requiring semantic `(entity, relation, target, scope)` alignment to eliminate Graphiti #1728 false-positive conflicts across environments (PR #229, Closes #228)
   - `T-088`: Federation handshake protocol for mesh-mode conflict deduplication and resolution propagation (`supersede`, `keep_both`, `historical`, `reject`) (PR #231, Closes #230)
   - `T-089`: Provenance veracity rank weighting (`user` 1.0, `agent` 0.7, `external` 0.5, `system` 0.3) with tie-breaker bonuses and `minVeracity` filtering (PR #233, Closes #232)
   - `T-090`: `src_ts` evidence-age stamping (Migration v7) ensuring memory freshness cannot exceed underlying source document age (PR #235, Closes #234)
@@ -856,7 +704,7 @@ on any blocking failure, so CI runs it. Report:
 - [x] **Wave 11: Migrator Quarantine, Anti-Poisoning & Validation Hardening**:
   - `T-366`: Intake schema validation, candidate quarantine, and strip self-certified verification (PR #140, Closes #139)
   - `T-338`: Strip unearned verification level from external agentmemory records (PR #142, Closes #141)
-  - `T-339`: Prevent migrated core memory (human/persona) prompt injection into CURRENT.md (PR #144, Closes #143)
+  - `T-339`: Prevent Letta core memory (human/persona) prompt injection into CURRENT.md (PR #144, Closes #143)
   - `T-340`: Generic adapter intake sanitization (reject package.json/configs, bound document size, no loose Object.values) (PR #146, Closes #145)
   - `T-348`: Path fallback expansion and empty directory defense to enable truthful skipped status (PR #148, Closes #147)
   - `T-349`: Track deduplication metrics and enforce within-batch dedup in dry runs (PR #150, Closes #149)
@@ -864,7 +712,7 @@ on any blocking failure, so CI runs it. Report:
   - `T-362`: Remove dead global config and tighten normalizeMemoryType against loose op substring (PR #154, Closes #153)
 - [x] **Team Onboarding & Documentation**: `docs(team)` Dedicated team getting started guide in `docs/team-getting-started.md` and README team setup section (PR #108, Closes #107).
 - [x] **User Documentation Suite**: `docs(user)` Core Concepts (`docs/concepts.md` via ACCA) and Developer Daily User Guide (`docs/user-guide.md` via QUEST) with README documentation hub (PR #110, Closes #109).
-- **Full Roadmap**: `.agents/context/roadmap.md` and detailed audit report (archived 2026-12-06 in `.agents/archive/artifacts-2026-12-06/audit-and-realigned-roadmap-20261015.md`).
+- **Full Roadmap**: `.agents/context/roadmap.md` and detailed audit report `.agents/artifacts/audit-and-realigned-roadmap-20261015.md`.
 
 ---
 
@@ -874,7 +722,7 @@ on any blocking failure, so CI runs it. Report:
 2. **Deterministic Lifecycle Machine**: Propose → Candidate → Confirm → Supersede → Stale → Delete.
 3. **Model Context Protocol (MCP)**: Native stdio server implementing MCP 2024-11-05.
 4. **Universal Agent Detection**: Auto-detects and connects 80+ coding agent platforms.
-5. **Universal Migrator**: Imports memories from 30+ external formats (`memory migrate --list`).
+5. **Universal Migrator**: Imports memories from 24+ external formats (AgentMemory, Mem0, Letta, etc.).
 6. **Vibeguard Secret Defense**: Built-in regex scanner preventing credential commits to memory.
 7. **Compounding & Rollups**: Temporal rollups and token-bag centroid clustering.
 8. **In-Process L0 Hot Memory Cache & L1 Context Cache**: Sub-50 microsecond entry lookups, O(1) query caching, and mtime-synchronized dual persistence.
@@ -904,7 +752,7 @@ on any blocking failure, so CI runs it. Report:
 32. **Linus-Style Architectural Hardening (v2.2.1, completed by T-001 #58 + T-363 #59)**: template-gated command execution (no shell — memory selects which test file, never what code) replacing the earlier `execFileSync` claim, `resolveWithin`/`resolveExternal` path containment, concurrency-safe `PRAGMA busy_timeout = 5000` on SQLite WAL mode, O(N) stat storm elimination in `list(store)`, structured warnings on YAML dual-write failures, tightened word-boundary/code-anchor ADR matching, and harness-independent hook install (`.agents/` default, `--harness` opt-in). **Verification oracle templates** (`src/verify.ts: checkTemplate`) — only three shapes run: `bun test <relative *.test.ts|*.spec.js>` (must resolve in-root), `bunx tsc --noEmit` (verbatim), `node --check <relative path>`; `-e`/`--eval`-style flags, non-test script paths and bare binaries are refused, nothing executes, and the refusal is audit-logged as `verify_refused`. **Path containment** — `resolveWithin` guards wiki/pageindex-family paths (strict containment: no absolute segments, no `..` escape), `resolveExternal` is the deliberate opt-out for intentionally-external pool/mesh directories, and PageIndex `indexId` must be a bare filename.
 33. **Autonomous Memory Optimizer & Auto-Cadence Engine (v2.3.0)**: Multi-factor noise and junk pruning engine with zero-daemon auto-cadence (every 7 days or after 48h idle), SQLite WAL defragmentation (`VACUUM;` + `PRAGMA optimize;`), CLI command `memory optimize`, and dashboard "⚡ Optimize" button.
 34. **Concurrent Multi-Agent Workstream Tracking & Clean `CURRENT.md` (v2.3.0)**: Live `AgentWorkstream` tracking table in `CURRENT.md` enabling multi-agent swarms across separate chat sessions to coordinate active tasks and target scopes; injected into prompt context (`formatPromptContext`, `resolveMuseContext`); sanitized single-pane executive summary for humans with strict grounding rules for agents.
-35. **Write-Time Citation Verification (v2.3.1, GAP-1)**: Write-time anchor trust gate — every code anchor is verified against the live filesystem before a memory write is admitted. Hallucinated citations (file/symbol does not exist) reject the write under the default `fail_fast` policy; drift is flagged and stamped; all decisions audited (`src/anchors/verify-write.ts`, enforced in `attachAnchorToMemory` + `memory_anchor_create` MCP tool).
+35. **Write-Time Citation Verification (v2.3.1, GAP-1)**: Kage-pattern trust gate — every code anchor is verified against the live filesystem before a memory write is admitted. Hallucinated citations (file/symbol does not exist) reject the write under the default `fail_fast` policy; drift is flagged and stamped; all decisions audited (`src/anchors/verify-write.ts`, enforced in `attachAnchorToMemory` + `memory_anchor_create` MCP tool).
 36. **Recall-Time Freshness Gate (v2.3.1, GAP-3)**: Memories whose anchors drifted or whose cited files/symbols no longer exist are **withheld from `muse_context` by default** and reported via `withheld_memories` + `freshness_notice` (never silently served). Opt-in `include_drifted: true` returns them with `⚠ FRESHNESS` provenance warnings. Per-`(path, symbol, mtime)` memoized verdicts keep recall sub-ms (`src/orchestrator/freshness.ts`).  37. **Claude Code Lifecycle Hook Pack (v2.3.1, GAP-2)**: Hands-free memory — `SessionStart` injects constraints + top-5 memories before the agent's first turn, `PostToolUse` captures Vibeguard-scanned observations, `Stop` distills the session into candidate memories. Installed via `memory hooks install` or `memory connect --with-hooks`; idempotent, preserves user hooks, every handler fail-open (`src/hooks/pack.ts`).
   38. **Professional Website Copy Pass (v2.3.1)**: Full content-mode rewrite of `apps/website` — AIDA-structured landing copy anchored to a developer reader with one primary action (`npx musememory connect`); FAQPage + SoftwareApplication JSON-LD for AEO; anti-puffery scrub (all claims verifiable: sub-2ms, <50µs, 80+, 24+, 69 tools, 527 tests, 0 daemons); corrected stale 498/86 stats; fixed `BASE_URL` link bug (`/musememorydocs` missing slash) site-wide and duplicated OG meta in Base.astro; compare page heading hierarchy fixed (h2→h1). Second pass fixed real defects found by a new responsive visual audit (`scripts/audit-visual.ts`, 375/768/1280 × 3 pages): motion runtime was silently dead (`initMotion` returned `<style>+<script>` markup nested inside the layout's `<script>` — now returns raw JS only; `.reveal` opacity CSS lives solely in global.css, so no-JS users see all content); docs grid overflow fixed (`.docs-body { min-width: 0 }`); decorative orbs hidden ≤640px + `html { overflow-x: clip }`; prose links underlined (WCAG 1.4.1, caught once audit server served real /docs + /compare instead of the 404 page — both audit servers now resolve directory paths GitHub-Pages style). Gate: 4-page build + WCAG 2.2 AA audit (24/24 pairs, axe clean on all 4 pages) + visual review 9/9 viewports + 527 tests + tsc clean. CI showreel hash reseeded (`public/brand/.showreel-hash`).
   39. **HyperFrames Showreel (v2.3.1)**: The showreel is a motion-designed composition, not a screen capture — `apps/website/showreel-hf/index.html` (HyperFrames: HTML/CSS + one GSAP timeline on `window.__timelines`, self-hosted Inter/IBM Plex Mono), 4 scenes over 10s with only verifiable numbers (sub-2ms recall, <50µs L0, 0 daemons, 80+ platforms, 527 tests). Built via `bun run site:showreel` (`scripts/build-showreel.ts`: master render → 1280×720 H.264 → poster → ffprobe verify). `hyperframes check` is the composition gate (0 errors, 19/19 WCAG AA); CI hash covers composition+fonts+script and fails deploys on drift (manual dispatch can rebuild in CI). Decision: the HyperFrames *skill bundle* stays uninstalled — safe-skills hard-blocked it twice (prompt-injection, credential-file-pattern flags, judged false-positive-prone but unreviewed); the npm `hyperframes` CLI (devDependency) is used instead with public docs as reference.
@@ -925,7 +773,7 @@ on any blocking failure, so CI runs it. Report:
 
 ### Website Competitor-Reference Cleanup (session)
 Removed remaining competitor product names and external comparison links from website content to satisfy the no-competitor-references constraint:
-- `index.astro`: Replaced legacy competitor benchmark note with "legacy memory systems"; replaced FAQ body with "from other memory systems".
+- `index.astro`: Replaced "Mem0, Letta, AgentMemory…" benchmark note with "legacy memory systems"; replaced FAQ body mentioning those names with "from other memory systems".
 - `compare.astro`: Removed hyperlink to `ai-memory-comparison` project (lists competitors); replaced with capability-only methodology statement.
 - Gate: 527 tests pass, `tsc --noEmit` clean, website build succeeds (4 pages).
 
