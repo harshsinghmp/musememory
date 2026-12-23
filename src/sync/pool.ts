@@ -1,9 +1,10 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Store } from "../store.ts";
 import type { PoolSyncReport, SyncPacket } from "./types.ts";
 import { broadcastKnowledge, ingestKnowledge, resolveLocalAgentId, loadPeers } from "./engine.ts";
 import { resolveExternal, resolveWithin } from "../paths.ts";
+import { ensurePrivateDirSync, writePrivateFileSync } from "../permissions.ts";
 
 /** Operator-owned root for shared sync pools. Never derived from a tool argument. */
 const SYNC_POOL_ROOT_ENV = "MUSE_SYNC_POOL_DIR";
@@ -93,10 +94,10 @@ export function syncWithSharedPool(
   const packetsDir = join(poolDir, SYNC_POOL_PACKETS_DIRNAME);
 
   if (!existsSync(poolDir)) {
-    mkdirSync(poolDir, { recursive: true, mode: 0o700 });
+    ensurePrivateDirSync(poolDir);
   }
   // Owner-only: packets carry memory content and are read by every peer on this host.
-  mkdirSync(packetsDir, { recursive: true, mode: 0o700 });
+  ensurePrivateDirSync(packetsDir);
 
   const peers = loadPeers(memoryDir);
   const peersContacted = new Set<string>();
@@ -140,10 +141,9 @@ export function syncWithSharedPool(
   let broadcastSkipped = false;
   try {
     // `wx` refuses to clobber a packet another run already published.
-    writeFileSync(myPacketPath, JSON.stringify(broadcastPacket, null, 2), {
+    writePrivateFileSync(myPacketPath, JSON.stringify(broadcastPacket, null, 2), {
       encoding: "utf-8",
       flag: "wx",
-      mode: 0o600,
     });
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code !== "EEXIST") throw err;

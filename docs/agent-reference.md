@@ -237,10 +237,45 @@ decision, not a model one. Start the server with `MUSE_MCP_ALLOW_EXTERNAL_DIR=1`
 to lift the confinement for that process; unset (the default) is the confined
 behaviour.
 
-The store is private by construction: memory directories are created `0700` and
-`CURRENT.md`, `USER.md`, `CORE.md`, the audit trail and its salt file are
-`0600` (the modes are re-applied on write, so a store created by an older
-version is tightened on first use).
+The store is private by construction: on an unshared store, memory directories
+are created `0700` and `CURRENT.md`, `USER.md`, `CORE.md`, the audit trail and
+its salt file are `0600` (modes are re-applied on write, so a store created by
+an older version is tightened on first use).
+
+On a POSIX host where one store is shared by several OS users (for example an
+MCP server running as `openbot` while the repository owner runs CLI agents as
+`harsh`), grant access with a **POSIX ACL** and leave the ACL mask intact:
+
+```bash
+PEER=openbot
+OWNER=$(id -un)
+setfacl -R -m "u:${PEER}:rwX" -m "u:${OWNER}:rwX" -m m::rwX .memory
+find .memory -type d -exec setfacl -d -m u::rwx -m "u:${PEER}:rwX" -m "u:${OWNER}:rwX" -m g::--- -m m::rwX -m o::--- {} +
+getfacl -p .memory
+```
+
+Include both accounts as named entries (not just the peer): if the peer process
+creates a file (for example SQLite `-wal`/`-shm` sidecars), the owner still
+needs a named grant to read and write it.
+
+Never run `chmod 0700` or `chmod 0600` on an ACL-managed store: `chmod`
+rewrites the POSIX ACL mask to `---`, which silently masks every named-user
+grant (`user:openbot:rwx #effective:---`) and produces `EACCES` for the peer.
+`musememory` now creates entries under a parent with a default ACL in an
+ACL-compatible mode, skips `chmod` on paths with extended/default ACLs, and
+pre-creates SQLite databases plus `-wal`/`-shm` sidecars with an ACL-compatible
+mode so new files keep inherited grants. Repair an older damaged store with:
+
+```bash
+find .memory -type d -exec setfacl -m m::rwx {} +
+find .memory -type f -exec setfacl -m m::rw- {} +
+find .memory -type d -exec setfacl -d -m m::rwx {} +
+```
+
+`musememory doctor` reports ACL mask mismatches and missing access with the
+exact path, a safe `setfacl` repair, and exits non-zero. MCP tool errors caused
+by `EACCES`/`EPERM` include the same failing path, diagnosis, and repair
+commands instead of a bare errno message.
 
 ### Prompt and resource output is data
 

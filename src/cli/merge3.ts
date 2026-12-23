@@ -1,10 +1,11 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { stdin, stderr } from "node:process";
 import { requireRoot, usageError } from "./shared.ts";
 import type { ParsedArgs } from "./shared.ts";
 import { mergeMemories3Way, type MergeConflict, type MergeStrategy } from "../quality/branch_merge.ts";
 import { scanSecrets } from "../secrets.ts";
+import { writePrivateFileSync } from "../permissions.ts";
 import type { MemoryEntry } from "../types.ts";
 
 function readEntries(path: string): MemoryEntry[] {
@@ -61,7 +62,7 @@ export async function handleMerge3Command({ positional, flags }: ParsedArgs): Pr
     const leaked = scanSecrets(serialized);
     if (leaked.length > 0) return usageError(`refusing to emit a credential: ${leaked[0]}`);
     if (flags["out"]) {
-      writeFileSync(flags["out"], serialized, { encoding: "utf8", mode: 0o600 });
+      writePrivateFileSync(flags["out"], serialized, { encoding: "utf8" });
       console.log(`wrote ${result.merged.length} merged, ${conflicts.length} conflict(s) to ${flags["out"]}`);
     } else {
       console.log(serialized);

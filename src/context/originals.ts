@@ -20,9 +20,7 @@
 
 import { createHash } from "node:crypto";
 import {
-  chmodSync,
   existsSync,
-  mkdirSync,
   readFileSync,
   statSync,
   unlinkSync,
@@ -30,6 +28,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import type { Store } from "../store.ts";
+import { ensurePrivateDirSync, writePrivateFileSync } from "../permissions.ts";
 import { recordAuditEvent } from "../audit.ts";
 import { hasSecret, scanSecrets } from "../secrets.ts";
 import { getSettings } from "../settings/index.ts";
@@ -146,10 +145,7 @@ function filePathFor(store: Store, handle: string): string {
 
 function ensureOriginalsDir(store: Store): string {
   const dir = originalsDir(store);
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 });
-  try {
-    chmodSync(dir, 0o700);
-  } catch {}
+  ensurePrivateDirSync(dir);
   return dir;
 }
 
@@ -236,10 +232,7 @@ export function putOriginal(store: Store, input: PutOriginalInput): PutOriginalR
   if (bytes > SPILL_THRESHOLD_BYTES) {
     const dir = ensureOriginalsDir(store);
     contentPath = join(dir, `${handle}.txt`);
-    writeFileSync(contentPath, text, { encoding: "utf8", mode: 0o600 });
-    try {
-      chmodSync(contentPath, 0o600);
-    } catch {}
+    writePrivateFileSync(contentPath, text, { encoding: "utf8" });
     content = null;
   }
 
@@ -480,7 +473,7 @@ export function maybeSweep(store: Store, now: Date = new Date()): SweepResult | 
   if (!store.db) return null;
   try {
     const dir = originalsDir(store);
-    if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 });
+    ensurePrivateDirSync(dir);
     const marker = join(dir, ".last-sweep");
     if (existsSync(marker)) {
       const age = now.getTime() - statSync(marker).mtimeMs;

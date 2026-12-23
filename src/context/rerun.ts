@@ -10,11 +10,12 @@
  * Anything unsure returns the original output unchanged. Outputs that look
  * like secrets are never recorded (T-607).
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import type { Store } from "../store.ts";
 import { withStoreLock } from "../lock.ts";
 import { hasSecret } from "../secrets.ts";
+import { ensurePrivateDirSync, writePrivateFileSync } from "../permissions.ts";
 import { estimateTokens } from "../compress.ts";
 import { getOriginal, handleFor, putOriginal } from "./originals.ts";
 
@@ -56,10 +57,10 @@ function loadIndex(memoryDir: string): RerunIndex {
 }
 
 function saveIndex(memoryDir: string, index: RerunIndex): void {
-  if (!existsSync(memoryDir)) mkdirSync(memoryDir, { recursive: true, mode: 0o700 });
+  ensurePrivateDirSync(memoryDir);
   const path = rerunIndexPath(memoryDir);
   const tmp = `${path}.tmp.${process.pid}.${Date.now()}`;
-  writeFileSync(tmp, JSON.stringify(index, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+  writePrivateFileSync(tmp, JSON.stringify(index, null, 2) + "\n", { encoding: "utf8" });
   renameSync(tmp, path);
 }
 

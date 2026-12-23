@@ -1,3 +1,5 @@
+import { formatMemoryAccessError } from "../permissions.ts";
+
 /**
  * Wire shape shared by every MCP tool handler.
  *
@@ -45,6 +47,16 @@ export function toolError(message: string): ToolResultLike {
     isError: true,
     content: [{ type: "text", text: message }],
   };
+}
+
+/**
+ * Turn a thrown handler error into a tool error. EACCES/EPERM-class failures
+ * carry the exact path and safe `setfacl` repair instead of a bare errno.
+ */
+export function toolErrorFrom(err: unknown, memoryDir: string): ToolResultLike {
+  const message = err instanceof Error ? err.message : String(err);
+  const formatted = typeof memoryDir === "string" && memoryDir ? formatMemoryAccessError(err, memoryDir) : null;
+  return toolError(formatted ?? message);
 }
 
 /** Validate a user-supplied string identifier from MCP tool arguments. */

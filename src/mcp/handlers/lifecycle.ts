@@ -48,7 +48,7 @@ import {
 } from "../../promotion/index.ts";
 import type { MemoryType, TrustTier } from "../../types.ts";
 import type { DispatchContext } from "./context.ts";
-import { toolResult, toolError, parseRequiredId, type ToolResultLike } from "../tool-result.ts";
+import { toolResult, toolError, toolErrorFrom, parseRequiredId, type ToolResultLike } from "../tool-result.ts";
 
 /**
  * Every tool name this module claims.
@@ -146,7 +146,7 @@ export async function handleLifecycleTool(
           try {
             setCurrent(activeMemoryDir, String(a.content), projectName);
           } catch (err: unknown) {
-            return toolError(err instanceof Error ? err.message : String(err));
+            return toolErrorFrom(err, activeMemoryDir);
           }
         }
       }
@@ -161,7 +161,7 @@ export async function handleLifecycleTool(
       }
       return toolResult(entry);
     } catch (err: unknown) {
-      return toolError(err instanceof Error ? err.message : String(err));
+      return toolErrorFrom(err, activeMemoryDir);
     }
   }
   case "memory_confirm": {
@@ -282,7 +282,7 @@ export async function handleLifecycleTool(
         });
         return toolResult({ staged: true, pending });
       } catch (err: any) {
-        return toolError(err.message || String(err));
+        return toolErrorFrom(err, activeMemoryDir);
       }
     }
     const result = promoteMemory(activeStore, String(a.id), {

@@ -1,7 +1,8 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { findProjectRoot, getGlobalMemoryDir } from "../root.ts";
+import { ensurePrivateDirSync, writePrivateFileSync } from "../permissions.ts";
 
 export interface RegisteredProject {
   name: string;
@@ -64,17 +65,8 @@ export function saveProjectsRegistry(
   registryPath: string = resolveProjectsRegistryPath(),
 ): void {
   const dir = dirname(registryPath);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  try {
-    chmodSync(dir, 0o700);
-  } catch {}
-  writeFileSync(registryPath, JSON.stringify(registry, null, 2) + "\n", {
-    encoding: "utf8",
-    mode: 0o600,
-  });
-  try {
-    chmodSync(registryPath, 0o600);
-  } catch {}
+  ensurePrivateDirSync(dir);
+  writePrivateFileSync(registryPath, JSON.stringify(registry, null, 2) + "\n", { encoding: "utf8" });
 }
 
 /**

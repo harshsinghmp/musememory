@@ -55,7 +55,7 @@ import { CORE_TIERS, readCore, setCore, removeCore, type CoreTier } from "../../
 import { runDistillRouter } from "../../cognition/index.ts";
 import { harvestSessionMemories } from "../../compaction/index.ts";
 import type { MemoryEntry } from "../../types.ts";
-import { toolResult, toolError, parseRequiredId, type ToolResultLike } from "../tool-result.ts";
+import { toolResult, toolError, toolErrorFrom, parseRequiredId, type ToolResultLike } from "../tool-result.ts";
 import type { DispatchContext } from "./context.ts";
 
 /**
@@ -230,7 +230,7 @@ export async function handleIngestTool(
       }
       return toolResult(readCore(activeMemoryDir));
     } catch (err: unknown) {
-      return toolError(err instanceof Error ? err.message : String(err));
+      return toolErrorFrom(err, activeMemoryDir);
     }
   }
   case "memory_trace": {
@@ -252,7 +252,7 @@ export async function handleIngestTool(
       });
       return toolResult(report);
     } catch (err: unknown) {
-      return toolError(err instanceof Error ? err.message : String(err));
+      return toolErrorFrom(err, activeMemoryDir);
     }
   }
   case "memory_distill_route": {
@@ -264,7 +264,7 @@ export async function handleIngestTool(
       });
       return toolResult(res);
     } catch (err: unknown) {
-      return toolError(err instanceof Error ? err.message : String(err));
+      return toolErrorFrom(err, activeMemoryDir);
     }
   }
   case "memory_verify": {

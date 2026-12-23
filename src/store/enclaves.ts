@@ -1,6 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync } from "node:crypto";
 import {
-  chmodSync,
   rmSync,
   existsSync,
   mkdirSync,
@@ -14,6 +13,7 @@ import { dirname, join } from "node:path";
 import type { MemoryEntry } from "../types.ts";
 import { recordAuditEvent } from "../audit.ts";
 import { withStoreLock } from "../lock.ts";
+import { ensurePrivateDirSync, writePrivateFileSync } from "../permissions.ts";
 
 const VERSION = 1;
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -112,13 +112,12 @@ function readKeyFile(path: string): Buffer {
 }
 
 function writeKeyFile(path: string, key: Buffer): void {
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  ensurePrivateDirSync(dirname(path));
   try {
-    writeFileSync(path, key.toString("hex") + "\n", { encoding: "utf8", mode: 0o600, flag: "wx" });
+    writePrivateFileSync(path, key.toString("hex") + "\n", { encoding: "utf8", flag: "wx" });
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
   }
-  try { chmodSync(path, 0o600); } catch {}
 }
 
 function envKey(): Buffer | null {
@@ -144,7 +143,7 @@ function keyForId(memoryDir: string, id: string): Buffer | null {
 function setActive(memoryDir: string, id: string): void {
   const path = activePath(memoryDir);
   const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${id}\n`, { encoding: "utf8", mode: 0o600 });
+  writePrivateFileSync(tmp, `${id}\n`, { encoding: "utf8" });
   renameSync(tmp, path);
 }
 
@@ -169,7 +168,7 @@ function activeKey(memoryDir: string): { key: Buffer; id: string } {
   const key = randomBytes(32);
   const id = keyId(key);
   writeKeyFile(join(keysDir(memoryDir), `${id}.key`), key);
-  mkdirSync(memoryDir, { recursive: true, mode: 0o700 });
+  ensurePrivateDirSync(memoryDir);
   setActive(memoryDir, id);
   return { key, id };
 }
@@ -282,14 +281,14 @@ function decrypt(memoryDir: string, client: string, division: string, envelope: 
 }
 
 function writeEnvelope(path: string, envelope: EnclaveEnvelope): void {
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  ensurePrivateDirSync(dirname(path));
   const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(envelope, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+  writePrivateFileSync(tmp, JSON.stringify(envelope, null, 2) + "\n", { encoding: "utf8" });
   renameSync(tmp, path);
 }
 
 export function createEnclave(memoryDir: string, client: string, division: string = "default"): void {
-  mkdirSync(enclaveVaultDir(memoryDir, client, division), { recursive: true, mode: 0o700 });
+  ensurePrivateDirSync(enclaveVaultDir(memoryDir, client, division));
 }
 
 function vaultEntryFiles(dir: string): string[] {
@@ -307,7 +306,7 @@ function migrateLegacyVault(memoryDir: string, client: string, division: string)
   const envelope = JSON.parse(readFileSync(legacy, "utf8")) as EnclaveEnvelope;
   const entries = decrypt(memoryDir, client, division, envelope);
   const { key, id } = activeKey(memoryDir);
-  mkdirSync(enclaveVaultDir(memoryDir, client, division), { recursive: true, mode: 0o700 });
+  ensurePrivateDirSync(enclaveVaultDir(memoryDir, client, division));
   for (const entry of entries) {
     writeEnvelope(
       enclaveEntryPath(memoryDir, client, entry.id, division),

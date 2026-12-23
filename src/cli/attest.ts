@@ -1,10 +1,11 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { requireRoot, usageError } from "./shared.ts";
 import type { ParsedArgs } from "./shared.ts";
 import { generateAttestationKeypair, keyIdFromPublicKey, signPacket, verifyAttestationChain, verifyAttestationDetailed, type Attestation } from "../sync/attestation.ts";
 import { recordAuditEvent } from "../audit.ts";
+import { ensurePrivateDirSync, writePrivateFileSync } from "../permissions.ts";
 
 export async function handleAttestCommand({ positional, flags }: ParsedArgs): Promise<number> {
   const ctx = requireRoot(flags);
@@ -14,15 +15,14 @@ export async function handleAttestCommand({ positional, flags }: ParsedArgs): Pr
   switch (sub) {
     case "keygen": {
       const out = flags["out"] ?? join(homedir(), ".config", "musememory", "keys");
-      mkdirSync(out, { recursive: true, mode: 0o700 });
+      ensurePrivateDirSync(out);
       const keyPath = join(out, "attestation.key");
       if (existsSync(keyPath) && flags["force"] === undefined) {
         return usageError(`${keyPath} exists; pass --force to rotate (old attestations will not verify)`);
       }
       const pair = generateAttestationKeypair();
-      writeFileSync(keyPath, pair.privateKey, { encoding: "utf8", mode: 0o600, flag: "w" });
+      writePrivateFileSync(keyPath, pair.privateKey, { encoding: "utf8", flag: "w" });
       writeFileSync(join(out, "attestation.pub"), pair.publicKey, { encoding: "utf8", mode: 0o644 });
-      try { chmodSync(keyPath, 0o600); } catch {}
       recordAuditEvent(ctx.memoryDir, {
         operation: "attest_keygen",
         entry_id: "attestation",

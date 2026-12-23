@@ -12,11 +12,12 @@
  * The log is bounded (`MAX_METER_BYTES`, keeping the newest records on trim)
  * and shared by both `memory gain` and Studio `GET /api/context-savings`.
  */
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Store } from "../store.ts";
 import { withStoreLock } from "../lock.ts";
 import { listOriginals } from "./originals.ts";
+import { appendPrivateFileSync, ensurePrivateDirSync, writePrivateFileSync } from "../permissions.ts";
 
 export const DEFAULT_REFERENCE_PRICE_PER_MILLION = 3.0;
 export const MAX_METER_BYTES = 1024 * 1024; // 1 MiB cap
@@ -100,7 +101,7 @@ function trimIfNeeded(memoryDir: string, maxBytes: number): void {
     bytes += b;
   }
   const tmp = `${path}.tmp.${process.pid}.${Date.now()}`;
-  writeFileSync(tmp, kept.join("\n") + "\n", { encoding: "utf8", mode: 0o600 });
+  writePrivateFileSync(tmp, kept.join("\n") + "\n", { encoding: "utf8" });
   renameSync(tmp, path);
 }
 
@@ -122,7 +123,7 @@ export function recordContextSaving(
   maxBytes: number = MAX_METER_BYTES,
 ): ContextMeterRecord {
   const memoryDir = memoryDirOf(store);
-  if (!existsSync(memoryDir)) mkdirSync(memoryDir, { recursive: true, mode: 0o700 });
+  ensurePrivateDirSync(memoryDir);
   const record: ContextMeterRecord = {
     t: (input.now ?? new Date()).toISOString(),
     source: String(input.source || "unknown"),
@@ -134,7 +135,7 @@ export function recordContextSaving(
     recovered: false,
   };
   withStoreLock(memoryDir, () => {
-    appendFileSync(meterFilePath(memoryDir), JSON.stringify(record) + "\n", { encoding: "utf8", mode: 0o600 });
+    appendPrivateFileSync(meterFilePath(memoryDir), JSON.stringify(record) + "\n", { encoding: "utf8" });
     trimIfNeeded(memoryDir, maxBytes);
   });
   return record;
@@ -155,7 +156,7 @@ export function markHandleRecovered(store: Store, handle: string, now: Date = ne
     const alreadyRecovered = lines.some((l) => isRecoveryEvent(l) && l.handle === handle);
     if (alreadyRecovered) return false;
     const evt: RecoveryEventRecord = { t: now.toISOString(), event: "recovered", handle };
-    appendFileSync(meterFilePath(memoryDir), JSON.stringify(evt) + "\n", { encoding: "utf8", mode: 0o600 });
+    appendPrivateFileSync(meterFilePath(memoryDir), JSON.stringify(evt) + "\n", { encoding: "utf8" });
     return true;
   });
 }

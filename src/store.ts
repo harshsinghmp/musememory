@@ -1,4 +1,4 @@
-import { readdirSync, unlinkSync, mkdirSync, existsSync, statSync } from "node:fs";
+import { readdirSync, unlinkSync, existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { normalizeIdArray } from "./util/ids.ts";
 import type { MemoryEntry, MemoryStatus, FactProvenanceRecord } from "./types.ts";
@@ -7,6 +7,7 @@ import { recordAuditEvent } from "./audit.ts";
 import { getCurrent, setCurrent, syncConstraints } from "./current.ts";
 import { autoCompileWiki } from "./wiki/compiler.ts";
 import { workspaceRootFor } from "./root.ts";
+import { ensurePrivateDirSync } from "./permissions.ts";
 import {
   openDatabase,
   insertOrReplaceMemory,
@@ -371,8 +372,9 @@ function warnDegradedStore(dbPath: string, err: unknown): void {
  */
 export function openStore(memoryDir: string, options?: StoreOptions): Store {
   const layout = getStorageLayout(memoryDir, options);
-  mkdirSync(layout.memoriesDir, { recursive: true, mode: 0o700 });
-  mkdirSync(memoryDir, { recursive: true, mode: 0o700 });
+  // #512 privacy mode, but never clobber a shared store's POSIX ACL mask.
+  ensurePrivateDirSync(memoryDir);
+  ensurePrivateDirSync(layout.memoriesDir);
 
   let db: SqliteDatabase | undefined;
   try {
