@@ -1,14 +1,23 @@
 import { existsSync, statSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { findOrCreateProjectRoot, getGlobalMemoryDir } from "./root.ts";
+import { findOrCreateProjectRoot, getGlobalMemoryDir, resolveMemoryRoot } from "./root.ts";
 import { openStore, list, getStorageLayout } from "./store.ts";
 import { validateStore, auditStoredCommands, type StoredCommandAuditResult } from "./schema.ts";
 import { getAuditTrail, getAuditStorageStats, auditFilePath } from "./audit.ts";
 import { getSchemaVersion, LATEST_SCHEMA_VERSION } from "./migrate.ts";
 import { openDatabase } from "./sqlite.ts";
 import { detectAgents, findBinary } from "./agents/detect.ts";
+import { AGENT_REGISTRY } from "./agents/registry.ts";
+import { evaluateInstalledAgentCapabilities, type AgentCapabilityDoctorReport } from "./agents/capabilities.ts";
 import { embedStatus } from "./retrieval/embed-store.ts";
+import {
+  diagnosePermissionError,
+  inspectMemoryPermissions,
+  isPermissionError,
+  type MemoryPermissionsReport,
+  type PermissionIssue,
+} from "./permissions.ts";
 
 export interface DoctorReport {
   embeddings?: {
@@ -17,6 +26,8 @@ export interface DoctorReport {
     staleEmbedderCount: number;
     mismatch: boolean;
   };
+  /** POSIX ACL / mode diagnostics for the store the current process resolved. */
+  permissions: MemoryPermissionsReport;
   storage: {
     type: "local" | "global" | "uninitialized";
     path: string;
@@ -68,6 +79,13 @@ export interface DoctorReport {
     codeVersion: number;
     upToDate: boolean;
   };
+  /** T-613: measured token cost of the MCP tool list per profile. */
+  tools?: {
+    mode: string;
+    profiles: Record<string, { count: number; tokens: number }>;
+  };
+  /** T-622: independent per-capability doctor matrix for installed agents. */
+  capabilities?: AgentCapabilityDoctorReport;
 }
 
 /**
@@ -75,9 +93,30 @@ export interface DoctorReport {
  */
 export async function runDoctor(targetDir?: string, options: { global?: boolean } = {}): Promise<DoctorReport> {
   const home = homedir();
-  const storagePath = options.global
-    ? getGlobalMemoryDir()
-    : (findOrCreateProjectRoot(targetDir || process.cwd())?.memoryDir || join(home, ".memory"));
+  const startDir = targetDir || process.cwd();
+  const permissionIssues: PermissionIssue[] = [];
+  const recordPermissionError = (err: unknown) => {
+    if (!isPermissionError(err)) return;
+    const diagnosis = diagnosePermissionError(err, storagePath);
+    if (diagnosis) permissionIssues.push(...diagnosis.issues);
+  };
+
+  let storagePath: string;
+  if (options.global) {
+    storagePath = getGlobalMemoryDir();
+  } else {
+    try {
+      const resolved = findOrCreateProjectRoot(startDir);
+      storagePath = resolved.memoryDir;
+    } catch (err) {
+      // Inaccessible stores must not crash doctor: resolve the path without
+      // touching it, then let the permission diagnostics below explain why.
+      storagePath = resolveMemoryRoot(startDir).memoryDir || join(home, ".memory");
+      if (!isPermissionError(err)) throw err;
+      const diagnosis = diagnosePermissionError(err, storagePath);
+      if (diagnosis) permissionIssues.push(...diagnosis.issues);
+    }
+  }
   const isInitialized = existsSync(storagePath);
 
   // 1. Storage & Entry Breakdown
@@ -105,9 +144,13 @@ export async function runDoctor(targetDir?: string, options: { global?: boolean 
   if (isInitialized) {
     const currentPath = join(storagePath, "CURRENT.md");
     if (existsSync(currentPath)) {
-      currentMdExists = true;
-      const content = readFileSync(currentPath, "utf8");
-      currentMdLines = content.split("\n").filter((l) => l.trim().length > 0).length;
+      try {
+        const content = readFileSync(currentPath, "utf8");
+        currentMdExists = true;
+        currentMdLines = content.split("\n").filter((l) => l.trim().length > 0).length;
+      } catch (err) {
+        recordPermissionError(err);
+      }
     }
 
     try {
@@ -137,13 +180,19 @@ export async function runDoctor(targetDir?: string, options: { global?: boolean 
       secretLeaksCount = valReport.secretErrors.length;
       brokenLinksCount = valReport.brokenLinks.length;
       storedCommandAudit = auditStoredCommands(entries);
-    } catch {
+    } catch (err) {
+      recordPermissionError(err);
       valid = false;
     }
   }
 
   // 2. Audit Trail Status
-  const auditStats = getAuditStorageStats(storagePath);
+  let auditStats: ReturnType<typeof getAuditStorageStats> = { files: 0, bytes: 0, anchor_hash: "" };
+  try {
+    auditStats = getAuditStorageStats(storagePath);
+  } catch (err) {
+    recordPermissionError(err);
+  }
   let auditExists = false;
   let auditCount = 0;
   let auditSize = 0;
@@ -158,7 +207,9 @@ export async function runDoctor(targetDir?: string, options: { global?: boolean 
         lastEvent = `${trail[0].operation} on ${trail[0].entry_id} (${trail[0].timestamp})`;
       }
       auditCount = getAuditTrail(storagePath).length;
-    } catch {}
+    } catch (err) {
+      recordPermissionError(err);
+    }
   }
 
   // 3. Coding Agents Matrix
@@ -166,6 +217,7 @@ export async function runDoctor(targetDir?: string, options: { global?: boolean 
   const installed = agents.filter((a) => a.installed);
   const connected = installed.filter((a) => a.connected);
   const unwired = installed.filter((a) => !a.connected);
+  const capabilities = evaluateInstalledAgentCapabilities(AGENT_REGISTRY, agents, home, targetDir || process.cwd());
 
   // 4. Transcripts & Auto-Learner status
   const { discoverAgentTranscripts, getHarvestedTranscriptLedger } = await import("./harvester.ts");
@@ -195,8 +247,42 @@ export async function runDoctor(targetDir?: string, options: { global?: boolean 
     }
   }
 
+  // 7. T-613: MCP tool surface cost per profile under the active description mode
+  let toolsReport: DoctorReport["tools"] = undefined;
+  try {
+    const { getToolDescriptionMode, toolSurfaceByProfile } = await import("./mcp/descriptions.ts");
+    const mode = getToolDescriptionMode();
+    toolsReport = { mode, profiles: await toolSurfaceByProfile(mode) };
+  } catch {
+    // ignore: doctor still reports everything else
+  }
+
+  // 8. POSIX ACL / mode diagnostics (shared stores depend on a usable mask)
+  let permissions = inspectMemoryPermissions(storagePath);
+  if (permissionIssues.length > 0) {
+    const issues = [...permissions.issues];
+    for (const issue of permissionIssues) {
+      if (!issues.some((existing) =>
+        existing.kind === issue.kind &&
+        existing.path === issue.path &&
+        existing.scope === issue.scope &&
+        existing.message === issue.message)) {
+        issues.push(issue);
+      }
+    }
+    permissions = {
+      ...permissions,
+      ok: issues.length === 0,
+      issues,
+      ...(issues.length > 0 ? { safeFix: Array.from(new Set(issues.map((issue) => issue.fix))).join("\n") } : {}),
+    };
+  }
+
   return {
     embeddings: embeddingsReport,
+    tools: toolsReport,
+    capabilities,
+    permissions,
     storage: {
       type: options.global ? "global" : (isInitialized ? "local" : "uninitialized"),
       path: storagePath,
@@ -264,6 +350,22 @@ export function printDoctorReport(report: DoctorReport): void {
   console.log(`  Total Memory Units: ${report.storage.totalEntries}`);
   console.log(`    -> Confirmed: ${report.storage.statusCounts.confirmed || 0} | Candidate: ${report.storage.statusCounts.candidate || 0} | Stale: ${report.storage.statusCounts.stale || 0} | Superseded: ${report.storage.statusCounts.superseded || 0}`);
 
+  // Permissions
+  console.log(`\n[PERMISSIONS] POSIX Store Access (user: ${report.permissions.currentUser}):`);
+  if (report.permissions.ok) {
+    console.log(`  [OK] Store permissions are usable${report.permissions.inspected ? " (POSIX ACL checked)" : ""}.`);
+  } else {
+    console.log(`  [FAIL] ${report.permissions.issues.length} store permission issue(s) at ${report.permissions.path}:`);
+    for (const issue of report.permissions.issues) {
+      console.log(`     - ${issue.message}`);
+    }
+    if (report.permissions.safeFix) {
+      console.log(`  Safe fix (run as the store owner, outside the MCP server; do not chmod 0700/0600 a shared store):`);
+      for (const fix of report.permissions.safeFix.split("\n")) console.log(`     ${fix}`);
+    }
+    console.log(`  Verify with: getfacl -p ${report.permissions.path}`);
+  }
+
   // Embeddings
   if (report.embeddings) {
     console.log(`\n[EMBEDDINGS] Semantic Vector Store:`);
@@ -315,6 +417,21 @@ export function printDoctorReport(report: DoctorReport): void {
     console.log(`  [!] Installed (Not Wired): ${report.agents.unwiredList.join(", ")}`);
     console.log(`     -> Run 'memory connect --all' or 'npx musememory connect --all' to wire them.`);
   }
+  if (report.capabilities && report.capabilities.rows.length > 0) {
+    const icon = (s: "pass" | "missing" | "broken" | "unsupported") =>
+      s === "pass" ? "✓" : s === "unsupported" ? "-" : "✗";
+    console.log(`\n  platform      access  capture  guidance`);
+    for (const row of report.capabilities.rows) {
+      const reasons: string[] = [];
+      if (row.access.reason) reasons.push(`access: ${row.access.reason}`);
+      if (row.capture.reason) reasons.push(`capture: ${row.capture.reason}`);
+      if (row.guidance.reason) reasons.push(`guidance: ${row.guidance.reason}`);
+      const suffix = reasons.length > 0 ? `  ${reasons.join("; ")}` : "";
+      console.log(
+        `  ${row.id.padEnd(13)} ${icon(row.access.status).padEnd(7)} ${icon(row.capture.status).padEnd(8)} ${icon(row.guidance.status)}${suffix}`,
+      );
+    }
+  }
 
   // Auto-Learner & Transcripts
   console.log(`\n[AUTO-LEARNER] Agent Chat Transcripts & Distillation:`);
@@ -337,6 +454,15 @@ export function printDoctorReport(report: DoctorReport): void {
   }
   console.log(`  [OK] NPX One-Line Command: 'npx musememory <command>' ready.`);
 
+  // T-613: tool surface cost per profile
+  if (report.tools) {
+    console.log(`\n[TOOLS] MCP Tool Surface (descriptions: ${report.tools.mode}):`);
+    console.log(`  Set MUSE_TOOL_DESCRIPTIONS=compact|lazy to reduce token cost per session.`);
+    for (const [profile, surface] of Object.entries(report.tools.profiles)) {
+      console.log(`  ${profile.padEnd(12)} ${String(surface.count).padStart(3)} tools  ~${surface.tokens} tokens`);
+    }
+  }
+
   // Schema Version
   console.log(`\n[SCHEMA] Store Migration Stamp (T-368):`);
   if (report.schema.upToDate) {
@@ -351,7 +477,7 @@ export function printDoctorReport(report: DoctorReport): void {
   }
 
   console.log(`\n====================================================`);
-  if (report.validation.valid && report.storage.initialized && report.schema.upToDate && report.agents.unwiredCount === 0) {
+  if (report.validation.valid && report.storage.initialized && report.schema.upToDate && report.agents.unwiredCount === 0 && report.permissions.ok) {
     console.log(`[SUCCESS] System Status: 100% HEALTHY & OPTIMAL\n`);
   } else {
     console.log(`[TIP] Recommended Action: Run 'memory connect --all' to wire any unwired coding agents.\n`);

@@ -19,7 +19,7 @@ The moment a chat window closes, a compaction event triggers, or a new subagent 
 | Traditional Approach | What Breaks in Production |
 | :--- | :--- |
 | **Flat Markdown Rules (`.cursorrules`, `CLAUDE.md`)** | Unranked and unbounded. As files grow, they consume 4,000+ tokens on every single turn, bloat context costs, and cause attention-degradation where models ignore instructions in the middle. |
-| **Cloud Vector Databases (Pinecone, Chroma, Mem0)** | High latency (200–500ms network round-trips), mandatory cloud telemetry, recurring SaaS bills, and "semantic fuzziness" (vector embeddings match words that *sound* similar but lack technical precision). |
+| **Cloud Vector Databases** | High latency (200–500ms network round-trips), mandatory cloud telemetry, recurring SaaS bills, and "semantic fuzziness" (vector embeddings match words that *sound* similar but lack technical precision). |
 | **Local Background Daemons** | Heavy background Docker containers or resident Python daemons that consume gigabytes of RAM, fail silently on port conflicts, and break across OS upgrades. |
 
 musememory was engineered to replace these broken paradigms with an **in-process, dual-scope cognitive memory engine** that delivers deterministic retrieval with zero daemon processes and zero prompt overflow.

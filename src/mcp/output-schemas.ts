@@ -93,7 +93,7 @@ const ENTRY_REQUIRED = ["id", "title", "content", "project", "status", "created_
  * reference to `memory-entry`: `{ ...entry, score }` is the object every
  * retrieval tool emits.
  */
-function scoredEntrySchema(description: string): JsonSchema {
+function scoredEntrySchema(description: string, options?: { includeExplain?: boolean }): JsonSchema {
   return {
     type: "object",
     description,
@@ -107,6 +107,126 @@ function scoredEntrySchema(description: string): JsonSchema {
       created_at: ENTRY_CORE.created_at,
       updated_at: ENTRY_CORE.updated_at,
       score: { type: "number", description: "Relevance score the retrieval engine assigned to this entry" },
+      content_hash: ENTRY_CORE.content_hash,
+      audit_seq: { type: ["integer", "null"], description: "Latest audit sequence number for this entry, or null if unaudited" },
+      merkle_proof: {
+        type: "object",
+        description: "Optional Merkle inclusion proof when covered by a session checkpoint",
+        properties: {
+          leaf: { type: "string" },
+          index: { type: "integer" },
+          siblings: { type: "array", items: { type: "string" } },
+          root: { type: "string" },
+        },
+        required: ["leaf", "index", "siblings", "root"],
+        additionalProperties: false,
+      },
+      ...(options?.includeExplain
+        ? {
+            explain: {
+              type: "object",
+              description: "T-615: deterministic per-signal score breakdown attached when explain=true",
+              properties: {
+                scorer: { type: "string", enum: ["additive", "hybrid_fusion", "tree_index", "pageindex"] },
+                score: { type: "number" },
+                signals_total: { type: "number" },
+                adjustments_total: { type: "number" },
+                signals: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      factor: { type: "string" },
+                      weight: { type: ["number", "null"] },
+                      raw: { type: ["number", "null"] },
+                      contribution: { type: "number" },
+                      applicable: { type: "boolean" },
+                      evidence: { type: "string" },
+                    },
+                    required: ["factor", "weight", "raw", "contribution", "applicable", "evidence"],
+                    additionalProperties: false,
+                  },
+                },
+                adjustments: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      name: { type: "string" },
+                      contribution: { type: "number" },
+                      evidence: { type: "string" },
+                    },
+                    required: ["name", "contribution", "evidence"],
+                    additionalProperties: false,
+                  },
+                },
+                why_retrieved: { type: "array", items: { type: "string" } },
+                snippet: {
+                  type: "object",
+                  properties: {
+                    truncated: { type: "boolean" },
+                    original_chars: { type: "number" },
+                    displayed_chars: { type: "number" },
+                    method: { type: "string" },
+                  },
+                  required: ["truncated", "original_chars", "displayed_chars"],
+                  additionalProperties: false,
+                },
+                provenance: {
+                  type: "object",
+                  properties: {
+                    available: { type: "boolean" },
+                    source: { type: ["string", "null"] },
+                    channel: { type: ["string", "null"] },
+                    agent: { type: ["string", "null"] },
+                    has_evidence: { type: "boolean" },
+                    evidence_count: { type: "number" },
+                    audit_seq: { type: ["integer", "null"] },
+                    content_hash: { type: "string" },
+                    has_merkle_proof: { type: "boolean" },
+                    note: { type: "string" },
+                  },
+                  required: [
+                    "available",
+                    "source",
+                    "channel",
+                    "agent",
+                    "has_evidence",
+                    "evidence_count",
+                    "audit_seq",
+                    "content_hash",
+                    "has_merkle_proof",
+                  ],
+                  additionalProperties: false,
+                },
+                status_known: { type: "boolean" },
+                effective_status: { type: "string" },
+                verification_known: { type: "boolean" },
+                verification_level: { type: "string" },
+                derived: {
+                  type: "object",
+                  additionalProperties: true,
+                },
+              },
+              required: [
+                "scorer",
+                "score",
+                "signals_total",
+                "adjustments_total",
+                "signals",
+                "adjustments",
+                "why_retrieved",
+                "snippet",
+                "provenance",
+                "status_known",
+                "effective_status",
+                "verification_known",
+                "verification_level",
+              ],
+              additionalProperties: false,
+            },
+          }
+        : {}),
     },
     required: [...ENTRY_REQUIRED, "score"],
     // Open on purpose: the full entry shape is `schema.json`'s memory-entry
@@ -144,7 +264,7 @@ export const SEARCH_OUTPUT_SCHEMA: ToolOutputSchema = {
   properties: {
     results: {
       type: "array",
-      items: scoredEntrySchema("A retrieved memory and its relevance score"),
+      items: scoredEntrySchema("A retrieved memory and its relevance score", { includeExplain: true }),
       description: "Ranked matches, best first, capped by `limit` and `token_budget`",
     },
     source: {
@@ -157,6 +277,15 @@ export const SEARCH_OUTPUT_SCHEMA: ToolOutputSchema = {
     explanation: { type: "string", description: "Human-readable account of the retrieval decision, when the engine emits one" },
     mode: CONFIDENCE_MODE,
     no_confident_match: { type: "boolean", description: "True when nothing cleared the confidence threshold" },
+    abstention_reason: {
+      type: "string",
+      enum: ["insufficient_evidence"],
+      description: "T-616: present when a non-empty query returned no rows after removing zero-content matches (not a calibrated confidence threshold)",
+    },
+    message: {
+      type: "string",
+      description: "T-616: human-readable explanation when a non-empty query returned no rows",
+    },
     as_of: { type: "string", description: "The bi-temporal instant the page was evaluated at, when one was requested" },
     undetermined: {
       type: "array",
@@ -167,6 +296,47 @@ export const SEARCH_OUTPUT_SCHEMA: ToolOutputSchema = {
       type: "array",
       items: WITHHELD_SCHEMA,
       description: "Memories removed by the trust or veracity gates, with the reason",
+    },
+    shared_budget: {
+      type: "object",
+      description: "T-611: present when shared_budget selection was requested; grouped view with its contract footer, budget accounting and counts",
+      properties: {
+        text: { type: "string" },
+        note: { type: ["string", "null"] },
+        handle: { type: ["string", "null"] },
+        changed: { type: "boolean" },
+        reason: { type: "string" },
+        method: { type: "string", enum: ["hashed-trigram+bm25", "bm25-only", "none"] },
+        keep: { type: "number" },
+        budget_tokens: { type: "number" },
+        tokens_before: { type: "number" },
+        tokens_after: { type: "number" },
+        total_passages: { type: "number" },
+        kept_passages: { type: "number" },
+        omitted_passages: { type: "number" },
+        repeated_passages: { type: "number" },
+        empty_memory_ids: { type: "array", items: { type: "string" } },
+        kept_memory_ids: { type: "array", items: { type: "string" } },
+      },
+      required: [
+        "text",
+        "note",
+        "handle",
+        "changed",
+        "reason",
+        "method",
+        "keep",
+        "budget_tokens",
+        "tokens_before",
+        "tokens_after",
+        "total_passages",
+        "kept_passages",
+        "omitted_passages",
+        "repeated_passages",
+        "empty_memory_ids",
+        "kept_memory_ids",
+      ],
+      additionalProperties: false,
     },
   },
   required: ["results", "source", "stale", "from_cache", "total_tokens_used", "mode", "no_confident_match"],

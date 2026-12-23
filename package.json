@@ -1,6 +1,6 @@
 {
   "name": "musememory",
-  "version": "3.6.0",
+  "version": "3.7.0",
   "description": "musememory — local-first memory for AI coding agents",
   "main": "dist/index.js",
   "type": "module",
@@ -29,7 +29,9 @@
     "claims:generate": "bun scripts/generate-claims.ts && bun scripts/generate-cli-reference.ts",
     "claims:check": "bun scripts/generate-claims.ts --check",
     "cli:check": "bun scripts/generate-cli-reference.ts --check",
+    "agents:check": "bun scripts/generate-agent-matrix.ts --check",
     "changelog:check": "bun scripts/check-changelog.ts",
+    "attribution:check": "bun scripts/check-attribution.ts",
     "check:landed": "bun run scripts/check-landed.ts",
     "check:landed:pr": "bun run scripts/check-landed.ts --pr",
     "docs:check": "bun scripts/check-doc-links.ts",
@@ -40,7 +42,12 @@
     "prepublishOnly": "bun run build && bun test --timeout 20000",
     "site:qa": "bun run --cwd apps/website scripts/qa-gate.ts",
     "showreel:hash": "bun scripts/showreel-hash.ts",
-    "showreel:hash:write": "bun scripts/showreel-hash.ts --write"
+    "showreel:hash:write": "bun scripts/showreel-hash.ts --write",
+    "native:build": "bun scripts/build-native.ts",
+    "native:test": "bun test test/native_core.test.ts",
+    "widget:build": "cargo build --release --manifest-path apps/widget/src-tauri/Cargo.toml",
+    "widget:test": "cargo test --manifest-path apps/widget/src-tauri/Cargo.toml",
+    "widget:qa": "bash apps/widget/scripts/qa-linux.sh"
   },
   "bin": {
     "memory": "dist/index.js",
@@ -80,7 +87,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "ajv": "^8.17.1",
     "js-yaml": "^5.5.0",
     "sqlite-vec": "0.1.9"
@@ -88,6 +95,6 @@
   "devDependencies": {
     "@types/bun": "^1.1.0",
     "@types/js-yaml": "^4.0.9",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   }
 }

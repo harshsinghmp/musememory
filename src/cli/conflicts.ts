@@ -18,7 +18,51 @@ export async function handleConflictsCommand(parsed: ParsedArgs): Promise<number
 
   const isTrue = (val: unknown): boolean => val === true || val === "true" || val === "";
   const dryRun = isTrue(parsed.flags["dry-run"]) || isTrue(parsed.flags["n"]);
+  const useLlm = isTrue(parsed.flags["llm"]);
   const project = parsed.flags["project"] as string | undefined;
+
+  if (useLlm) {
+    try {
+      const { adviseConflictsWithLlm } = await import("../intelligence/workflows.ts");
+      const res = await adviseConflictsWithLlm(store, {
+        project,
+        model: parsed.flags["model"] as string | undefined,
+        memoryDir: ctx.memoryDir,
+      });
+
+      if (parsed.flags.json) {
+        console.log(
+          JSON.stringify(
+            {
+              mode: "llm-advisory",
+              mutated: false,
+              project: project ?? null,
+              model: res.model ?? null,
+              advisories: res.advisories,
+            },
+            null,
+            2,
+          ),
+        );
+        return 0;
+      }
+
+      console.log(`\nAdvisory conflict suggestions (read-only; no memories were modified):`);
+      if (res.advisories.length === 0) {
+        console.log("  No open or potential conflicts found.");
+        return 0;
+      }
+      for (const adv of res.advisories) {
+        console.log(`\n- [${adv.source}] ${adv.pair[0]} <-> ${adv.pair[1]}`);
+        console.log(`  reason: ${adv.reason}`);
+        console.log(`  suggestion: ${adv.suggestion}`);
+      }
+      return 0;
+    } catch (err: unknown) {
+      console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
+      return 1;
+    }
+  }
 
   const { listConflicts, scanPotentialConflicts } = await import("../quality/contradiction.ts");
 

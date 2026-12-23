@@ -21,6 +21,29 @@ export interface RetrievalSettings {
   embedderUrl?: string;
   /** Embedding model name; omit when the server serves a single model. */
   embedderModel?: string;
+  /** T-511: Opt-in native Rust FFI acceleration for cosine top-k (default false = pure TypeScript). */
+  nativeAcceleration?: boolean;
+  /** T-617: Opt-in applicable-signal normalized scoring in [0, 1] (default false = additive scorer). */
+  normalizedScoring?: boolean;
+}
+
+export interface LlmSettings {
+  /** HTTPS or loopback HTTP OpenAI-compatible endpoint URL (base /v1 or /chat/completions). */
+  url?: string;
+  /** Model identifier sent in /chat/completions requests. */
+  model?: string;
+  /** Environment variable name holding the bearer API key (default: MUSE_LLM_API_KEY). */
+  apiKeyEnv: string;
+  /** Request timeout in milliseconds (default: 30000). */
+  timeoutMs: number;
+  /** Maximum completion tokens requested (default: 1024). */
+  maxTokens: number;
+  /** Sampling temperature (default: 0.2). */
+  temperature: number;
+}
+
+export interface IntelligenceSettings {
+  llm: LlmSettings;
 }
 
 export interface WikiSettings {
@@ -96,11 +119,35 @@ export interface ImportSettings {
   dryRunByDefault: boolean;
 }
 
+export type AutoSaveState = boolean | "pending";
+export type PreflightGuardMode = "off" | "warn" | "deny";
+
+export interface HookSettings {
+  /** T-508: Auto-save consent state (`true` | `false` | `"pending"`). Defaults to `"pending"`, which blocks auto-save until TTY consent. */
+  autoSave: AutoSaveState;
+  /** T-509: Opt-in one-line PostToolUse `systemMessage` narration (default `false`). */
+  postToolUseNarration?: boolean;
+  /** T-621: Pre-run command guard mode (`"off"` | `"warn"` | `"deny"`). Default `"warn"`. */
+  preflight?: PreflightGuardMode;
+}
+
 export interface CommandSettings {
   defaultProject: string;
   confirmPrompt: boolean;
   verboseByDefault: boolean;
   outputFormat: "table" | "json" | "yaml";
+}
+
+/**
+ * T-602: retention settings for the content-addressed originals store. The
+ * store is a recovery buffer, not a second memory system: entries expire on a
+ * fixed clock and the whole store stays under a disk ceiling.
+ */
+export interface ContextSettings {
+  /** Days a stored original stays recoverable (1, 7 or 30). Default 7. */
+  originalsRetentionDays: number;
+  /** Soft disk ceiling for stored originals, in megabytes. Default 500. */
+  originalsMaxMb: number;
 }
 
 export interface GlobalSettings {
@@ -114,6 +161,10 @@ export interface GlobalSettings {
   skills: SkillSettings;
   imports: ImportSettings;
   commands: CommandSettings;
+  context?: ContextSettings;
+  intelligence?: IntelligenceSettings;
+  hooks?: HookSettings;
+  autoSave?: AutoSaveState;
 }
 
 export interface ProjectSettings extends Partial<GlobalSettings> {

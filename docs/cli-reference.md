@@ -30,19 +30,23 @@ Core Memory Lifecycle Commands:
   mark-stale <id> [--reason R]  Deprecate decaying knowledge
   reject <id>                   Reject candidate entry
   delete <id> [--reason R]      Tombstone entry (soft delete), log audit, restorable
-  restore <id> [--replay [--apply]]  Restore a tombstoned entry; --replay rebuilds content from audit.jsonl
+  restore <id> [--replay [--apply]] | --from-mirror [--json]  Restore a tombstoned entry, replay from audit, or rebuild missing DB/index rows from YAML mirror
   list / ls [--status S] [--type T] [--project P] List memory entries with multi-field filtering
   stats                         Display total memory counts and status/type distribution
   io [--json]                   Process read/write counters and on-disk store usage
   stale [--days N]              List entries exceeding staleness policy
+  policy show [--json]          Inspect active expiry policy (expiry.yaml or built-in default)
+  policy apply-preset <name> [--dry-run] [--json] Apply expiry preset (conservative|balanced|aggressive)
   consolidate [--project P] [--dry-run]  Cluster confirmed memories into scene rollups
+  compact [--apply] [--json] [--session-bytes N] [--session-days N] [--lesson-session-days N] [--output-bytes N] Compact aged sessions and bulky successful command outputs without deleting rows (dry-run by default; protects failures, pinned, lessons, confirmed/open-case refs, missing backing files, and originals)
   optimize [--dry-run] [--project P] [--force] Prune test noise, junk, duplicates & vacuum SQLite DB
   trace <id> [--depth N]        Walk causal graph pathways from an entry (default depth 5)
   loops                         Prioritized open-loop report: git state, stale candidates, constraints
   nudge                         Proactive attention list: overdue/due-soon entries, stale-by-policy, open loops
   routine run <name>            Execute a routine's steps from .memory/routines.yaml
   routine install [name]        Print crontab line(s) for routines (user installs; no system mutation)
-  distill [--min-count N] [--dry-run]  Distill recurring fix patterns into .agents/skills/ folders
+  distill [--min-count N] [--dry-run] [--llm] [--model M] Distill recurring fix patterns into .agents/skills/ folders
+  daily-summary [--date YYYY-MM-DD] [--json] [--llm] [--model M] Deterministic daily summary (optional opt-in --llm synthesis)
   verify <id> [--timeout S] [--strict] Execute test_command or run full strict integrity gate
   briefing [--limit N]          Executive summary of active and stale memories
   test-feedback --command C --exit-code N [--memory ID,...]  Reinforce/penalize applied memories from a real test run
@@ -59,13 +63,17 @@ Evidence, Provenance & Cognitive Governance:
   loop [record|status|clear]    Gauntlet iteration ledger & plateau/regression detector
 
 Context & Retrieval Commands:
-  context [query] [--limit N] [--token-budget N] [--depth L1|L2|L3] [--tier 0|1|2] Top-ranked prompt context
-  search <query> [--limit N] [--token-budget N] [--hybrid] [--candidates vec|union] [--scoring fusion|additive] [--include-drifted] [--include-untrusted] [--min-veracity <class|weight>] [--tree] Scored token retrieval (hybrid: vector+BM25, candidates: vec = vector index only, union = lexical+semantic union, scoring: fusion = cosine/BM25 fusion, additive = the get_context multi-factor scorer; tree: hierarchical reasoning)
+  context [query] [--limit N] [--token-budget N] [--depth L1|L2|L3] [--tier 0|1|2] [--as-of T] [--expired] [--keep 0.3] [--focus TEXT] Top-ranked prompt context
+  ask <question> [--context N] [--json] [--model M] Opt-in LLM Q&A over retrieved context with [id] citations (no writes)
+  search <query> [--limit N] [--token-budget N] [--keep 0.3] [--focus TEXT] [--shared-budget] [--explain] [--hybrid] [--candidates vec|union] [--scoring fusion|additive] [--include-drifted] [--include-untrusted] [--min-veracity <class|weight>] [--as-of T] [--expired] [--tree] Scored token retrieval (hybrid: vector+BM25, candidates: vec = vector index only, union = lexical+semantic union, scoring: fusion = cosine/BM25 fusion, additive = the get_context multi-factor scorer; tree: hierarchical reasoning; keep: T-610 focus-aware passage selection keep fraction; shared-budget: T-611 shared budget across results; explain: T-615 per-signal score breakdown; removes zero-content matches only, not a calibrated confidence threshold)
   reindex                       Rebuild the local vector index (.memory/index.json) for hybrid search
   embed [status|build|reindex]  Manage semantic embeddings (llama.cpp / OpenAI-compatible endpoint; opt-in)
-  recall [query]                Search active/confirmed memories with filters
-  preflight [files...]           Speculative context for the files being edited
+  recall [query] [--recent] [--as-of T] [--expired] [--keep 0.3] [--focus TEXT] [--shared-budget] [--explain] Search active/confirmed memories with filters (--recent lists most recently updated entries; non-empty queries drop zero-content matches only, not a calibrated confidence threshold)
+  preflight [files...] | -- <command> [--force-anyway] [--json] Speculative file context, or pre-run command guard against confirmed negative lessons
+  query <handle> [sql] [--json]  Read-only SQL or shortcut (count|find|grep) query over verified frames of a stored original
+  gain [--json] [--price-per-million N] Context token savings meter (today / this week / all time, UTC)
   project [name]                 Show or set the configured project identity
+  projects [list|add|remove|open] Manage ~/.config/musememory/projects.json registry & launch Studio
   search-transcript <query> [file.jsonl] [--window N] Full-text transcript search with bookends
 
 Wiki & Entity Knowledge Compounding:
@@ -83,17 +91,19 @@ Persona, Settings & Constraints Commands:
 Ecosystem, Migration & Connectivity:
   connect [agent|all] [--force] [--with-hooks] [--harness H]
                                  Auto-wire MCP into detected coding agents; --with-hooks also installs
-                                 the lifecycle hook pack (SessionStart/PostToolUse/Stop) into .agents/hooks.json;
+                                 the lifecycle hook pack (SessionStart/UserPromptSubmit/PreToolUse/PostToolUse/Stop) into .agents/hooks.json;
                                  --harness claude is the explicit opt-in for harness-specific paths like ~/.claude
   agents / detect-agents        Scan workstation for detected coding agent platforms
   detect                        Scan machine for external memory formats to migrate
   migrate [--from P] [--all]    Ingest external memories with state preservation & secret scrubbing
+  migrate okf <dir> [--dry-run] [--json] Import Open Knowledge Format (OKF v0.2) bundle memories
   learn / sync-chats [--confirm] Auto-discover and harvest memories from all agent chats across machine
   harvest <file|text> --project P Distill conversation transcripts into structured memory units
   harvest-auto [--from <glob>] [--project P] Harvest inbox transcripts as candidates and archive them
   hook install --git            Install the harvester as a git pre-commit hook (never clobbers)
   import-transcript <file.jsonl> Universal JSONL transcript ingestion with session binding
   export [--out file.json]      Export portable JSON memory snapshot
+  export --okf <dir> [--split auto|file|type] Export Open Knowledge Format (OKF v0.2) bundle
   import <file.json>            Import portable JSON memory snapshot
   validate [--dry-run]          Validate YAML schemas and referential integrity
   graph [status|index]          Inspect or index CodeGraph/Graphify AST provider symbols
@@ -102,13 +112,17 @@ Ecosystem, Migration & Connectivity:
   sync [status|broadcast|ingest|pool] Cross-agent knowledge sync & P2P gossip mesh
   mesh [query|check|link|unlink|propagate] Multi-repo & monorepo cross-project mesh
   health [--project P]         Run unified 5-pillar architectural health evaluation; --project scopes it to one memory project
-  conflicts [--dry-run]        Inspect recorded contradictions; --dry-run previews what would be flagged
+  conflicts [--dry-run] [--llm] [--model M] Inspect recorded contradictions; --dry-run previews; --llm gives read-only advice
+  contradictions [<a> <b> | list | confirm <id> | reject <id>] [--json] Reviewable heuristic contradiction flags (never mutates memory rows)
+  knowledge [import <path> | review | export] [--project P] [--platform S] [--client C] [--allow internal] Reviewable knowledge context packs (filter for honest clients, not a security boundary)
+  case [create | list | show <id> | status <id> <S> | export <id> [--format json|markdown]] Evidence case files keeping observations separate from conclusion (protects linked entries from delete/prune)
   reconcile [--prune] [--stale] Reconcile orphaned & drifted code anchors across memories
   adr list [--status S] [--json] List Architecture Decision Records (proposed|accepted|superseded|rejected)
   adr create --title T --context C --decision D --consequences C [--status S] [--supersedes ID|N] [--number N]
   adr record ...                Alias of "adr create"; both verbs are supported
   benchmark [--iterations N]    Run microsecond speed, quality & token economy benchmark suite
   metrics [--json] [--limit N]  Per-tool MCP latency from <memoryDir>/metrics.jsonl (MUSE_METRICS=1 to record)
+  traces ingest [--file F] [--slow-ms N] [--costly-tokens N] [--json] Ingest OTel traces.ndjson error/slow/costly spans into deduplicated memories
   playbook [--list|--tag T|<id>] [--success|--fail] Procedural playbooks: list, inspect or record an outcome
   scan-secrets [dir] [--json]   Native Vibeguard secret scanner (zero external dependencies)
   terrain [--workspace] [--out]  Machine terrain, or --workspace for the six workspace maps
@@ -130,7 +144,7 @@ Version Control (R23):
 
 ## MCP tools
 
-**126 tools** are registered, exposed through **7 task-focused profiles** (`core`, `coding`, `debugging`, `review`, `architecture`, `maintenance`, `full`). The authoritative machine-readable list is [`mcp-tool-matrix.json`](./mcp-tool-matrix.json).
+**130 tools** are registered, exposed through **7 task-focused profiles** (`core`, `coding`, `debugging`, `review`, `architecture`, `maintenance`, `full`). The authoritative machine-readable list is [`mcp-tool-matrix.json`](./mcp-tool-matrix.json).
 
 Select a profile with the `MUSE_MCP_PROFILE` environment variable. Call `muse_profile_list` for the live mapping.
 
@@ -139,9 +153,9 @@ Select a profile with the `MUSE_MCP_PROFILE` environment variable. Call `muse_pr
 | Tool | Required parameters | Description |
 | --- | --- | --- |
 | `memory_read` | `id` | Read a full memory entry by id |
-| `get_context` | `query` | MANDATORY ON SESSION START: Fetch Top-K relevant memories, active user profile (USER.md), and active hard constraints (CURRENT.md) for prompt injection. MUST be called on the first turn of any task or session. |
-| `search` | `query` | Ranked search over memory entries. `prefilter` (default false) restricts scoring to the FTS5 + vector candidates instead of the whole store: lower latency on large stores, but a memory neither index surfaces is scored as a zero-match, so it can miss results the full scan would rank — leave it off unless you measure the recall you need |
-| `memory_recall` | `query` | Recall active and confirmed memories for a query, with verification levels and related graph links. `prefilter` (default false) restricts scoring to the FTS5 + vector candidates instead of the whole store: lower latency on large stores, but a memory neither index surfaces is scored as a zero-match, so it can miss results the full scan would rank — leave it off unless you measure the recall you need |
+| `get_context` | — | MANDATORY ON SESSION START: Fetch Top-K relevant memories, active user profile (USER.md), and active hard constraints (CURRENT.md) for prompt injection. MUST be called on the first turn of any task or session. |
+| `search` | `query` | Ranked search over memory entries. Non-empty queries drop zero-content matches before applying `limit` (not a calibrated confidence threshold). `prefilter` (default false) restricts scoring to the FTS5 + vector candidates instead of the whole store: lower latency on large stores, but a memory neither index surfaces is scored as a zero-match, so it can miss results the full scan would rank — leave it off unless you measure the recall you need |
+| `memory_recall` | `query` | Recall active and confirmed memories for a query, with verification levels and related graph links. Non-empty queries drop zero-content matches before applying `limit` (not a calibrated confidence threshold). `prefilter` (default false) restricts scoring to the FTS5 + vector candidates instead of the whole store: lower latency on large stores, but a memory neither index surfaces is scored as a zero-match, so it can miss results the full scan would rank — leave it off unless you measure the recall you need |
 | `memory_get_user_profile` | `content` | Read the active user profile and preferences (USER.md) |
 | `memory_search_transcripts` | `query`, `transcript` | Full-text search over conversation transcripts (.jsonl or text) with conversation bookends (start/end) and context window |
 | `memory_tree_search` | `query` | Hierarchical tree-indexed reasoning search across partitioned memory shards |
@@ -214,7 +228,7 @@ Select a profile with the `MUSE_MCP_PROFILE` environment variable. Call `muse_pr
 | `memory_negative_capture` | `title`, `failed_approach`, `failure_reason`, `project` | Record a first-class negative memory (DO_NOT_USE, FAILED_APPROACH, BUG_PRONE_PATTERN) to prevent recurring mistakes |
 | `memory_enrich` | `id` | Enrich an existing memory entry with code intelligence symbol evidence |
 | `memory_compaction_check` | `used_tokens` | Evaluate context usage against the 70% threshold and prompt if compaction is needed |
-| `memory_compact_handoff` | `high_level_goal`, `current_architecture`, `completed_tasks`, `open_tasks`, `next_concrete_task` | Lock the 5 mandatory invariants and write an interruption-proof session handoff to CURRENT.md before context reset |
+| `memory_compact_handoff` | `label`, `text` | Lock the 5 mandatory invariants and write an interruption-proof session handoff to CURRENT.md before context reset |
 | `memory_harvest_turn` | `text`, `project` | Continuous conversational harvester: automatically extract architectural decisions, fixes, and negative lessons from turn text |
 | `memory_evaluate_promotion` | `id` | Evaluate a memory entry for promotion along the ladder: LOCAL -> PROJECT -> GLOBAL (5x success rule, zero regressions, zero conflicts, generalization) |
 | `memory_promote` | `id` | Execute promotion of a memory entry (LOCAL -> PROJECT or PROJECT -> GLOBAL) with generalization and audit logging. Can optionally stage in pending tier for session-end flush. |
@@ -294,7 +308,11 @@ Select a profile with the `MUSE_MCP_PROFILE` environment variable. Call `muse_pr
 | `muse_enclave_recall` | `client` | Read-only: decrypt and return entries from one client enclave vault. Requires an explicit client; every read is audit-logged. |
 | `muse_overlay_status` | `public_key` | Read-only: list branch memory overlays and their entry counts, or inspect one branch overlay's entries |
 | `muse_attestation_verify` | `public_key` | Read-only: verify a packet attestation (registry-dispatched; Ed25519 today) or an attestation chain against an inline public key |
+| `memory_more` | `handle` | Read-only: recover part of a shortened output by handle — page lines, grep with context, ask 'about' for omitted paragraphs, or read structured JSON via item/record/field/path |
+| `memory_describe` | `tool` | Read-only: return the full catalog entry (description and input schema) for one MCP tool |
+| `memory_query` | `handle` | Read-only: run exact SQL (SELECT, WITH, EXPLAIN, table_info PRAGMA) or shortcuts (count, find, grep, contains) over round-trip-verified frames of a stored original. Empty SQL lists tables, columns, and examples. |
+| `memory_preflight` | `command` | Read-only: check a proposed shell command against confirmed negative lessons before running it (allow\|warn\|deny). Never executes the command; deny requires opt-in guard tag/when and hooks.preflight='deny'. |
 
 ---
 
-Counts in this file are generated from the same source as [`claims.json`](../claims.json): 126 tools, 7 profiles, 30 import formats, 8 credential rule families.
+Counts in this file are generated from the same source as [`claims.json`](../claims.json): 130 tools, 7 profiles, 30 import formats, 8 credential rule families.

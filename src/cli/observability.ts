@@ -7,7 +7,7 @@
  * one-line explanation and exit 0, because "you have not opted in" is an answer.
  */
 import { join } from "node:path";
-import { requireRoot, type ParsedArgs } from "./shared.ts";
+import { requireRoot, usageError, type ParsedArgs } from "./shared.ts";
 import {
   DEFAULT_METRICS_LIMIT,
   METRICS_FILE,
@@ -15,6 +15,7 @@ import {
   readMetricLines,
   summarizeMetrics,
 } from "../observability/metrics.ts";
+import { ingestTraceSpans } from "../observability/bridge.ts";
 
 function parseLimit(raw: string | undefined): number {
   if (!raw) return DEFAULT_METRICS_LIMIT;
@@ -61,4 +62,45 @@ export async function handleMetricsCommand(parsed: ParsedArgs): Promise<number> 
 
   console.log(formatMetricsSummary(summary));
   return 0;
+}
+
+export async function handleTracesCommand(parsed: ParsedArgs): Promise<number> {
+  const sub = parsed.positional[0] ?? "ingest";
+  if (sub !== "ingest") {
+    return usageError(`unknown traces subcommand '${sub}' (expected ingest)`);
+  }
+  const ctx = requireRoot(parsed.flags);
+  if (!ctx) return 1;
+
+  const slowRaw = parsed.flags["slow-ms"];
+  const tokensRaw = parsed.flags["costly-tokens"];
+  const slowThresholdMs = slowRaw !== undefined ? Number(slowRaw) : undefined;
+  const costlyTokenThreshold = tokensRaw !== undefined ? Number(tokensRaw) : undefined;
+  if (slowRaw !== undefined && (!Number.isFinite(slowThresholdMs) || (slowThresholdMs as number) <= 0)) {
+    return usageError("--slow-ms requires a positive number");
+  }
+  if (tokensRaw !== undefined && (!Number.isFinite(costlyTokenThreshold) || (costlyTokenThreshold as number) <= 0)) {
+    return usageError("--costly-tokens requires a positive number");
+  }
+
+  const report = ingestTraceSpans(ctx.store, ctx.memoryDir, {
+    traceFile: parsed.flags["file"] ?? parsed.positional[1],
+    project: parsed.flags["project"],
+    slowThresholdMs,
+    costlyTokenThreshold,
+    confirmed: parsed.flags["confirmed"] === "true",
+  });
+
+  if (parsed.flags["json"] === "true") {
+    console.log(JSON.stringify(report, null, 2));
+    return report.secretsBlocked > 0 ? 1 : 0;
+  }
+
+  console.log(
+    `traces ingest: processed=${report.processed} created=${report.created} reinforced=${report.reinforced} skipped=${report.skipped} secrets_blocked=${report.secretsBlocked} malformed=${report.malformed}`,
+  );
+  for (const err of report.errors) {
+    console.error(`  blocked: ${err}`);
+  }
+  return report.secretsBlocked > 0 ? 1 : 0;
 }

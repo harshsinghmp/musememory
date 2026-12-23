@@ -4,9 +4,12 @@ import type { Store } from "./store.ts";
 import { list } from "./store.ts";
 import { gateCandidates } from "./orchestrator/freshness.ts";
 import { collectUnionCandidates, sortCandidates, tokenize, safeMax } from "./retrieval.ts";
+import { sanitizeSearchQuery } from "./retrieval/query_sanitize.ts";
 import { rowGateVerdict, trustGateVerdict } from "./retrieval/serving.ts";
 import { softOrFusion } from "./retrieval/ranking.ts";
 import { startSpan } from "./observability/trace.ts";
+import { buildFusionExplain, type HitExplain } from "./retrieval/explain.ts";
+import { hasContentSimilaritySignal } from "./retrieval/search_abstention.ts";
 import {
   type RrfConfig,
   type RrfVariant,
@@ -17,6 +20,9 @@ import {
 import type { MemoryEntry, VeracityClass } from "./types.ts";
 import type { SqliteDatabase } from "./sqlite.ts";
 import { getContentGeneration } from "./sqlite.ts";
+import { getSettings } from "./settings/loader.ts";
+import { cosineTopK } from "./native/index.ts";
+import { DIMS, embed, cosineSimilarity } from "./retrieval/trigram.ts";
 import {
   getVecIndex,
   vecCount,
@@ -29,8 +35,7 @@ import {
   type VecIndex,
 } from "./vector/vec-index.ts";
 
-/** Embedding width. Also the `vec0` column dimension (`embedding float[DIMS]`). */
-export const DIMS = 256;
+export { DIMS, embed, cosineSimilarity } from "./retrieval/trigram.ts";
 
 /** BM25 parameters (standard defaults). */
 const K1 = 1.5;
@@ -56,38 +61,6 @@ export interface VectorIndex {
 
 export function indexFilePath(memoryDir: string): string {
   return join(memoryDir, "index.json");
-}
-
-/** Deterministic FNV-1a hash → trigram bucket. */
-function hashTrigram(tri: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < tri.length; i++) {
-    h ^= tri.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return Math.abs(h) % DIMS;
-}
-
-/**
- * Hashed char-trigram bag projected to a fixed 256-dim vector, L2-normalized.
- * Fully deterministic and offline — same text always yields the same vector.
- */
-export function embed(text: string): number[] {
-  const normalized = ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
-  const vec = new Array<number>(DIMS).fill(0);
-  for (let i = 0; i + 3 <= normalized.length; i++) {
-    vec[hashTrigram(normalized.slice(i, i + 3))]++;
-  }
-  let norm = 0;
-  for (const v of vec) norm += v * v;
-  norm = Math.sqrt(norm);
-  return norm > 0 ? vec.map((v) => v / norm) : vec;
-}
-
-export function cosineSimilarity(a: number[], b: number[]): number {
-  let dot = 0;
-  for (let i = 0; i < DIMS; i++) dot += a[i] * b[i];
-  return dot; // both inputs are L2-normalized
 }
 
 export function termFrequencies(text: string): { tf: Record<string, number>; len: number } {
@@ -275,6 +248,8 @@ export interface HybridResult {
   score: number;
   cosine: number;
   bm25: number;
+  /** T-615: Per-signal breakdown when `explain: true`. */
+  explain?: HitExplain;
 }
 
 export interface HybridSearchOptions {
@@ -357,6 +332,13 @@ export interface HybridSearchOptions {
    * runs before the page is cut.
    */
   scoring?: "fusion" | "additive";
+  /** T-615: Attach deterministic per-signal score breakdowns without changing ranking. */
+  explain?: boolean;
+  /**
+   * T-616: For non-empty queries, drop rows with zero content-similarity signal
+   * (excluding project/tags and task context) before `limit` is applied.
+   */
+  requireContentMatch?: boolean;
 }
 
 /**
@@ -575,7 +557,18 @@ function fuseCandidates(scored: ScoredCandidate[], options: HybridSearchOptions)
         ],
         k,
       );
-      results.push({ entry: s.entry, cosine: s.cosine, bm25: s.bm25, score });
+      const explain = options.explain
+        ? buildFusionExplain({
+            entry: s.entry,
+            fusion: "rrf",
+            score,
+            cosine: s.cosine,
+            bm25: s.bm25,
+            maxBm25,
+            rrf: { k, cosineRank: cRank, bm25Rank: bRank, semanticWeight: semWeight, lexicalWeight: lexWeight },
+          })
+        : undefined;
+      results.push({ entry: s.entry, cosine: s.cosine, bm25: s.bm25, score, ...(explain ? { explain } : {}) });
     }
   } else {
     const useSoftOr = options.fusion === "soft_or";
@@ -583,7 +576,17 @@ function fuseCandidates(scored: ScoredCandidate[], options: HybridSearchOptions)
       const pv = Math.max(0, s.cosine);
       const pl = Math.max(0, maxBm25 > 0 ? s.bm25 / maxBm25 : 0);
       const score = useSoftOr ? softOrFusion(pv, pl) : 0.5 * s.cosine + 0.5 * (s.bm25 / maxBm25);
-      results.push({ entry: s.entry, cosine: s.cosine, bm25: s.bm25, score });
+      const explain = options.explain
+        ? buildFusionExplain({
+            entry: s.entry,
+            fusion: useSoftOr ? "soft_or" : "linear",
+            score,
+            cosine: s.cosine,
+            bm25: s.bm25,
+            maxBm25,
+          })
+        : undefined;
+      results.push({ entry: s.entry, cosine: s.cosine, bm25: s.bm25, score, ...(explain ? { explain } : {}) });
     }
   }
 
@@ -782,7 +785,21 @@ function scoreAdditively(
   if (rows.length === 0) return [];
 
   const workspaceRoot = options.workspaceRoot ?? dirname(store.memoryDir ?? memoryDir);
-  const scored = sortCandidates(rows, tokenize(query), now, undefined, workspaceRoot);
+  const queryTokens = tokenize(query);
+  const filteredRows =
+    options.requireContentMatch === true && queryTokens.length > 0
+      ? rows.filter((entry) => hasContentSimilaritySignal(entry, queryTokens))
+      : rows;
+  if (filteredRows.length === 0) return [];
+  const scored = sortCandidates(
+    filteredRows,
+    queryTokens,
+    now,
+    undefined,
+    workspaceRoot,
+    undefined,
+    options.explain === true,
+  );
   const mapped: HybridResult[] = scored.map((s) => ({
     entry: s.entry,
     score: s.score,
@@ -790,6 +807,7 @@ function scoreAdditively(
     // can never mistake them for a cosine/BM25 signal this mode never computed.
     cosine: 0,
     bm25: 0,
+    ...(s.explain ? { explain: s.explain } : {}),
   }));
 
   const gated = gateFusedResults(mapped, store, memoryDir, options);
@@ -806,6 +824,15 @@ function runHybridSearch(
 ): HybridResult[] | null {
   const now = options.now ?? Date.now();
   const limit = options.limit ?? 10;
+  const hasRawQuery = query.trim().length > 0;
+  const effectiveQuery = hasRawQuery ? sanitizeSearchQuery(query) : "";
+  if (hasRawQuery && effectiveQuery.length === 0) {
+    if (options.scoring === "additive") return [];
+    const vecProbe = getVecIndex(store.db ?? null, DIMS);
+    if (vecProbe && vecCount(vecProbe) > 0) return [];
+    if (loadIndex(memoryDir)) return [];
+    return null;
+  }
 
   // 0. Issue #498: the opt-in additive scorer. Checked first because it is a
   // SCORING strategy, not a candidate source: with `candidateSource: "union"` it
@@ -814,11 +841,18 @@ function runHybridSearch(
   // index (see `HybridSearchOptions.scoring`). `"fusion"` — absent or explicit —
   // falls straight through to the unchanged paths.
   if (options.scoring === "additive") {
-    return scoreAdditively(store, memoryDir, query, options, now, limit, stats);
+    return scoreAdditively(store, memoryDir, effectiveQuery, options, now, limit, stats);
   }
 
-  const qVec = embed(query);
-  const { tf: qTf } = termFrequencies(query);
+  const qVec = embed(effectiveQuery);
+  const { tf: qTf } = termFrequencies(effectiveQuery);
+
+  const filterByContent = (fused: HybridResult[]): HybridResult[] => {
+    if (options.requireContentMatch !== true) return fused;
+    const queryTokens = tokenize(effectiveQuery);
+    if (queryTokens.length === 0) return fused;
+    return fused.filter((hit) => hasContentSimilaritySignal(hit.entry, queryTokens));
+  };
 
   // 1. Issue #498: the opt-in lexical ∪ semantic candidate union, fused. Checked
   // here because it can answer without any vector index at all (FTS5 alone is
@@ -828,12 +862,12 @@ function runHybridSearch(
   // paths below rather than returning an empty page.
   if (options.candidateSource === "union") {
     const entries = list(store);
-    const { candidates, scored } = scoreUnionCandidates(store, query, entries, qVec, qTf, options, now, limit);
+    const { candidates, scored } = scoreUnionCandidates(store, effectiveQuery, entries, qVec, qTf, options, now, limit);
     if (candidates.length > 0) {
       stats.mode = "union";
       stats.candidates = candidates.length;
       const fused = fuseCandidates(scored, options);
-      const gated = gateFusedResults(fused, store, memoryDir, options);
+      const gated = gateFusedResults(filterByContent(fused), store, memoryDir, options);
       stats.withheld = Math.max(0, fused.length - gated.length);
       return gated;
     }
@@ -849,7 +883,7 @@ function runHybridSearch(
       stats.mode = "vec0";
       stats.candidates = total;
       const fused = fuseCandidates(scoreVecCandidates(store, vec, entries, qVec, qTf, options, now, total, limit), options);
-      const gated = gateFusedResults(fused, store, memoryDir, options);
+      const gated = gateFusedResults(filterByContent(fused), store, memoryDir, options);
       stats.withheld = Math.max(0, fused.length - gated.length);
       return gated;
     }
@@ -862,20 +896,51 @@ function runHybridSearch(
   const { idf, avgLen } = inverseDocumentFrequencies(index);
   const byId = new Map(list(store).map((e) => [e.id, e]));
   const scored: ScoredCandidate[] = [];
-  for (const [id, indexed] of Object.entries(index.entries)) {
-    const entry = byId.get(id);
-    if (!entry) continue;
-    if (!passesRowFilter(entry, options, now)) continue;
-    scored.push({
-      entry,
-      cosine: cosineSimilarity(qVec, indexed.vector),
-      bm25: bm25Score(qTf, indexed, idf, avgLen),
-    });
+  const useNativeAcceleration = Boolean(getSettings(memoryDir).retrieval?.nativeAcceleration);
+
+  if (useNativeAcceleration) {
+    const filtered: Array<{ entry: MemoryEntry; indexed: IndexedEntry }> = [];
+    for (const [id, indexed] of Object.entries(index.entries)) {
+      const entry = byId.get(id);
+      if (!entry) continue;
+      if (!passesRowFilter(entry, options, now)) continue;
+      if (indexed.vector.length !== DIMS) continue;
+      filtered.push({ entry, indexed });
+    }
+    if (filtered.length > 0) {
+      const matrix = new Float32Array(filtered.length * DIMS);
+      for (let i = 0; i < filtered.length; i++) {
+        matrix.set(filtered[i]!.indexed.vector, i * DIMS);
+      }
+      const qF32 = Float32Array.from(qVec);
+      const { hits } = cosineTopK(qF32, matrix, filtered.length, DIMS, filtered.length, {
+        useNative: true,
+      });
+      for (const hit of hits) {
+        const item = filtered[hit.index]!;
+        scored.push({
+          entry: item.entry,
+          cosine: hit.score,
+          bm25: bm25Score(qTf, item.indexed, idf, avgLen),
+        });
+      }
+    }
+  } else {
+    for (const [id, indexed] of Object.entries(index.entries)) {
+      const entry = byId.get(id);
+      if (!entry) continue;
+      if (!passesRowFilter(entry, options, now)) continue;
+      scored.push({
+        entry,
+        cosine: cosineSimilarity(qVec, indexed.vector),
+        bm25: bm25Score(qTf, indexed, idf, avgLen),
+      });
+    }
   }
   stats.mode = "index_json";
   stats.candidates = scored.length;
   const fused = fuseCandidates(scored, options);
-  const gated = gateFusedResults(fused, store, memoryDir, options);
+  const gated = gateFusedResults(filterByContent(fused), store, memoryDir, options);
   stats.withheld = Math.max(0, fused.length - gated.length);
   return gated;
 }

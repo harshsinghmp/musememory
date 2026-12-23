@@ -143,10 +143,30 @@ export function validateRecalledEntry(entry: MemoryEntry): { valid: boolean; rea
   return { valid: true };
 }
 
-/** True when entry.expires_at is set and in the past, or status is "expired" (unparseable dates never expire). */
+/**
+ * True when `expires_at` is in the past, or `status === "expired"` (respecting
+ * `expired_at` / `expires_at` timestamps when evaluating historical clocks).
+ * Unparseable dates never expire on their own.
+ */
 export function isExpired(entry: MemoryEntry, now: number): boolean {
-  if (entry.status === "expired") return true;
-  if (!entry.expires_at) return false;
-  const t = Date.parse(entry.expires_at);
-  return !Number.isNaN(t) && t <= now;
+  if (entry.expires_at) {
+    const t = Date.parse(entry.expires_at);
+    if (!Number.isNaN(t) && t <= now) return true;
+  }
+  if (entry.status === "expired") {
+    if (entry.expired_at) {
+      const expiredAtMs = Date.parse(entry.expired_at);
+      if (!Number.isNaN(expiredAtMs)) {
+        return expiredAtMs <= now;
+      }
+    }
+    if (entry.expires_at) {
+      const expiresAtMs = Date.parse(entry.expires_at);
+      if (!Number.isNaN(expiresAtMs)) {
+        return expiresAtMs <= now;
+      }
+    }
+    return true;
+  }
+  return false;
 }

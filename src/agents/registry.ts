@@ -1,6 +1,7 @@
+import { withAgentCapabilities } from "./capabilities.ts";
 import type { AgentDefinition } from "./types.ts";
 
-export const AGENT_REGISTRY: AgentDefinition[] = [
+export const AGENT_REGISTRY: AgentDefinition[] = withAgentCapabilities([
   // --- Closed Source / Major IDEs ---
   {
     id: "claude-code",
@@ -522,4 +523,4 @@ export const AGENT_REGISTRY: AgentDefinition[] = [
     mcpFormat: "standard-mcp-servers",
     description: "Open-source Claude Code alternative with 42 tools and MCP support",
   },
-];
+]);

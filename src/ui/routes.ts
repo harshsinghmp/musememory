@@ -46,9 +46,14 @@ import { renderStandaloneHtml } from "../ui_assets.ts";
 import { setCurrent, updateSessionHandoff, WorkspaceGovernor } from "../governor.ts";
 import { getUserProfile, initUserProfile, setUserProfile, type UserArchetype } from "../user.ts";
 import { getAuditTrail } from "../audit.ts";
+import {
+  INSUFFICIENT_EVIDENCE_REASON,
+  INSUFFICIENT_EVIDENCE_TEXT,
+} from "../retrieval/search_abstention.ts";
 import { getWikiPage, listWikiPages } from "../wiki/index.ts";
 import { RetrievalEngine, rankAndRetrieveMemories } from "../retrieval/index.ts";
 import { estimateTokens } from "../compress.ts";
+import { summarizeContextMeter } from "../context/meter.ts";
 import { validateStore } from "../schema.ts";
 import { exportSnapshot } from "../snapshot.ts";
 import { evaluateProjectHealth, formatAvailable, resolveProjectName } from "../health/index.ts";
@@ -744,7 +749,12 @@ add("POST", "/api/search", async (req, res, ctx) => {
       tokenBudget,
       depth: body.depth as any || "L2",
     });
-    ctx.json(200, { search: resSearch, promptContext: promptCtx });
+    ctx.json(200, {
+      search: resSearch,
+      promptContext: promptCtx,
+      ...(resSearch.abstention_reason ? { abstention_reason: resSearch.abstention_reason } : {}),
+      ...(resSearch.message ? { message: resSearch.message } : {}),
+    });
   } catch (err: unknown) {
     res.writeHead(500, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ error: String(err) }));
@@ -781,6 +791,12 @@ add("POST", "/api/recall-debug", async (req, res, ctx) => {
       tokenBudget: rawBudget ?? null,
       totalTokens,
       count: ranked.length,
+      ...(ranked.length === 0
+        ? {
+            abstention_reason: INSUFFICIENT_EVIDENCE_REASON,
+            message: INSUFFICIENT_EVIDENCE_TEXT,
+          }
+        : {}),
       results: ranked.map((r) => ({
         id: r.entry.id,
         title: r.entry.title,
@@ -1205,6 +1221,10 @@ add("POST", "/api/mesh/link", async (req, res, ctx) => {
     res.writeHead(500, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
   }
+});
+
+add("GET", "/api/context-savings", async (_req, _res, ctx) => {
+  ctx.json(200, summarizeContextMeter(ctx.store));
 });
 
 add("GET", "/api/export-html", async (req, res, ctx) => {

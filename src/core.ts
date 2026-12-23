@@ -1,8 +1,9 @@
-import { chmodSync, readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { scanSecrets } from "./secrets.ts";
+import { ensurePrivateDirSync, writePrivateFileSync } from "./permissions.ts";
 
-/** Letta/MemGPT-style permanent operating guideline tiers stored in CORE.md. */
+/** Tiered permanent operating guideline blocks stored in CORE.md. */
 export const CORE_TIERS = ["identity", "directives", "conventions", "context"] as const;
 export type CoreTier = (typeof CORE_TIERS)[number];
 
@@ -36,17 +37,12 @@ export function readCore(memoryDir: string): Record<CoreTier, string[]> {
 }
 
 function writeCore(memoryDir: string, tiers: Record<CoreTier, string[]>): void {
-  mkdirSync(memoryDir, { recursive: true, mode: 0o700 });
+  ensurePrivateDirSync(memoryDir);
   const blocks = CORE_TIERS.map((tier) => [`## ${tier}`, ...tiers[tier]].join("\n"));
   const path = coreFilePath(memoryDir);
   // #512: CORE.md is the permanent operating contract. Create it 0o600 and
-  // tighten an existing file — `mode` only applies when the file is created.
-  writeFileSync(path, `# CORE MEMORY\n\n${blocks.join("\n\n")}\n`, { encoding: "utf8", mode: 0o600 });
-  try {
-    chmodSync(path, 0o600);
-  } catch {
-    // Best effort: a read-only mount keeps the mode it has.
-  }
+  // tighten an existing file, while preserving a deliberate shared ACL.
+  writePrivateFileSync(path, `# CORE MEMORY\n\n${blocks.join("\n\n")}\n`, { encoding: "utf8" });
 }
 
 /** Replace a tier's content in place with the given text. Throws on detected secrets. */

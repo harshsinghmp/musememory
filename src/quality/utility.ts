@@ -34,7 +34,7 @@ export function ensureUtility(entry: MemoryEntry): MemoryUtility {
  * Records that one or more memories were retrieved for an agent prompt context.
  */
 export function recordRetrievals(store: Store, memoryIds: string[]): void {
-  const uniqueIds = Array.from(new Set(memoryIds));
+  const uniqueIds = Array.from(new Set(memoryIds.filter((id): id is string => typeof id === "string" && id.length > 0)));
   for (const id of uniqueIds) {
     const entry = get(store, id);
     if (!entry) continue;

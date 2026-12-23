@@ -230,8 +230,11 @@ describe("T-090: src_ts Evidence-Age Stamping (Memory Freshness Capped by Eviden
       // fresh memory has 0 or minimal recency decay
       expect(Math.abs(freshFactors.recencyDecay)).toBe(0);
 
-      // 120 days = 4 months -> -0.05 * 4 = -0.20 recency decay
-      expect(staleFactors.recencyDecay).toBe(-0.20);
+      // T-618: non-time query keeps 10% recency weight (-0.20 * 0.1 = -0.02);
+      // explicit time query keeps the full -0.20 penalty (4 * -0.05).
+      expect(staleFactors.recencyDecay).toBe(-0.02);
+      const timeFactors = computeFactors(staleEvidenceMemory, ["recent", "postgres"], { now });
+      expect(timeFactors.recencyDecay).toBe(-0.20);
       expect(staleFactors.totalScore).toBeLessThan(freshFactors.totalScore);
     });
 

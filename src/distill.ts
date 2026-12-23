@@ -28,16 +28,23 @@ function fixTokens(e: MemoryEntry): Map<string, number> {
   return bag;
 }
 
-/**
- * Self-Evolving Skill Distillation:
- * cluster confirmed fix-type entries by tag overlap + title token similarity;
- * clusters with >= minCount members become `.agents/skills/<slug>/SKILL.md`
- * with frontmatter and deduplicated steps ordered oldest-first. Existing skill
- * folders are never overwritten. Generated content is secret-scanned.
- */
-export function distillSkills(store: Store, workspaceRoot: string, options: DistillOptions = {}): DistillReport {
+export interface SkillClusterCandidate {
+  slug: string;
+  path: string;
+  topic: string[];
+  cluster: MemoryEntry[];
+  members: string[];
+  exists: boolean;
+}
+
+export function collectSkillClusterCandidates(
+  store: Store,
+  workspaceRoot: string,
+  options: DistillOptions = {},
+): { candidates: SkillClusterCandidate[]; clustersBelowThreshold: number } {
   const minCount = options.minCount ?? 3;
-  const report: DistillReport = { created: [], skippedExisting: [], clustersBelowThreshold: 0 };
+  let clustersBelowThreshold = 0;
+  const candidates: SkillClusterCandidate[] = [];
 
   const fixes = list(store)
     .filter((e) => e.status === "confirmed" && e.type === "fix")
@@ -48,7 +55,7 @@ export function distillSkills(store: Store, workspaceRoot: string, options: Dist
 
   for (const cluster of clusters) {
     if (cluster.length < minCount) {
-      report.clustersBelowThreshold++;
+      clustersBelowThreshold++;
       continue;
     }
 
@@ -56,23 +63,48 @@ export function distillSkills(store: Store, workspaceRoot: string, options: Dist
     const slug = slugifyId(topic.join("-") || "skill");
     const dir = join(skillsDir, slug);
     const memberIds = cluster.map((e) => e.id);
+    candidates.push({
+      slug,
+      path: join(dir, "SKILL.md"),
+      topic,
+      cluster,
+      members: memberIds,
+      exists: existsSync(dir),
+    });
+  }
 
-    if (existsSync(dir)) {
-      report.skippedExisting.push({ slug, members: memberIds });
+  return { candidates, clustersBelowThreshold };
+}
+
+/**
+ * Self-Evolving Skill Distillation:
+ * cluster confirmed fix-type entries by tag overlap + title token similarity;
+ * clusters with >= minCount members become `.agents/skills/<slug>/SKILL.md`
+ * with frontmatter and deduplicated steps ordered oldest-first. Existing skill
+ * folders are never overwritten. Generated content is secret-scanned.
+ */
+export function distillSkills(store: Store, workspaceRoot: string, options: DistillOptions = {}): DistillReport {
+  const report: DistillReport = { created: [], skippedExisting: [], clustersBelowThreshold: 0 };
+  const { candidates, clustersBelowThreshold } = collectSkillClusterCandidates(store, workspaceRoot, options);
+  report.clustersBelowThreshold = clustersBelowThreshold;
+
+  for (const candidate of candidates) {
+    if (candidate.exists) {
+      report.skippedExisting.push({ slug: candidate.slug, members: candidate.members });
       continue;
     }
 
-    const md = renderSkillMd(cluster, topic);
+    const md = renderSkillMd(candidate.cluster, candidate.topic);
     const secrets = scanSecrets(md);
     if (secrets.length > 0) {
-      throw new Error(`Secret detected in generated SKILL.md for '${slug}': ${secrets.join(", ")}`);
+      throw new Error(`Secret detected in generated SKILL.md for '${candidate.slug}': ${secrets.join(", ")}`);
     }
 
     if (!options.dryRun) {
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, "SKILL.md"), md, "utf8");
+      mkdirSync(join(candidate.path, ".."), { recursive: true });
+      writeFileSync(candidate.path, md, "utf8");
     }
-    report.created.push({ slug, path: join(dir, "SKILL.md"), members: memberIds });
+    report.created.push({ slug: candidate.slug, path: candidate.path, members: candidate.members });
   }
 
   return report;

@@ -2,6 +2,7 @@ import type { Store } from "../store.ts";
 import {
   queryContext,
   formatPromptContext,
+  isExpired,
   type ContextQueryOptions,
   type FormattedContext,
   type ScoredEntry,
@@ -10,6 +11,7 @@ import { syncConstraints } from "../governor.ts";
 import { getUserProfile } from "../user.ts";
 import { formatCoreBlock } from "../core.ts";
 import { formatDegradedFaultNotice } from "./faults.ts";
+import { produceShortenedView } from "../context/producers.ts";
 
 
 import {
@@ -47,6 +49,9 @@ export function queryTieredContext(
   }
 
   const queryResult = queryContext(store, query, options);
+  const parsedAsOf = options.as_of !== undefined ? Date.parse(String(options.as_of)) : undefined;
+  const expiryClock =
+    parsedAsOf !== undefined && Number.isFinite(parsedAsOf) ? parsedAsOf : (options.now ?? Date.now());
   const constraints = memoryDir ? syncConstraints(memoryDir, store) : [];
   const userProfile = getUserProfile(memoryDir, { query });
   const coreBlock = formatCoreBlock(memoryDir);
@@ -66,11 +71,17 @@ export function queryTieredContext(
       parts.push("*(No matching memories)*");
     } else {
       const candidates = queryResult.results.map(
-        (item) => `- \`${item.entry.id}\` ${item.entry.type ? `[${item.entry.type}] ` : ""}${item.entry.title}`,
+        (item) => {
+          const exp = item.expired || isExpired(item.entry, expiryClock) ? " [EXPIRED]" : "";
+          return `- \`${item.entry.id}\` ${item.entry.type ? `[${item.entry.type}] ` : ""}${item.entry.title}${exp}`;
+        },
       );
       parts.push(...fitToBudget(parts, candidates, budgetTokens));
     }
-    const { markdown, totalTokensUsed } = clampMarkdown(parts, budgetTokens);
+    const clamped = clampMarkdown(parts, budgetTokens);
+    const recovered = attachRecovery(store, query, clamped, "tier budget");
+    const markdown = recovered.markdown;
+    const totalTokensUsed = recovered.totalTokensUsed;
     return {
       markdown,
       entries: queryResult.results,
@@ -118,16 +129,20 @@ export function queryTieredContext(
   } else {
     const candidates = queryResult.results.map((item) => {
       const t = item.entry.type ? `[${item.entry.type}] ` : "";
+      const exp = item.expired || isExpired(item.entry, expiryClock) ? " [EXPIRED]" : "";
       const tags =
         item.entry.tags && item.entry.tags.length > 0
           ? ` (tags: ${item.entry.tags.join(", ")})`
           : "";
-      return `- \`${item.entry.id}\` ${t}${item.entry.title}${tags}`;
+      return `- \`${item.entry.id}\` ${t}${item.entry.title}${exp}${tags}`;
     });
     parts.push(...fitToBudget(parts, candidates, budgetTokens));
   }
 
-  const { markdown, totalTokensUsed } = clampMarkdown(parts, budgetTokens);
+  const clamped = clampMarkdown(parts, budgetTokens);
+  const recovered = attachRecovery(store, query, clamped, "tier budget");
+  const markdown = recovered.markdown;
+  const totalTokensUsed = recovered.totalTokensUsed;
   return {
     markdown,
     entries: queryResult.results,
@@ -180,12 +195,53 @@ function fitToBudget(base: string[], candidates: string[], budgetTokens: number)
  * part that grows with the store; this catches the case where the fixed
  * blocks alone already exceed the budget.
  */
-function clampMarkdown(parts: string[], budgetTokens: number): { markdown: string; totalTokensUsed: number } {
-  const markdown = parts.join("\n");
-  const totalTokensUsed = estimateTokens(markdown);
-  if (totalTokensUsed <= budgetTokens) return { markdown, totalTokensUsed };
+const TRUNCATION_MARKER = "\n\n_[truncated to fit the tier token budget]_";
+
+function clampMarkdown(
+  parts: string[],
+  budgetTokens: number,
+): { markdown: string; totalTokensUsed: number; clipped: boolean; full: string } {
+  const full = parts.join("\n");
+  const totalTokensUsed = estimateTokens(full);
+  if (totalTokensUsed <= budgetTokens) {
+    return { markdown: full, totalTokensUsed, clipped: false, full };
+  }
   const maxChars = Math.max(0, budgetTokens * 4 - 40);
-  const marker = "\n\n_[truncated to fit the tier token budget]_";
-  const clipped = markdown.slice(0, maxChars) + marker;
-  return { markdown: clipped, totalTokensUsed: estimateTokens(clipped) };
+  const clipped = full.slice(0, maxChars) + TRUNCATION_MARKER;
+  return { markdown: clipped, totalTokensUsed: estimateTokens(clipped), clipped: true, full };
+}
+
+/**
+ * T-601 + T-602: a clamped tiered context is a level-3 view — parts were
+ * omitted — so it must carry a recovery handle. Store the full markdown in
+ * the originals buffer and replace the vague truncation marker with the
+ * contract note that names the handle and the exact call to get the rest.
+ * If storage fails (no database, secret-bearing text) the note still says
+ * what happened and why there is no handle; the text is never silently
+ * downgraded to an unlabelled truncation.
+ */
+function attachRecovery(
+  store: Store,
+  query: string,
+  clamped: { markdown: string; totalTokensUsed: number; clipped: boolean; full: string },
+  kind: string,
+): { markdown: string; totalTokensUsed: number } {
+  if (!clamped.clipped) {
+    return { markdown: clamped.markdown, totalTokensUsed: clamped.totalTokensUsed };
+  }
+  const body = clamped.markdown.endsWith(TRUNCATION_MARKER)
+    ? clamped.markdown.slice(0, -TRUNCATION_MARKER.length)
+    : clamped.markdown;
+  const produced = produceShortenedView(store, {
+    text: clamped.full,
+    shown: body,
+    source: "tiered_context",
+    level: 3,
+    kind,
+    kept: `kept ${estimateTokens(body)} of ${estimateTokens(clamped.full)} tokens`,
+    omitted: { characters: Math.max(0, clamped.full.length - body.length) },
+    about: query || undefined,
+  });
+  const markdown = `${body}\n\n${produced.note}`;
+  return { markdown, totalTokensUsed: estimateTokens(markdown) };
 }

@@ -3,6 +3,7 @@ import { list } from "../store.ts";
 import type { MemoryEntry } from "../types.ts";
 import {
   tokenize,
+  sanitizeSearchQuery,
   computeFactors,
   evaluateQueryRelevance,
   deriveWhyRetrieved,
@@ -40,6 +41,7 @@ import {
 } from "../retrieval.ts";
 import { searchMemoriesFts } from "../sqlite.ts";
 import { defaultRegistry } from "../intelligence/registry.ts";
+import { hasContentSimilaritySignal } from "./search_abstention.ts";
 import { getHotCandidateIds } from "../compounding/temporal.ts";
 import {
   defaultReinjectionTracker,
@@ -214,19 +216,24 @@ export async function rankAndRetrieveMemories(
     rrfVariant?: RrfVariant;
   } = {},
 ): Promise<MultiFactorScoreResult[]> {
-  const queryTokens = tokenize(query);
+  const hasRawQuery = query.trim().length > 0;
+  const effectiveQuery = hasRawQuery ? sanitizeSearchQuery(query) : "";
+  if (hasRawQuery && effectiveQuery.length === 0) {
+    return [];
+  }
+  const queryTokens = tokenize(effectiveQuery);
   const now = options.now ?? Date.now();
   const workspaceRoot = store.dir;
   const effectiveTaskIntent =
     options.taskIntent ??
-    (options.inferIntent !== false && query.trim().length > 0 ? detectQueryIntent(query) : undefined);
+    (options.inferIntent !== false && effectiveQuery.trim().length > 0 ? detectQueryIntent(effectiveQuery) : undefined);
 
   // 1. T-070 & T-072: FTS5-tokenizer-matched abstention gate before FTS5 search
   const ftsMatchIds = new Set<string>();
-  const abstention = evaluateAbstentionGate(query);
-  if (store.db && query.trim() && !abstention.abstain) {
+  const abstention = evaluateAbstentionGate(effectiveQuery);
+  if (store.db && effectiveQuery.trim() && !abstention.abstain) {
     try {
-      const ftsResults = searchMemoriesFts(store.db, query);
+      const ftsResults = searchMemoriesFts(store.db, effectiveQuery);
       if (ftsResults.degraded) {
         console.warn(`[FTS5_DEGRADED] Lexical FTS signal unavailable for ranking query "${query}": ${ftsResults.error}`);
       } else {
@@ -240,6 +247,7 @@ export async function rankAndRetrieveMemories(
   }
 
   // 1.5. T-307: Hebbian associative candidate expansion from top matches
+  const hebbianExpandedIds = new Set<string>();
   if (store.memoryDir && ftsMatchIds.size > 0) {
     try {
       const { getAssociatedMemories } = await import("../plasticity.ts");
@@ -248,6 +256,7 @@ export async function rankAndRetrieveMemories(
         for (const assoc of associated.slice(0, 5)) {
           if (assoc.weight >= 0.2) {
             ftsMatchIds.add(assoc.targetId);
+            hebbianExpandedIds.add(assoc.targetId);
           }
         }
       }
@@ -309,10 +318,10 @@ export async function rankAndRetrieveMemories(
 
   // T-137: Vector-upgrade degradation path — resolve semantic scores if embedder configured
   let semanticScores = options.semanticScores;
-  if (!semanticScores && store.db && query.trim()) {
+  if (!semanticScores && store.db && effectiveQuery.trim()) {
     try {
       const { semanticScoresFor } = await import("./embed-store.ts");
-      semanticScores = (await semanticScoresFor(store, query)) ?? undefined;
+      semanticScores = (await semanticScoresFor(store, effectiveQuery)) ?? undefined;
     } catch {
       // Cleanly degrade to FTS5 floor without throwing
       semanticScores = undefined;
@@ -337,6 +346,20 @@ export async function rankAndRetrieveMemories(
         candidateSources.get(id)!.add("vector");
       }
     }
+  }
+
+  // T-616: for non-empty text queries, drop rows with zero content-similarity
+  // signal BEFORE scoring and applying `limit` / `tokenBudget`.
+  // Hebbian-expanded graph associates (weight >= 0.2 from an FTS match) stay
+  // eligible because they are linked from a content-matching anchor.
+  if (queryTokens.length > 0) {
+    entries = entries.filter(
+      (entry) =>
+        hebbianExpandedIds.has(entry.id) ||
+        hasContentSimilaritySignal(entry, queryTokens, {
+          semanticScore: semanticScores?.get(entry.id),
+        }),
+    );
   }
 
   // Score candidates

@@ -8,6 +8,9 @@ node_modules/
 dist/
 build/
 *.tsbuildinfo
+crates/*/target/
+apps/widget/src-tauri/target/
+apps/widget/src-tauri/gen/
 
 # Local Memory Stores & Runtime Artifacts
 .memory/
@@ -76,9 +79,11 @@ docs/superpowers/**
 # local QA artifacts
 dogfood-output/
 
-# Allow tracking of agent system and skills
-!.agents/
-!.agents/**
+# Agent system is local-only: existing tracked files stay for now, but no new
+# or modified `.agents/**` paths may be committed. CI enforces this with the
+# `agent-context-guard` job in `.github/workflows/ci.yml`.
+.agents/
+.agents/**
 !skills/
 !skills/**
 .crush/

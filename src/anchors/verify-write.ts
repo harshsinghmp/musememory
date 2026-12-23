@@ -9,7 +9,7 @@ import { recordAuditEvent } from "../audit.ts";
 /**
  * Write-Time Citation Verification (GAP-1)
  *
- * Kage-pattern trust gate: every code anchor on a memory is checked against the
+ * Write-time anchor trust gate: every code anchor on a memory is checked against the
  * actual filesystem at write time. A memory that cites code which does not exist
  * is refused before it can enter storage, so hallucinated citations never land
  * in the store and never get served at recall time.

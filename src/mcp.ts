@@ -10,11 +10,12 @@ import {
   SUPPORTED_PROTOCOL_VERSIONS,
 } from "@modelcontextprotocol/sdk/types.js";
 import { ANNOTATED_TOOL_CATALOG } from "./mcp/annotations.ts";
+import { getToolDescriptionMode, projectToolForMode } from "./mcp/descriptions.ts";
 import { dispatchToolCall } from "./mcp/dispatch.ts";
-import { toolError } from "./mcp/tool-result.ts";
+import { toolError, toolErrorFrom } from "./mcp/tool-result.ts";
 import { STATIC_MCP_RESOURCES, readMcpResource } from "./mcp/resources.ts";
 import { getMcpPrompt, listMcpPrompts } from "./mcp/prompts.ts";
-import { findOrCreateProjectRoot } from "./root.ts";
+import { findOrCreateProjectRoot, resolveMemoryRoot } from "./root.ts";
 import { isWithinRoot, realishPath } from "./paths.ts";
 import { openStore, type Store } from "./store.ts";
 import { getSettings } from "./settings.ts";
@@ -22,6 +23,7 @@ import { PACKAGE_NAME, PACKAGE_VERSION, PRODUCT_NAME, PRODUCT_TAGLINE } from "./
 import { filterToolsForProfile, getActiveMcpProfile, type McpProfile } from "./orchestrator/index.ts";
 import { startSpan } from "./observability/trace.ts";
 import { recordToolMetric } from "./observability/metrics.ts";
+import { formatMemoryAccessError } from "./permissions.ts";
 
 // --- T-301: in-process async write queue -------------------------------------
 // Read tools must never mutate the store synchronously. Handlers compute the
@@ -92,10 +94,20 @@ type StoreResolution =
 export function createServer(targetDir?: string, requestedProfile?: McpProfile): Server {
   const activeProfile = getActiveMcpProfile(requestedProfile);
   const resolvedTarget = targetDir || process.env.MUSE_MEMORY_PROJECT_DIR || process.env.PROJECT_ROOT || process.cwd();
-  const { root, memoryDir } = findOrCreateProjectRoot(resolvedTarget);
-  // #432: the server's own store goes through the cache too, so a request that
-  // names this project's directory reuses it rather than opening a second one.
-  const store = getCachedStore(memoryDir);
+  let root: string;
+  let memoryDir: string;
+  let store: Store;
+  try {
+    ({ root, memoryDir } = findOrCreateProjectRoot(resolvedTarget));
+    // #432: the server's own store goes through the cache too, so a request that
+    // names this project's directory reuses it rather than opening a second one.
+    store = getCachedStore(memoryDir);
+  } catch (err) {
+    const fallbackDir = resolveMemoryRoot(resolvedTarget).memoryDir;
+    const actionable = formatMemoryAccessError(err, fallbackDir);
+    if (actionable) throw new Error(actionable);
+    throw err;
+  }
 
   /**
    * Resolve the store a tool call addresses.
@@ -175,13 +187,21 @@ You are equipped with musememory, an autonomous persistent cognitive memory syst
     // must never be served without them (a name missing from the map still gets
     // `defaultAnnotation()`, which is conservative rather than silent).
     const filteredByProfile = filterToolsForProfile(ANNOTATED_TOOL_CATALOG, activeProfile);
+    // T-613: `MUSE_TOOL_DESCRIPTIONS=compact|lazy` trims the per-session cost
+    // of the list without removing a tool. `memory_describe` still returns the
+    // full catalog entry on demand. Default and unknown values stay `full`.
+    const descriptionMode = getToolDescriptionMode();
+    const shaped =
+      descriptionMode === "full"
+        ? filteredByProfile
+        : filteredByProfile.map((tool) => projectToolForMode(tool, descriptionMode));
     // T-394: Enforce mcp.enabledTools from settings
     const settings = getSettings(memoryDir);
     const enabledTools = settings.mcp?.enabledTools;
     const finalTools =
       enabledTools && enabledTools.length > 0
-        ? filteredByProfile.filter((t) => enabledTools.includes(t.name))
-        : filteredByProfile;
+        ? shaped.filter((t) => enabledTools.includes(t.name))
+        : shaped;
 
     return { tools: finalTools };
   });
@@ -189,7 +209,12 @@ You are equipped with musememory, an autonomous persistent cognitive memory syst
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
     const a = (args ?? {}) as Record<string, unknown>;
-    const resolution = resolveStoreForRequest(a);
+    let resolution: ReturnType<typeof resolveStoreForRequest>;
+    try {
+      resolution = resolveStoreForRequest(a);
+    } catch (err: unknown) {
+      return toolErrorFrom(err, memoryDir);
+    }
     // #512: a rejected directory is a tool error, not a crash and not a silent
     // fallback to the configured store — the caller must see which root bounds it.
     if (!resolution.ok) return toolError(resolution.reason);
@@ -229,7 +254,7 @@ You are equipped with musememory, an autonomous persistent cognitive memory syst
     } catch (err: unknown) {
       span.fail(err);
       recordToolMetric(activeMemoryDir, name, performance.now() - startedAt, false);
-      return toolError(err instanceof Error ? err.message : String(err));
+      return toolErrorFrom(err, activeMemoryDir);
     }
   });
 

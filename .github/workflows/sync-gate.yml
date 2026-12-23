@@ -1,0 +1,46 @@
+name: Sync Gate
+
+# Blocks a pull request whose head does not contain the latest base branch.
+# Self-contained by design: pure Git, no language runtime or project script
+# required. Refresh an existing copy with `updateagents --refresh-workflows`.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  sync-gate:
+    name: sync-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # Fork-safe: prefer refs/pull/<n>/head; fall back to the immutable
+      # pull_request.head.sha when GitHub has not materialized the pull ref yet.
+      - name: Fetch the PR head commit
+        env:
+          PR_NUMBER: ${{ github.event.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -e
+          if git fetch --no-tags origin "pull/$PR_NUMBER/head:pr-head" --force; then
+            exit 0
+          fi
+          if ! git cat-file -e "$PR_HEAD_SHA^{commit}" 2>/dev/null; then
+            git fetch --no-tags origin "$PR_HEAD_SHA"
+          fi
+          git branch -f pr-head "$PR_HEAD_SHA"
+
+      - name: Verify the PR contains the latest base
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          set -e
+          git fetch --no-tags origin "$BASE"
+          git merge-base --is-ancestor "origin/$BASE" pr-head
+          echo "SYNCED: pr-head contains origin/$BASE"

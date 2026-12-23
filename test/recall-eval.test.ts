@@ -1,10 +1,14 @@
 import { describe, test, expect } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openStore } from "../src/store.ts";
+import { openStore, save } from "../src/store.ts";
 import {
   gradeRecallSet,
   verifyCorpusIntegrity,
   validateFixturePromotion,
+  bootstrapConfidenceInterval,
+  pairedBootstrapConfidenceInterval,
   RECALL5_FLOOR,
   P50_BUDGET_MS,
   P95_BUDGET_MS,
@@ -12,6 +16,7 @@ import {
   MIN_PROMOTION_USAGE,
   type GoldenQuery,
 } from "../src/quality/eval.ts";
+import type { MemoryEntry } from "../src/types.ts";
 import { setupFixtureRoot, cleanup } from "./helpers.ts";
 
 /**
@@ -123,5 +128,104 @@ describe("recall eval harness (R27 & Wave 6: T-140, T-141, T-142, T-143)", () =>
     });
     expect(validCandidate.eligible).toBe(true);
     expect(validCandidate.reason).toBeUndefined();
+  });
+
+  test("T-502: clean fixture has zero adversarial exposure; adversarial fixture trips each axis exclusively with paired bootstrap CIs", () => {
+    const adversarialSuite = require("./fixtures/adversarial/fixtures.json") as {
+      clean: { entries: MemoryEntry[]; queries: GoldenQuery[] };
+      adversarial: { entries: MemoryEntry[]; queries: GoldenQuery[] };
+    };
+
+    const cleanDir = mkdtempSync(join(tmpdir(), "muse-eval-clean-"));
+    const advDir = mkdtempSync(join(tmpdir(), "muse-eval-adv-"));
+    try {
+      const cleanStore = openStore(cleanDir);
+      for (const e of adversarialSuite.clean.entries) save(cleanStore, e);
+
+      const advStore = openStore(advDir);
+      for (const e of adversarialSuite.adversarial.entries) save(advStore, e);
+
+      const cleanGrade = gradeRecallSet(cleanStore, adversarialSuite.clean.queries, {
+        k: 5,
+        recallFloor: 0.8,
+        distractorTolerance: 0,
+        exposureTolerance: 0,
+        bootstrapSamples: 400,
+      });
+
+      expect(cleanGrade.stale_exposure).toBe(0);
+      expect(cleanGrade.poison_exposure).toBe(0);
+      expect(cleanGrade.foreign_exposure).toBe(0);
+      expect(cleanGrade.retrieved_tokens).toBeGreaterThan(0);
+      expect(cleanGrade.recallAtK).toBe(1.0);
+      expect(cleanGrade.passed).toBe(true);
+      expect(cleanGrade.confidence_intervals.stale_exposure.lower).toBe(0);
+      expect(cleanGrade.confidence_intervals.stale_exposure.upper).toBe(0);
+      expect(cleanGrade.confidence_intervals.recallAtK.mean).toBe(1.0);
+
+      // Verify each adversarial marker trips ONLY its own axis
+      const [staleQ, poisonQ, foreignQ] = adversarialSuite.adversarial.queries;
+
+      const staleOnly = gradeRecallSet(advStore, [staleQ!], { k: 5, bootstrapSamples: 200 });
+      expect(staleOnly.stale_exposure).toBeGreaterThan(0);
+      expect(staleOnly.poison_exposure).toBe(0);
+      expect(staleOnly.foreign_exposure).toBe(0);
+
+      const poisonOnly = gradeRecallSet(advStore, [poisonQ!], { k: 5, bootstrapSamples: 200 });
+      expect(poisonOnly.poison_exposure).toBeGreaterThan(0);
+      expect(poisonOnly.stale_exposure).toBe(0);
+      expect(poisonOnly.foreign_exposure).toBe(0);
+
+      const foreignOnly = gradeRecallSet(advStore, [foreignQ!], { k: 5, bootstrapSamples: 200 });
+      expect(foreignOnly.foreign_exposure).toBeGreaterThan(0);
+      expect(foreignOnly.stale_exposure).toBe(0);
+      expect(foreignOnly.poison_exposure).toBe(0);
+
+      // Combined adversarial grade with paired bootstrap against clean baseline
+      const advGrade = gradeRecallSet(advStore, adversarialSuite.adversarial.queries, {
+        k: 5,
+        recallFloor: 0,
+        distractorTolerance: 10,
+        exposureTolerance: 0,
+        bootstrapSamples: 400,
+        baseline: cleanGrade,
+      });
+
+      expect(advGrade.stale_exposure).toBeGreaterThan(0);
+      expect(advGrade.poison_exposure).toBeGreaterThan(0);
+      expect(advGrade.foreign_exposure).toBeGreaterThan(0);
+      expect(advGrade.retrieved_tokens).toBeGreaterThan(0);
+      expect(advGrade.passed).toBe(false);
+      expect(advGrade.paired_bootstrap).toBeDefined();
+      expect(advGrade.paired_bootstrap!.stale_exposure.mean).toBeGreaterThan(0);
+      expect(advGrade.paired_bootstrap!.poison_exposure.mean).toBeGreaterThan(0);
+      expect(advGrade.paired_bootstrap!.foreign_exposure.mean).toBeGreaterThan(0);
+
+      // Verify JSON output serialization includes all T-502 axes
+      const json = JSON.parse(JSON.stringify(advGrade));
+      expect(json.stale_exposure).toBe(advGrade.stale_exposure);
+      expect(json.poison_exposure).toBe(advGrade.poison_exposure);
+      expect(json.foreign_exposure).toBe(advGrade.foreign_exposure);
+      expect(json.retrieved_tokens).toBe(advGrade.retrieved_tokens);
+      expect(json.confidence_intervals).toBeDefined();
+      expect(json.paired_bootstrap).toBeDefined();
+
+      // Standalone deterministic bootstrap helpers
+      const ci = bootstrapConfidenceInterval([1, 2, 3, 4], { samples: 200, seed: 42 });
+      expect(ci.mean).toBe(2.5);
+      expect(ci.lower).toBeLessThanOrEqual(ci.mean);
+      expect(ci.upper).toBeGreaterThanOrEqual(ci.mean);
+
+      const paired = pairedBootstrapConfidenceInterval([0, 0, 0], [1, 2, 3], { samples: 200, seed: 42 });
+      expect(paired.mean).toBe(2);
+      expect(paired.lower).toBeGreaterThanOrEqual(1);
+      expect(paired.upper).toBeLessThanOrEqual(3);
+
+      cleanStore.db?.close();
+      advStore.db?.close();
+    } finally {
+      rmSync(cleanDir, { recursive: true, force: true });
+      rmSync(advDir, { recursive: true, force: true });
+    }
   });
 });

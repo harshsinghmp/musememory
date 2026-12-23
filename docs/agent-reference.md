@@ -7,9 +7,17 @@
 >
 > **Machine-readable companions**:
 > - [`mcp-tool-matrix.json`](./mcp-tool-matrix.json) — the full list of registered MCP tools.
+> - [`agent-capabilities.md`](./agent-capabilities.md) — generated per-platform capability matrix (`access`, `capture`, `guidance`).
+> - [`information-flow-classification.md`](./information-flow-classification.md) — design note only (**not enforced**) for the target confidentiality lattice.
 > - [`../claims.json`](../claims.json) — every countable claim, generated from `src/`.
 > - `https://harshsinghmp.github.io/musememory/llms.txt` — the site, for agents.
 > - `https://harshsinghmp.github.io/musememory/llms-full.txt` — the site as plain text.
+
+---
+
+- **Compression contracts (`T-601`–`T-608`, `T-612`, `T-614`)**: shortened views emit `[muse: level N, ...]`; originals are recoverable via `memory_more` / `memory_query`; `src/context/rerun.ts` (`checkOrRecordRerun`, `recordRerunCompaction`) returns a one-line pointer for byte-identical in-session reruns within 2 h unless compacted, forgotten, or secret-bearing.
+- **Knowledge context packs (`T-623`)**: `memory knowledge import|review|export` imports external exports strictly as `proposed`, exports only human-approved `internal` statements inside `<memory-context data-not-instructions="true">`, keeps `sensitive` rows out of packs, writes content-free `knowledge_edit` audit rows on edits, and treats `readKnowledgePack` as an honest-client filter only (not a security boundary).
+- **Evidence case files (`T-625`)**: `memory case create|list|show|status|export` keeps `observations` (evidence) separate from `conclusion` (interpretation), never auto-summarizes, protects linked entries from `delete`/`optimize` pruning, validates status transitions (`open -> resolved|closed`, `resolved -> closed`), redacts secrets, and strips control sequences on export.
 
 ---
 
@@ -145,6 +153,23 @@ Full matrix: [`cli-reference.md`](./cli-reference.md).
 | `--dry-run` | Required default for destructive operations; nothing is written. |
 | `--harness <name>` | Opt-in for harness-specific config paths (e.g. `claude` → `~/.claude*`). Without it, those paths are reported as skipped and nothing is written. |
 
+### Hybrid retrieval options
+
+`memory search --hybrid` exposes the strategy seams from #498. **Every switch defaults to the
+shipped behaviour**; none changes the result unless passed (ADR-014):
+
+| Flag | Default | Effect |
+| --- | --- | --- |
+| `--candidates vec\|union` | `vec` | `union` gathers FTS5/BM25 ∪ vec0 KNN candidates (deduped, prefilter over-fetch) and scores them with the same cosine/BM25 inputs. A lexical match the vector index never saw can compete. |
+| `--scoring fusion\|additive` | `fusion` | `additive` ranks the candidates with the same `sortCandidates`/`computeFactors` scorer `queryContext` uses; `fusion` keeps linear/soft-OR/RRF. |
+| `--include-untrusted` | off | Serve memories whose provenance is `untrusted`. |
+| `--min-veracity <class\|weight>` | unset | Withhold sources below the threshold (`user`, `agent`, `external`, `system`, or a numeric weight). |
+| `--include-drifted` | off | Serve memories whose code anchors have drifted; the freshness gate stamps a provenance warning. |
+
+The 10,000-entry latency comparison and the labeled synthetic quality check are in
+[`docs/benchmarks.md`](./benchmarks.md); the defaults stay `vec`/`fusion` until a labeled large-store
+query log shows the alternatives rank at least as well.
+
 ## 5. MCP
 
 The server speaks MCP over stdio. Protocol versions accepted:
@@ -212,10 +237,45 @@ decision, not a model one. Start the server with `MUSE_MCP_ALLOW_EXTERNAL_DIR=1`
 to lift the confinement for that process; unset (the default) is the confined
 behaviour.
 
-The store is private by construction: memory directories are created `0700` and
-`CURRENT.md`, `USER.md`, `CORE.md`, the audit trail and its salt file are
-`0600` (the modes are re-applied on write, so a store created by an older
-version is tightened on first use).
+The store is private by construction: on an unshared store, memory directories
+are created `0700` and `CURRENT.md`, `USER.md`, `CORE.md`, the audit trail and
+its salt file are `0600` (modes are re-applied on write, so a store created by
+an older version is tightened on first use).
+
+On a POSIX host where one store is shared by several OS users (for example an
+MCP server running as `openbot` while the repository owner runs CLI agents as
+`harsh`), grant access with a **POSIX ACL** and leave the ACL mask intact:
+
+```bash
+PEER=openbot
+OWNER=$(id -un)
+setfacl -R -m "u:${PEER}:rwX" -m "u:${OWNER}:rwX" -m m::rwX .memory
+find .memory -type d -exec setfacl -d -m u::rwx -m "u:${PEER}:rwX" -m "u:${OWNER}:rwX" -m g::--- -m m::rwX -m o::--- {} +
+getfacl -p .memory
+```
+
+Include both accounts as named entries (not just the peer): if the peer process
+creates a file (for example SQLite `-wal`/`-shm` sidecars), the owner still
+needs a named grant to read and write it.
+
+Never run `chmod 0700` or `chmod 0600` on an ACL-managed store: `chmod`
+rewrites the POSIX ACL mask to `---`, which silently masks every named-user
+grant (`user:openbot:rwx #effective:---`) and produces `EACCES` for the peer.
+`musememory` now creates entries under a parent with a default ACL in an
+ACL-compatible mode, skips `chmod` on paths with extended/default ACLs, and
+pre-creates SQLite databases plus `-wal`/`-shm` sidecars with an ACL-compatible
+mode so new files keep inherited grants. Repair an older damaged store with:
+
+```bash
+find .memory -type d -exec setfacl -m m::rwx {} +
+find .memory -type f -exec setfacl -m m::rw- {} +
+find .memory -type d -exec setfacl -d -m m::rwx {} +
+```
+
+`musememory doctor` reports ACL mask mismatches and missing access with the
+exact path, a safe `setfacl` repair, and exits non-zero. MCP tool errors caused
+by `EACCES`/`EPERM` include the same failing path, diagnosis, and repair
+commands instead of a bare errno message.
 
 ### Prompt and resource output is data
 
@@ -290,6 +350,28 @@ argument.
 
 `muse_profile_list` returns the live profile→tool mapping.
 
+### Tool description modes
+
+Sessions pay for every tool description and input schema on each connection.
+Set `MUSE_TOOL_DESCRIPTIONS` to trim that cost without removing any tool:
+
+| Mode | What the server advertises |
+| --- | --- |
+| `full` (default) | The complete catalog, exactly as documented. |
+| `compact` | One-line descriptions with schema prose stripped but structure kept. |
+| `lazy` | One-line descriptions and a generic `{ "type": "object" }` input schema, for large agent sessions. |
+
+Every tool stays callable in every mode — `lazy` only defers the schema shape,
+and the server still receives arguments normally. When an agent needs the full
+schema, call `memory_describe(tool)`; it returns the same complete entry that
+`full` mode advertises (including `inputSchema` and `outputSchema`). Invalid
+`MUSE_TOOL_DESCRIPTIONS` values fall back to `full`. `memory doctor` prints the
+measured tool count and token cost per profile for the active mode.
+
+For recoverable shortened views, call `memory_more(handle, …)` (or CLI
+`memory more <handle>`) to page, grep, search by `about`, or query JSON
+originals stored by the compression producers.
+
 ### Tools that are mandatory, optional, and forbidden
 
 | Kind | Tools |
@@ -325,6 +407,7 @@ propose → candidate → confirmed → superseded
 | Citation verification | every write with a code anchor | The write is **refused** under the default `fail_fast` policy if the cited file/symbol does not exist. Drift is flagged and stamped. |
 | Freshness gate | every recall | Memories whose anchors drifted are **withheld** and reported via `withheld_memories` + `freshness_notice`. They are never silently served. `include_drifted: true` returns them with a `⚠ FRESHNESS` provenance warning. |
 | Ingest sanitisation | import / harvest | Injected `<memory-context>` blocks and base64 payloads are stripped before the text is considered. |
+| Zero-content search abstention (`T-616`) | every non-empty text query | Rows without a positive content-similarity signal (content/title/graph-symbol overlap, explicit query path match, or precomputed dense semantic score clearing the existing scorer gate) are dropped before `limit` is applied; recency, importance, reinforcement, project tags, and task context alone cannot admit a row. Empty results return `insufficient_evidence` across CLI, MCP, and HTTP. Empty-text list/browse mode (`memory recall --recent`) is unchanged. **This removes zero-content matches only; it is not a calibrated confidence threshold.** |
 
 **Instruction-bearing writes.** OWASP LLM Top 10 2026 (LLM01) names memory
 persistence as a first-class injection path and Agentic ASI06 calls the same

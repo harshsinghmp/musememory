@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { execSync } from "node:child_process";
 import type { Store } from "./store.ts";
@@ -7,6 +7,7 @@ import type { MemoryEntry, MemoryType, MemoryStatus } from "./types.ts";
 import { daysSince, stalePolicyDays } from "./retrieval.ts";
 import { stripInjectedContextBlocks } from "./security/strip.ts";
 import { withStoreLock } from "./lock.ts";
+import { ensurePrivateDirSync, writePrivateFileSync } from "./permissions.ts";
 
 // -----------------------------------------------------------------------------
 // CURRENT.md (Active Constraints & In-Flight Real-Time Session State)
@@ -322,9 +323,9 @@ export function writeCurrentFile(
 ): void {
   const p = currentFilePath(memoryDir);
   // #512: CURRENT.md carries the project's hard constraints and in-flight
-  // agent tasks. Create it 0o600 and tighten a file that already exists (it
-  // usually does — this is a rewrite, and `mode` only applies on creation).
-  mkdirSync(memoryDir, { recursive: true, mode: 0o700 });
+  // agent tasks. Create it 0o600 and tighten an existing file, while
+  // preserving a deliberate shared ACL.
+  ensurePrivateDirSync(memoryDir);
 
   const mergeConstraints = options.mergeConstraints !== false;
 
@@ -333,12 +334,7 @@ export function writeCurrentFile(
       ? unionConstraintLines(parseCurrentFile(memoryDir).constraints, data.constraints)
       : data.constraints;
 
-    writeFileSync(p, renderCurrentFile(constraints, data).join("\n"), { encoding: "utf8", mode: 0o600 });
-    try {
-      chmodSync(p, 0o600);
-    } catch {
-      // Best effort: a read-only mount keeps the mode it has.
-    }
+    writePrivateFileSync(p, renderCurrentFile(constraints, data).join("\n"), { encoding: "utf8" });
   });
 }
 
@@ -752,7 +748,7 @@ export function collectLoops(
       });
     }
   }
-  report.memories.sort((a, b) => (b.ageDays ?? 0) - (a.ageDays ?? 0));
+  report.memories.sort((a, b) => (b.ageDays ?? 0) - (a.ageDays ?? 0) || a.label.localeCompare(b.label));
 
   // 3. Active constraints in CURRENT.md
   for (const c of getCurrent(memoryDir)) {

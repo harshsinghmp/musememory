@@ -148,6 +148,10 @@ const READ_ONLY_TOOLS: readonly string[] = [
   "memory_anchor_audit",
   // ledgers, settings and history
   "memory_audit",
+  "memory_more",
+  "memory_query",
+  "memory_preflight",
+  "memory_describe",
   "memory_export",
   "memory_validate",
   "memory_verify_strict",

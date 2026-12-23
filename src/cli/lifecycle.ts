@@ -12,6 +12,7 @@ import {
   restoreEntry,
   replayFromAudit,
 } from "../store.ts";
+import { restoreFromMirror } from "../store/lifecycle.ts";
 import { stalePolicyDays } from "../retrieval.ts";
 import { listObservations } from "../learning/observation.ts";
 import { episodesFromObservations } from "../cognition/episodes.ts";
@@ -23,9 +24,15 @@ import { collectNudges, renderNudges, dueEntries } from "../nudge.ts";
 import { loadRoutines, runRoutine, crontabLine, type Routine } from "../routines.ts";
 import { distillSkills } from "../distill.ts";
 import { runDistillRouter } from "../cognition/distill_router.ts";
+import {
+  buildDailySummary,
+  distillSkillsWithLlm,
+  synthesizeDailySummaryWithLlm,
+} from "../intelligence/workflows.ts";
 import { verifyEntry, verifyStrictIntegrity } from "../verify.ts";
 import { validateStore } from "../schema.ts";
 import { exportSnapshot, importSnapshot } from "../snapshot.ts";
+import { exportOkfBundle } from "../okf.ts";
 import { getAuditTrail } from "../audit.ts";
 import { recordSessionStart, recordSessionEnd, findSession } from "../sessions.ts";
 import { flushPendingPromotions } from "../promotion/pending.ts";
@@ -172,10 +179,27 @@ export async function handleDeleteCommand({ positional, flags }: ParsedArgs): Pr
  * for entries whose row and YAML mirror are gone instead of merely tombstoned.
  */
 export async function handleRestoreCommand({ positional, flags }: ParsedArgs): Promise<number> {
+  if (flags["from-mirror"] !== undefined) {
+    const ctx = requireRoot(flags, { skipHydrate: true });
+    if (!ctx) return 1;
+    const report = restoreFromMirror(ctx.store);
+    if (flags["json"] === "true") {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.log(
+        `restore --from-mirror: restored=${report.restored} skipped=${report.skipped} failed=${report.failed} (total=${report.total})`,
+      );
+      for (const e of report.errors) {
+        console.error(`  failed: ${e.file} — ${e.reason}`);
+      }
+    }
+    return report.failed > 0 ? 1 : 0;
+  }
+
   const ctx = requireRoot(flags);
   if (!ctx) return 1;
   const id = positional[0];
-  if (!id) return usageError("restore requires <id>");
+  if (!id) return usageError("restore requires <id> or --from-mirror");
   const replay = flags["replay"] !== undefined;
 
   if (!replay) {
@@ -211,6 +235,20 @@ export async function handleRestoreCommand({ positional, flags }: ParsedArgs): P
 export async function handleAuditCommand({ flags }: ParsedArgs): Promise<number> {
   const ctx = requireRoot(flags);
   if (!ctx) return 1;
+  // T-605: `memory audit --compression` verifies every stored original's view
+  // against its declared contract instead of reading the audit trail.
+  if (flags["compression"] === "true" || flags["mode"] === "compression") {
+    const { auditCompressionContracts, formatCompressionAuditReport } = await import(
+      "../context/verify.ts"
+    );
+    const report = auditCompressionContracts(ctx.store);
+    if (flags["json"] === "true") {
+      console.log(JSON.stringify(report, null, 2));
+      return report.fail > 0 ? 1 : 0;
+    }
+    console.log(formatCompressionAuditReport(report));
+    return report.fail > 0 ? 1 : 0;
+  }
   const limit = flags["limit"] ? parseInt(flags["limit"], 10) : 50;
   const trail = getAuditTrail(ctx.memoryDir, {
     operation: flags["operation"],
@@ -230,9 +268,35 @@ export async function handleAuditCommand({ flags }: ParsedArgs): Promise<number>
   return 0;
 }
 
-export async function handleExportCommand({ flags }: ParsedArgs): Promise<number> {
+export async function handleExportCommand({ positional = [], flags = {} }: ParsedArgs): Promise<number> {
   const ctx = requireRoot(flags);
   if (!ctx) return 1;
+  if (flags["okf"] !== undefined) {
+    const okfDir = flags["okf"] !== "true" ? flags["okf"] : (flags["out"] || positional[0]);
+    if (!okfDir) {
+      return usageError("export --okf requires <dir>");
+    }
+    const splitRaw = flags["split"] ?? "auto";
+    if (splitRaw !== "auto" && splitRaw !== "file" && splitRaw !== "type") {
+      return usageError(`invalid --split value "${splitRaw}". Expected auto, file, or type`);
+    }
+    try {
+      const res = exportOkfBundle(ctx.store, okfDir, {
+        split: splitRaw,
+        project: flags["project"],
+      });
+      if (flags["json"] === "true") {
+        console.log(JSON.stringify(res, null, 2));
+      } else {
+        console.log(
+          `exported ${res.exported} memories (OKF v${res.version}, split=${res.split}, files=${res.filesWritten}) to ${res.outDir}`,
+        );
+      }
+      return 0;
+    } catch (err: unknown) {
+      return fail(err instanceof Error ? err.message : String(err));
+    }
+  }
   const snapshot = exportSnapshot(ctx.store);
   const outPath = flags["out"];
   if (outPath) {
@@ -574,11 +638,19 @@ export async function handleDistillCommand({ flags }: ParsedArgs): Promise<numbe
   const ctx = requireRoot(flags);
   if (!ctx) return 1;
   const minCount = flags["min-count"] ? parseInt(flags["min-count"], 10) : undefined;
+  const dryRun = flags["dry-run"] === "true";
+  const useLlm = flags["llm"] === "true";
   try {
-    const report = distillSkills(ctx.store, ctx.root, {
-      minCount,
-      dryRun: flags["dry-run"] === "true",
-    });
+    const report = useLlm
+      ? await distillSkillsWithLlm(ctx.store, ctx.root, {
+          minCount,
+          dryRun,
+          model: flags["model"],
+        })
+      : distillSkills(ctx.store, ctx.root, {
+          minCount,
+          dryRun,
+        });
     for (const c of report.created) {
       console.log(`[skill] ${c.slug} (${c.path}) <- ${c.members.join(", ")}`);
     }
@@ -591,6 +663,34 @@ export async function handleDistillCommand({ flags }: ParsedArgs): Promise<numbe
     if (report.created.length === 0 && report.skippedExisting.length === 0) {
       console.log("No recurring fix patterns found.");
     }
+    return 0;
+  } catch (err: unknown) {
+    return fail(err instanceof Error ? err.message : String(err));
+  }
+}
+
+export async function handleDailySummaryCommand({ flags }: ParsedArgs): Promise<number> {
+  const ctx = requireRoot(flags);
+  if (!ctx) return 1;
+  const useLlm = flags["llm"] === "true";
+  try {
+    const summary = useLlm
+      ? await synthesizeDailySummaryWithLlm(ctx.store, ctx.root, ctx.memoryDir, {
+          date: flags["date"],
+          project: flags["project"],
+          model: flags["model"],
+        })
+      : buildDailySummary(ctx.store, ctx.root, ctx.memoryDir, {
+          date: flags["date"],
+          project: flags["project"],
+        });
+
+    if (flags["json"] === "true") {
+      console.log(JSON.stringify(summary, null, 2));
+      return 0;
+    }
+
+    console.log(summary.markdown.trimEnd());
     return 0;
   } catch (err: unknown) {
     return fail(err instanceof Error ? err.message : String(err));

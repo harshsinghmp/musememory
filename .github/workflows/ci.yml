@@ -100,6 +100,15 @@ jobs:
         # why the BOM has to ask the native module for its own path below:
         # the bundler never reads that file.
         run: bun run build
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # The Node-path regression runs the built bundle under Node's
+          # node:sqlite driver, which needs Node 22.5+.
+          node-version: 24
+      - name: Node SQLite bind regression (built dist)
+        # The main suite runs before Build, so dist/index.js is absent there and
+        # this test's Node path would be skipped. Exercise the shipped bundle.
+        run: bun test --timeout 20000 test/global_cli_bind.test.ts
       - name: SBOM and checksums
         # CycloneDX 1.7 over the runtime dependencies plus the sqlite-vec
         # platform binary, then SHA-256 of the bundle and the BOM. Generated
@@ -145,6 +154,42 @@ jobs:
           INTEGRATION_REF: ${{ github.ref_name }}
         run: bun run scripts/check-landed.ts --integration "$INTEGRATION_REF"
         if: github.event_name == 'push'
+
+  # The agent system under `.agents/` is local-only working state. Existing
+  # tracked files stay in history, but any new or modified `.agents/` path in
+  # a PR or push is rejected so agent state never leaks into commits.
+  agent-context-guard:
+    name: Agent context is local-only
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Reject .agents/ changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            git fetch --no-tags origin "$BASE_REF"
+            CHANGED="$(git diff --name-only "origin/$BASE_REF...HEAD" -- .agents)"
+          elif [ -n "$BEFORE_SHA" ] && git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+            CHANGED="$(git diff --name-only "$BEFORE_SHA..HEAD" -- .agents)"
+          elif git rev-parse --verify HEAD^ >/dev/null 2>&1; then
+            CHANGED="$(git diff --name-only "HEAD^..HEAD" -- .agents)"
+          else
+            CHANGED="$(git diff-tree --root --no-commit-id --name-only -r HEAD -- .agents)"
+          fi
+          if [ -n "$CHANGED" ]; then
+            echo "::error::.agents/ is local-only and must not be committed. Remove these paths from the change set:"
+            printf '%s\n' "$CHANGED"
+            exit 1
+          fi
+          echo "OK: no .agents/ changes in this commit set."
 
   # Compiler platform matrix. TypeScript 7 ships native binaries per OS/arch;
   # the ubuntu test job cannot prove macOS or Windows. This job runs only the

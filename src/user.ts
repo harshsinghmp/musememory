@@ -1,9 +1,10 @@
-import { chmodSync, readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { getGlobalMemoryDir } from "./root.ts";
 import { scanSecrets } from "./secrets.ts";
 import { withStoreLock } from "./lock.ts";
+import { ensurePrivateDirSync, writePrivateFileSync } from "./permissions.ts";
 
 export type UserArchetype = "developer" | "designer" | "marketer" | "casual" | "custom";
 
@@ -251,7 +252,7 @@ export function setUserProfile(memoryDir: string, content: string, options: SetU
   }
 
   if (!existsSync(memoryDir)) {
-    mkdirSync(memoryDir, { recursive: true, mode: 0o700 });
+    ensurePrivateDirSync(memoryDir);
   }
 
   const targetPath = userFilePath(memoryDir);
@@ -270,14 +271,9 @@ export function setUserProfile(memoryDir: string, content: string, options: SetU
       }
     }
 
-    // #512: USER.md describes the person, not the project. Create it 0o600 and
-    // tighten an existing file — `mode` only applies when the file is created.
-    writeFileSync(targetPath, content.trim() + "\n", { encoding: "utf8", mode: 0o600 });
-    try {
-      chmodSync(targetPath, 0o600);
-    } catch {
-      // Best effort: a read-only mount keeps the mode it has.
-    }
+    // #512: USER.md describes the person, not the project. Create it 0o600
+    // and tighten an existing file, while preserving a deliberate shared ACL.
+    writePrivateFileSync(targetPath, content.trim() + "\n", { encoding: "utf8" });
   }, options.lockTimeoutMs !== undefined ? { timeoutMs: options.lockTimeoutMs } : {});
 }
 
@@ -301,7 +297,7 @@ export function initUserProfile(
   }
 
   if (!existsSync(memoryDir)) {
-    mkdirSync(memoryDir, { recursive: true, mode: 0o700 });
+    ensurePrivateDirSync(memoryDir);
   }
 
   const content = isLocal ? LOCAL_USER_TEMPLATE : getDefaultProfile(archetype);

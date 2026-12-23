@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { getGlobalMemoryDir } from "../root.ts";
 import { userFilePath, initUserProfile } from "../user.ts";
 import { detectProviders, runMigration } from "../migrator/index.ts";
+import { importOkfBundle } from "../okf.ts";
 import { getGraphStatus, indexGraph } from "../graph.ts";
 import { isLoopbackHost } from "../net.ts";
 import { requireRoot, usageError, fail, type ParsedArgs } from "./shared.ts";
@@ -194,7 +195,8 @@ export async function handleDoctorCommand({ positional, flags }: ParsedArgs): Pr
   const isGlobal = flags["global"] === "true" || flags["g"] === "true";
   const report = await runDoctor(positional[0], { global: isGlobal });
   printDoctorReport(report);
-  return report.validation.valid ? 0 : 1;
+  const brokenCaps = Boolean(report.capabilities?.hasBrokenInstalled);
+  return report.validation.valid && report.permissions.ok && !brokenCaps ? 0 : 1;
 }
 
 export async function handleUninstallCommand({ positional, flags }: ParsedArgs): Promise<number> {
@@ -311,7 +313,7 @@ export async function handleDetectCommand({ flags }: ParsedArgs): Promise<number
   return 0;
 }
 
-export async function handleMigrateCommand({ positional, flags }: ParsedArgs): Promise<number> {
+export async function handleMigrateCommand({ positional = [], flags = {} }: ParsedArgs): Promise<number> {
   const ctx = requireRoot(flags);
   if (!ctx) return 1;
   let provider = flags["from"] || positional[0];
@@ -319,6 +321,41 @@ export async function handleMigrateCommand({ positional, flags }: ParsedArgs): P
   const dryRun = flags["dry-run"] === "true";
   const overwrite = flags["overwrite"] === "true";
   const project = flags["project"];
+
+  if (provider?.toLowerCase() === "okf") {
+    const bundleDir =
+      flags["from"]?.toLowerCase() === "okf"
+        ? positional[0] || flags["path"] || flags["bundle"]
+        : positional[1] || flags["path"] || flags["bundle"];
+    if (!bundleDir) {
+      return usageError("migrate okf requires <dir>");
+    }
+    try {
+      const receipt = importOkfBundle(ctx.store, bundleDir, {
+        dryRun,
+        overwrite,
+        project,
+      });
+      if (flags["json"] === "true") {
+        console.log(JSON.stringify(receipt, null, 2));
+      } else if (dryRun) {
+        console.log(`[MIGRATE OKF] Dry run complete — no files were written.`);
+        console.log(`  would_import: ${receipt.would_import}`);
+        console.log(`  skipped:      ${receipt.skipped}`);
+        console.log(`  failed:       ${receipt.failed}`);
+        for (const err of receipt.errors) console.error(`  [ERR] ${err}`);
+      } else {
+        console.log(`[MIGRATE OKF] Import complete:`);
+        console.log(`  imported: ${receipt.imported}`);
+        console.log(`  skipped:  ${receipt.skipped}`);
+        console.log(`  failed:   ${receipt.failed}`);
+        for (const err of receipt.errors) console.error(`  [ERR] ${err}`);
+      }
+      return receipt.failed > 0 ? 1 : 0;
+    } catch (err: unknown) {
+      return fail(err instanceof Error ? err.message : String(err));
+    }
+  }
 
   // Interactive provider selection if not specified and stdin is TTY
   if (!provider && !all && process.stdin.isTTY) {
@@ -494,10 +531,11 @@ export async function handleUiCommand({ flags }: ParsedArgs): Promise<number> {
   const ctx = requireRoot(flags);
   if (!ctx) return 1;
   let port: number | undefined = undefined;
-  if (flags["port"]) {
-    const parsed = parseInt(flags["port"], 10);
-    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
-      console.error(`Error: Invalid port "${flags["port"]}". Port must be an integer between 1 and 65535.`);
+  if (flags["port"] !== undefined) {
+    const rawPort = flags["port"].trim();
+    const parsed = /^\d+$/.test(rawPort) ? Number(rawPort) : NaN;
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {
+      console.error(`Error: Invalid port "${flags["port"]}". Port must be an integer between 0 and 65535.`);
       return 1;
     }
     port = parsed;
@@ -726,12 +764,36 @@ export async function handleCompressCommand({ positional, flags }: ParsedArgs): 
   const level = flags["aggressive"] === "true" ? "aggressive" : "light";
   const result = compressPromptContext(text, { level });
 
+  // T-601 / T-602: keep the original and declare the contract in the output.
+  let note = result.note;
+  let recovery: { handle: string; tool: string } | null = null;
+  const ctx = requireRoot(flags);
+  if (ctx && text.trim()) {
+    const { produceShortenedView } = await import("../context/producers.ts");
+    const produced = produceShortenedView(ctx.store, {
+      text,
+      shown: result.compressed,
+      source: "memory_compress",
+      level: result.contract.level,
+      kind: result.contract.level === 1 ? "formatting only" : "repeats only",
+      kept: `kept ${result.compressedTokens} of ${result.originalTokens} tokens`,
+      omitted: result.contract.omitted,
+      declaredFormatting: result.contract.declaredFormatting,
+    });
+    note = produced.note;
+    recovery = produced.handle ? { handle: produced.handle, tool: "memory_more" } : null;
+  }
+
   if (flags["json"] === "true") {
-    console.log(JSON.stringify(result, null, 2));
+    console.log(JSON.stringify({ ...result, note, recovery }, null, 2));
     return 0;
   }
 
   console.log(`[Prompt Compression] Tokens: ${result.originalTokens} ➔ ${result.compressedTokens} (${result.savingsPercent}% savings)\n`);
   console.log(result.compressed);
+  console.log(`\n${note}`);
+  if (recovery) {
+    console.log(`full text: memory_more(handle='${recovery.handle}')`);
+  }
   return 0;
 }

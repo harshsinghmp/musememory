@@ -4,6 +4,7 @@ import { auditMemoryAnchors } from "../anchors/resolver.ts";
 import { detectDocumentationCodeDrift } from "../adrs/drift.ts";
 import { analyzeTechnicalDebt } from "../cognition/tech-debt.ts";
 import { clusterRecurringBugsAndFriction } from "../cognition/clustering.ts";
+import { auditCompressionContracts } from "../context/verify.ts";
 import type { PillarGrade, GateStatus, PillarReport, ProjectHealthReport, HealthScope } from "./types.ts";
 
 function scoreToGrade(score: number): PillarGrade {
@@ -65,7 +66,14 @@ export function evaluateProjectHealth(
     }
   }
 
-  const integrityDeductions = conflictedCount * 25 + expiredCount * 10;
+  // T-605: aggregate the compression-contract audit into the store pillar.
+  // A stored view that does not decode by its declared contract counts as a
+  // store-integrity failure; an empty originals buffer contributes nothing.
+  const compressionAudit = auditCompressionContracts(store, { project: projectFilter });
+  const compressionFailures = compressionAudit.fail;
+
+  const integrityDeductions =
+    conflictedCount * 25 + expiredCount * 10 + compressionFailures * 10;
   const integrityScore = Math.max(0, Math.min(100, 100 - integrityDeductions));
   const integrityRemediations: string[] = [];
 
@@ -74,6 +82,11 @@ export function evaluateProjectHealth(
   }
   if (expiredCount > 0) {
     integrityRemediations.push(`Archive or refresh ${expiredCount} expired active memories`);
+  }
+  if (compressionFailures > 0) {
+    integrityRemediations.push(
+      `Forget or regenerate ${compressionFailures} stored view(s) failing the compression contract audit (memory_audit mode='compression')`,
+    );
   }
 
   const storeIntegrityPillar: PillarReport = {
@@ -87,6 +100,8 @@ export function evaluateProjectHealth(
       conflicted_memories: conflictedCount,
       expired_memories: expiredCount,
       timeless_invariants: timelessCount,
+      compression_contracts_checked: compressionAudit.items.length,
+      compression_contract_failures: compressionFailures,
     },
     remediation_items: integrityRemediations,
   };

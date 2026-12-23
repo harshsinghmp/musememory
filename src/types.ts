@@ -42,6 +42,8 @@ export interface NegativeMemoryDetails {
   reproduction_command?: string;
   evidence_snippet?: string;
   severity?: "low" | "medium" | "high" | "critical";
+  /** T-621: Optional structured command/condition opting this negative lesson into pre-run guard denial. */
+  when?: string;
 }
 
 export interface ObservationEntry {
@@ -339,6 +341,12 @@ export interface MemoryEntry {
   contains_instructions?: boolean;
   /** #515: Per-write provenance (channel, agent, prompt hash, capture time). */
   provenance?: MemoryProvenance;
+  /** T-620: Preserved original body byte count after evidence compaction. */
+  original_bytes?: number;
+  /** T-620: ISO timestamp when bulky body content was compacted. */
+  compacted_at?: string;
+  /** T-621: Optional explicit pre-run command guard trigger pattern. */
+  when?: string;
 }
 
 export type TrustTier = "trusted" | "candidate" | "untrusted" | "T1" | "T2" | "T3" | "T4";
@@ -459,9 +467,16 @@ export type AuditOperation =
   | "regression_strike"
   | "strike_decay"
   | "test_feedback"
-  | "dispute_triggered";
+  | "dispute_triggered"
+  | "policy_apply"
+  | "context_original_put"
+  | "context_original_forget"
+  | "evidence_compact"
+  | "preflight_override"
+  | "knowledge_edit";
 
 export interface AuditEntry {
+  seq?: number;
   timestamp: string;
   operation: AuditOperation;
   entry_id: string;
@@ -524,6 +539,14 @@ export interface SearchOptions {
   workspaceRoot?: string;
   /** T-089: Minimum provenance veracity class or weight threshold (user: 1.0, agent: 0.7, external: 0.5, system: 0.3). */
   minVeracity?: VeracityClass | number;
+  /**
+   * T-610: focus-aware passage selection keep fraction (0 < keep < 1).
+   * Omitted when selection is off; the default when set is applied by callers
+   * that want a focused view.
+   */
+  keep?: number;
+  /** T-610: extra focus text (tool call reason / arguments) appended to the query for passage selection. */
+  focus?: string;
 }
 
 export type VeracityClass = "user" | "agent" | "external" | "system";

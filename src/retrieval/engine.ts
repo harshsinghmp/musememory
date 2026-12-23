@@ -17,6 +17,14 @@ import { searchTree, buildTreeIndex, loadTreeIndex, type TreeSearchResult, type 
 import { hybridSearch, rebuildIndex, saveIndex, indexFilePath, loadIndex, hasVectorIndex, vectorIndexSize } from "../vector.ts";
 import { searchPageIndex, listPageIndexes } from "../pageindex/engine.ts";
 import { isDraftMemory } from "../drafts.ts";
+import { buildIndexExplain } from "./explain.ts";
+import { tokenize } from "./scoring.ts";
+import {
+  INSUFFICIENT_EVIDENCE_MESSAGE,
+  INSUFFICIENT_EVIDENCE_REASON,
+  INSUFFICIENT_EVIDENCE_TEXT,
+  hasContentSimilaritySignal,
+} from "./search_abstention.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
@@ -36,6 +44,10 @@ export interface UnifiedSearchResult {
   fromCache?: boolean;
   confidence_mode?: "confident_match" | "no_confident_match";
   no_confident_match?: boolean;
+  /** T-616: Set when a non-empty query returned zero rows after removing zero-content matches (not a calibrated confidence threshold). */
+  abstention_reason?: "insufficient_evidence";
+  /** T-616: Human-readable explanation when a non-empty query returned zero rows. */
+  message?: string;
   /** T-128: Confident non-draft answers meeting confidence threshold. */
   confident_answers?: ScoredEntry[];
   /** T-128: Draft answers segregated from confident answers. */
@@ -88,8 +100,8 @@ export class RetrievalEngine {
         const docs = listPageIndexes(memoryDir, options.project);
         if (docs.length > 0) {
           const pageResults = searchPageIndex(docs[0], { query, tokenBudget: options.tokenBudget });
-          const mapped: ScoredEntry[] = pageResults.results.map((r) => ({
-            entry: {
+          const mapped: ScoredEntry[] = pageResults.results.map((r) => {
+            const entry = {
               id: r.nodeId,
               title: r.title,
               content: r.summary,
@@ -98,9 +110,22 @@ export class RetrievalEngine {
               type: "discovery" as const,
               created_at: new Date().toISOString(),
               updated_at: new Date().toISOString(),
-            },
-            score: r.score,
-          }));
+            };
+            return {
+              entry,
+              score: r.score,
+              ...(options.explain === true
+                ? {
+                    explain: buildIndexExplain({
+                      scorer: "pageindex",
+                      entry,
+                      score: r.score,
+                      evidence: pageResults.reasoning ?? "pageindex score",
+                    }),
+                  }
+                : {}),
+            };
+          });
           const minScore = options.minScoreThreshold ?? 0.45;
           const confident_answers = mapped.filter((r) => (!query.trim() || r.score >= minScore) && !isDraftMemory(r.entry));
           const draft_answers = mapped.filter((r) => isDraftMemory(r.entry));
@@ -134,7 +159,7 @@ export class RetrievalEngine {
     const hasTree = existsSync(treeDir);
     const memCount = countMemories(store);
 
-    if (mode === "tree" || (mode === "auto" && hasTree && memCount >= 500)) {
+    if (mode === "tree" || (mode === "auto" && options.as_of === undefined && hasTree && memCount >= 500)) {
       try {
         const treeIndex = loadTreeIndex(memoryDir);
         if (treeIndex) {
@@ -151,34 +176,60 @@ export class RetrievalEngine {
             // rewrite it — so a node is only a candidate. Resolve each hit against the live
             // store and return the live entry: tree nodes carry a synthetic `node_…` id and a
             // copied status, which made `memory_read` miss and served erased/superseded rows.
-            const now = Date.now();
+            const now = options.now ?? Date.now();
+            const queryTokens = tokenize(query);
             const mapped: ScoredEntry[] = [];
             for (const sn of treeRes.nodes) {
               const memoryId = sn.node.memoryIds[0];
-              if (!memoryId) continue;
+              if (typeof memoryId !== "string" || memoryId.length === 0) continue;
               const live = store.db ? getMemoryById(store.db, memoryId) : null;
               if (!live) continue;
               if (isTombstoned(store, memoryId)) continue;
               if (!options.includeSuperseded && (live.status === "superseded" || live.status === "rejected")) continue;
               if (!options.includeConflicted && live.status === "conflicted") continue;
               if (!options.includeArchived && live.status === "archived") continue;
-              if (!options.includeExpired && isExpired(live, now)) continue;
-              mapped.push({ entry: live, score: sn.score });
+              const expired = isExpired(live, now);
+              if (!options.includeExpired && expired) continue;
+              if (queryTokens.length > 0 && !hasContentSimilaritySignal(live, queryTokens)) continue;
+              mapped.push({
+                entry: live,
+                score: sn.score,
+                ...(expired ? { expired: true, expired_label: "[EXPIRED]" } : {}),
+                ...(options.explain === true
+                  ? {
+                      explain: buildIndexExplain({
+                        scorer: "tree_index",
+                        entry: live,
+                        score: sn.score,
+                        evidence: `tree shard score (depth=${options.depth ?? "L2"})`,
+                      }),
+                    }
+                  : {}),
+              });
             }
 
             const minScore = options.minScoreThreshold ?? 0.45;
             const confident_answers = mapped.filter((r) => (!query.trim() || r.score >= minScore) && !isDraftMemory(r.entry));
             const draft_answers = mapped.filter((r) => isDraftMemory(r.entry));
             const hasConfidentMatch = confident_answers.length > 0;
+            const insufficientEvidence = query.trim().length > 0 && mapped.length === 0;
             return {
               mode: "tree",
               results: mapped,
               totalTokensUsed: treeRes.tokensUsed,
-              explanation: `Tree search evaluated ${treeRes.shardsSearched} shards with progressive disclosure ${options.depth ?? "L2"}`,
+              explanation: insufficientEvidence
+                ? INSUFFICIENT_EVIDENCE_MESSAGE
+                : `Tree search evaluated ${treeRes.shardsSearched} shards with progressive disclosure ${options.depth ?? "L2"}`,
               stale: isDegraded,
               fromCache: false,
               confidence_mode: hasConfidentMatch ? "confident_match" : "no_confident_match",
               no_confident_match: !hasConfidentMatch,
+              ...(insufficientEvidence
+                ? {
+                    abstention_reason: INSUFFICIENT_EVIDENCE_REASON,
+                    message: INSUFFICIENT_EVIDENCE_TEXT,
+                  }
+                : {}),
               confident_answers,
               draft_answers: draft_answers.length > 0 ? draft_answers : undefined,
             };
@@ -201,7 +252,7 @@ export class RetrievalEngine {
     // backend question, not an index.json file existence check.
     const hasVec = hasVectorIndex(store, memoryDir);
 
-    if (mode === "hybrid" || (mode === "auto" && hasVec && memCount > 100)) {
+    if (mode === "hybrid" || (mode === "auto" && options.as_of === undefined && hasVec && memCount > 100)) {
       try {
         const hybridResults = hybridSearch(store, memoryDir, query, {
           limit: options.limit !== undefined ? clampLimit(options.limit, 10, 200, 1) : 10,
@@ -213,13 +264,21 @@ export class RetrievalEngine {
           includeArchived: options.includeArchived,
           includeExpired: options.includeExpired,
           now: options.now,
+          explain: options.explain === true,
+          requireContentMatch: true,
         });
 
-        if (hybridResults && hybridResults.length > 0) {
-          const mapped: ScoredEntry[] = hybridResults.map((r) => ({
-            entry: r.entry,
-            score: r.score,
-          }));
+        if (hybridResults && (hybridResults.length > 0 || (query.trim().length > 0 && mode === "hybrid"))) {
+          const expiryClock = options.now ?? Date.now();
+          const mapped: ScoredEntry[] = hybridResults.map((r) => {
+            const expired = isExpired(r.entry, expiryClock);
+            return {
+              entry: r.entry,
+              score: r.score,
+              ...(expired ? { expired: true, expired_label: "[EXPIRED]" } : {}),
+              ...(r.explain ? { explain: r.explain } : {}),
+            };
+          });
 
           // T-064 / T-304: check if vector index is stale compared to store memory count
           // Issue #497: read the size from whichever backend is live (vec0 or the snapshot).
@@ -235,18 +294,27 @@ export class RetrievalEngine {
           const confident_answers = mapped.filter((r) => (!query.trim() || r.score >= minScore) && !isDraftMemory(r.entry));
           const draft_answers = mapped.filter((r) => isDraftMemory(r.entry));
           const hasConfidentMatch = confident_answers.length > 0;
+          const insufficientEvidence = query.trim().length > 0 && mapped.length === 0;
 
           return {
             mode: "hybrid",
             results: mapped,
             totalTokensUsed: Math.ceil(mapped.reduce((acc, r) => acc + r.entry.content.length, 0) / 4),
-            explanation: isVectorStale
-              ? `Degraded read: Hybrid BM25 + Vector search retrieved ${mapped.length} entries (vector index is stale)`
-              : `Hybrid BM25 + Vector search retrieved ${mapped.length} entries`,
+            explanation: insufficientEvidence
+              ? INSUFFICIENT_EVIDENCE_MESSAGE
+              : isVectorStale
+                ? `Degraded read: Hybrid BM25 + Vector search retrieved ${mapped.length} entries (vector index is stale)`
+                : `Hybrid BM25 + Vector search retrieved ${mapped.length} entries`,
             stale: isDegraded || isVectorStale,
             fromCache: false,
             confidence_mode: hasConfidentMatch ? "confident_match" : "no_confident_match",
             no_confident_match: !hasConfidentMatch,
+            ...(insufficientEvidence
+              ? {
+                  abstention_reason: INSUFFICIENT_EVIDENCE_REASON,
+                  message: INSUFFICIENT_EVIDENCE_TEXT,
+                }
+              : {}),
             confident_answers,
             draft_answers: draft_answers.length > 0 ? draft_answers : undefined,
           };
@@ -271,9 +339,17 @@ export class RetrievalEngine {
       totalTokensUsed: exact.totalTokensUsed ?? 0,
       stale: isDegraded || fallbackStale || exact.stale,
       fromCache: exact.fromCache ?? false,
-      explanation: fallbackExplanation ?? (isDegraded ? "Degraded read: circuit breaker is open" : undefined),
+      explanation:
+        fallbackExplanation ??
+        (isDegraded
+          ? "Degraded read: circuit breaker is open"
+          : exact.abstention_reason
+            ? INSUFFICIENT_EVIDENCE_MESSAGE
+            : undefined),
       confidence_mode: exact.mode,
       no_confident_match: exact.no_confident_match,
+      ...(exact.abstention_reason ? { abstention_reason: exact.abstention_reason } : {}),
+      ...(exact.message ? { message: exact.message } : {}),
       confident_answers: exact.confident_answers,
       draft_answers: exact.draft_answers,
       as_of: exact.as_of,
@@ -325,6 +401,8 @@ export class RetrievalEngine {
       fromCache: res.fromCache ?? false,
       confidence_mode: res.mode,
       no_confident_match: res.no_confident_match,
+      ...(res.abstention_reason ? { abstention_reason: res.abstention_reason } : {}),
+      ...(res.message ? { message: res.message } : {}),
       as_of: res.as_of,
       undetermined: res.undetermined,
     };

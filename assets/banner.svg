@@ -62,7 +62,7 @@
       rx="25.9" fill="#101624" fill-opacity="0.85" stroke="#f5b455" stroke-opacity="0.34" stroke-width="1.2"/>
     <circle cx="815.6" cy="448.0" r="4.1" fill="#f5b455"/>
     <text x="825.1" y="454.2"
-      font-family="Inter" font-size="17.26984126984127" font-weight="500" fill="#e8ecf8">1,886 tests</text>
+      font-family="Inter" font-size="17.26984126984127" font-weight="500" fill="#e8ecf8">2,295 tests</text>
   </g>
   <rect x="96.0" y="512.0" width="1088.0" height="2.0" fill="url(#rule)" opacity="0.55"/>
   <text x="96.0" y="576.0" font-family="IBM Plex Mono" font-size="19.3" font-weight="500" fill="#9aa5c3">npx musememory connect</text>

@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Store } from "./store.ts";
 import { list, get, deleteEntry } from "./store.ts";
+import { isMemoryLinkedToAnyCase } from "./cases/files.ts";
 import type { MemoryEntry } from "./types.ts";
 import { normalizeText } from "./quality/dedup.ts";
 import { recordAuditEvent } from "./audit.ts";
@@ -287,20 +288,25 @@ export function optimizeStore(store: Store, options: OptimizeOptions = {}): Opti
     }
   }
 
-  const totalPruned = toDeleteNoise.length + toDeleteJunk.length + toDeleteDuplicates.length;
+  // T-625: never prune entries explicitly linked to an evidence case file.
+  const filterUnlinked = (ids: string[]) => ids.filter((id) => !isMemoryLinkedToAnyCase(store, id));
+  const noiseIds = filterUnlinked(toDeleteNoise);
+  const junkIds = filterUnlinked(toDeleteJunk);
+  const dupIds = filterUnlinked(toDeleteDuplicates);
+  const totalPruned = noiseIds.length + junkIds.length + dupIds.length;
 
   if (!options.dryRun) {
     if (store.db) {
       try { store.db.exec("BEGIN TRANSACTION;"); } catch {}
     }
 
-    for (const id of toDeleteNoise) {
+    for (const id of noiseIds) {
       deleteEntry(store, id, "Automated optimize: pruned test assertion noise");
     }
-    for (const id of toDeleteJunk) {
+    for (const id of junkIds) {
       deleteEntry(store, id, "Automated optimize: pruned junk fragment");
     }
-    for (const id of toDeleteDuplicates) {
+    for (const id of dupIds) {
       deleteEntry(store, id, "Automated optimize: pruned duplicate candidate");
     }
 

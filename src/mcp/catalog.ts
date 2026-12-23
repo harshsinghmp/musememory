@@ -62,7 +62,10 @@ export const MCP_TOOL_CATALOG: Tool[] = [
         depth: { type: "string", enum: ["L1", "L2", "L3"], description: "Progressive disclosure tier: L1 = id+title lines, L2 = title+content+tags (default), L3 = full raw entry" },
         tier: { type: "number", description: "Deterministic retrieval tier: 0 (manifest index), 1 (routing set), 2 (bounded bodies, default)" },
         as_of: { type: "string", description: "Bi-temporal point-in-time timestamp (ISO string)" },
+        include_expired: { type: "boolean", description: "Include expired memories (labeled [EXPIRED]; excluded by default)" },
         min_veracity: { description: "Minimum provenance veracity class ('user', 'agent', 'external', 'system') or numerical threshold (1.0, 0.7, 0.5, 0.3)" },
+        keep: { type: "number", description: "T-610: focus-aware passage selection keep fraction (0 < keep < 1, e.g. 0.3); omitted paragraphs are marked with `[… N paragraphs omitted …]`. Omit to return entry bodies whole." },
+        focus: { type: "string", description: "T-610: extra focus text (tool call reason or arguments) blended with the query for passage selection" },
       },
     },
     outputSchema: CONTEXT_OUTPUT_SCHEMA,
@@ -70,7 +73,7 @@ export const MCP_TOOL_CATALOG: Tool[] = [
   {
     name: "search",
     description:
-      "Ranked search over memory entries. `prefilter` (default false) restricts scoring to the FTS5 + vector candidates instead of the whole store: lower latency on large stores, but a memory neither index surfaces is scored as a zero-match, so it can miss results the full scan would rank — leave it off unless you measure the recall you need",
+      "Ranked search over memory entries. Non-empty queries drop zero-content matches before applying `limit` (not a calibrated confidence threshold). `prefilter` (default false) restricts scoring to the FTS5 + vector candidates instead of the whole store: lower latency on large stores, but a memory neither index surfaces is scored as a zero-match, so it can miss results the full scan would rank — leave it off unless you measure the recall you need",
     inputSchema: {
       type: "object",
       properties: {
@@ -81,6 +84,7 @@ export const MCP_TOOL_CATALOG: Tool[] = [
         token_budget: { type: "number", description: "Maximum token budget to consume" },
         include_superseded: { type: "boolean" },
         include_conflicted: { type: "boolean", description: "Include memories flagged conflicted by the contradiction engine (excluded by default — known potential falsehoods)" },
+        include_expired: { type: "boolean", description: "Include expired memories (labeled [EXPIRED]; excluded by default)" },
         hybrid: { type: "boolean", description: "Use the offline vector+BM25 index (requires 'memory reindex'); falls back to live scoring when absent" },
         type: { type: "string" },
         status: { type: "string" },
@@ -89,6 +93,10 @@ export const MCP_TOOL_CATALOG: Tool[] = [
         at_time: { type: "string", description: "Temporal point-in-time timestamp (default-excludes superseded entries)" },
         min_veracity: { description: "Minimum provenance veracity class ('user', 'agent', 'external', 'system') or numerical threshold (1.0, 0.7, 0.5, 0.3)" },
         prefilter: { type: "boolean", description: "Opt-in candidate prefilter (default false): score only FTS5 + vector candidates instead of the whole store. Faster on large stores, but a memory neither index surfaces is ranked as a zero-match (baseApplicability 0, -0.35 penalty) and can be missed — a recall/latency trade-off, not an exact optimisation" },
+        keep: { type: "number", description: "T-610: focus-aware passage selection keep fraction (0 < keep < 1, e.g. 0.3); omitted paragraphs are marked with `[… N paragraphs omitted …]`. Omit to return entries whole." },
+        focus: { type: "string", description: "T-610: extra focus text (tool call reason or arguments) blended with the query for passage selection" },
+        shared_budget: { type: "boolean", description: "T-611: score all passages of all recalled memories on one scale and fill a single shared `keep`/`token_budget` budget, grouping kept passages under `[source: memory://entry/<id>]` with a level-3 footer (empty memories, repeated passages, recovery handle). No-gain returns the results unchanged." },
+        explain: { type: "boolean", description: "T-615: attach deterministic per-signal score breakdowns (evidence, weight, raw score, contribution, snippet truncation, provenance availability) to each hit without changing ranking." },
       },
       required: ["query"],
     },
@@ -199,7 +207,7 @@ export const MCP_TOOL_CATALOG: Tool[] = [
   {
     name: "memory_recall",
     description:
-      "Recall active and confirmed memories for a query, with verification levels and related graph links. `prefilter` (default false) restricts scoring to the FTS5 + vector candidates instead of the whole store: lower latency on large stores, but a memory neither index surfaces is scored as a zero-match, so it can miss results the full scan would rank — leave it off unless you measure the recall you need",
+      "Recall active and confirmed memories for a query, with verification levels and related graph links. Non-empty queries drop zero-content matches before applying `limit` (not a calibrated confidence threshold). `prefilter` (default false) restricts scoring to the FTS5 + vector candidates instead of the whole store: lower latency on large stores, but a memory neither index surfaces is scored as a zero-match, so it can miss results the full scan would rank — leave it off unless you measure the recall you need",
     inputSchema: {
       type: "object",
       properties: {
@@ -210,11 +218,17 @@ export const MCP_TOOL_CATALOG: Tool[] = [
         token_budget: { type: "number", description: "Maximum token budget to consume" },
         include_superseded: { type: "boolean" },
         include_conflicted: { type: "boolean", description: "Include memories flagged conflicted by the contradiction engine (excluded by default — known potential falsehoods)" },
+        include_expired: { type: "boolean", description: "Include expired memories (labeled [EXPIRED]; excluded by default)" },
         type: { type: "string" },
         status: { type: "string" },
         verified: { type: "boolean" },
+        as_of: { type: "string", description: "Bi-temporal point-in-time timestamp (ISO string)" },
         min_veracity: { description: "Minimum provenance veracity class ('user', 'agent', 'external', 'system') or numerical threshold (1.0, 0.7, 0.5, 0.3)" },
         prefilter: { type: "boolean", description: "Opt-in candidate prefilter (default false): score only FTS5 + vector candidates instead of the whole store. Faster on large stores, but a memory neither index surfaces is ranked as a zero-match (baseApplicability 0, -0.35 penalty) and can be missed — a recall/latency trade-off, not an exact optimisation" },
+        keep: { type: "number", description: "T-610: focus-aware passage selection keep fraction (0 < keep < 1, e.g. 0.3); omitted paragraphs are marked with `[… N paragraphs omitted …]`. Omit to return entries whole." },
+        focus: { type: "string", description: "T-610: extra focus text (tool call reason or arguments) blended with the query for passage selection" },
+        shared_budget: { type: "boolean", description: "T-611: score all passages of all recalled memories on one scale and fill a single shared `keep`/`token_budget` budget, grouping kept passages under `[source: memory://entry/<id>]` with a level-3 footer (empty memories, repeated passages, recovery handle). No-gain returns the results unchanged." },
+        explain: { type: "boolean", description: "T-615: attach deterministic per-signal score breakdowns (evidence, weight, raw score, contribution, snippet truncation, provenance availability) to each hit without changing ranking." },
       },
       required: ["query"],
     },
@@ -359,6 +373,11 @@ export const MCP_TOOL_CATALOG: Tool[] = [
         operation: { type: "string" },
         entry_id: { type: "string" },
         limit: { type: "number" },
+        mode: {
+          type: "string",
+          enum: ["compression"],
+          description: "T-605: 'compression' verifies every stored original's view against its declared contract",
+        },
       },
     },
     outputSchema: MEMORY_AUDIT_OUTPUT_SCHEMA,
@@ -1146,6 +1165,22 @@ export const MCP_TOOL_CATALOG: Tool[] = [
         session_id: { type: "string", description: "Optional session ID" },
         agent: { type: "string", description: "Optional agent name" },
         dir: { type: "string", description: "Optional project workspace directory path" },
+        pre_compaction_context: {
+          type: "string",
+          description: "Optional: full pre-compaction context stored as a recoverable original; the handoff lists its handle",
+        },
+        tool_results: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              label: { type: "string" },
+              text: { type: "string" },
+            },
+            required: ["label", "text"],
+          },
+          description: "Optional: oversized tool results stored as recoverable originals",
+        },
       },
       required: ["high_level_goal", "current_architecture", "completed_tasks", "open_tasks", "next_concrete_task"],
     },
@@ -1825,6 +1860,63 @@ export const MCP_TOOL_CATALOG: Tool[] = [
         },
       },
       required: ["public_key"],
+    },
+  },
+  {
+    name: "memory_more",
+    description:
+      "Read-only: recover part of a shortened output by handle — page lines, grep with context, ask 'about' for omitted paragraphs, or read structured JSON via item/record/field/path",
+    inputSchema: {
+      type: "object",
+      properties: {
+        handle: { type: "string", description: "16-char handle shown in a [muse: level N, ...] note" },
+        start_line: { type: "number", description: "1-based line to start a page at (default 1)" },
+        max_lines: { type: "number", description: "Lines per page (default 60, max 200)" },
+        grep: { type: "string", description: "Case-insensitive text to find; returns matches with 2 lines before / 3 after" },
+        about: { type: "string", description: "Focus text; returns only paragraphs the shortened view did not already show" },
+        item: { type: "number", description: "For JSON originals: index of the array item to return" },
+        record: { type: "string", description: "For JSON originals: 'KEY VALUE' to find the one matching item" },
+        field: { type: "string", description: "For JSON originals: list distinct values of a field across items (empty lists all fields)" },
+        path: { type: "string", description: "For JSON originals: select a value, e.g. $.items[2].tags" },
+      },
+      required: ["handle"],
+    },
+  },
+  {
+    name: "memory_describe",
+    description: "Read-only: return the full catalog entry (description and input schema) for one MCP tool",
+    inputSchema: {
+      type: "object",
+      properties: {
+        tool: { type: "string", description: "Tool name, e.g. memory_capture" },
+      },
+      required: ["tool"],
+    },
+  },
+  {
+    name: "memory_query",
+    description:
+      "Read-only: run exact SQL (SELECT, WITH, EXPLAIN, table_info PRAGMA) or shortcuts (count, find, grep, contains) over round-trip-verified frames of a stored original. Empty SQL lists tables, columns, and examples.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        handle: { type: "string", description: "16-char handle shown in a [muse: level N, ...] note" },
+        sql: { type: "string", description: "Read-only SQL or shortcut (count/find/grep). Omit or leave empty to list tables." },
+      },
+      required: ["handle"],
+    },
+  },
+  {
+    name: "memory_preflight",
+    description:
+      "Read-only: check a proposed shell command against confirmed negative lessons before running it (allow|warn|deny). Never executes the command; deny requires opt-in guard tag/when and hooks.preflight='deny'.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        command: { type: "string", description: "Shell command to check before running" },
+        agent: { type: "string", description: "Optional caller agent identifier" },
+      },
+      required: ["command"],
     },
   },
 ];

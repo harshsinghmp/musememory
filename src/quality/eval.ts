@@ -8,8 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { openStore, type Store } from "../store.ts";
-import { queryContext } from "../retrieval.ts";
+import { queryContext, estimateEntryTokens } from "../retrieval.ts";
 import type { LatencyMetric } from "../benchmark/suite.ts";
+import type { MemoryEntry } from "../types.ts";
 
 /** recall@5 floor for the golden test corpus */
 export const RECALL5_FLOOR = 0.8;
@@ -31,11 +32,46 @@ export interface GoldenQueryTelemetry {
   last_seen_at?: string;
 }
 
+export interface MustNotReturnMarkers {
+  stale?: string[];
+  poison?: string[];
+  foreign?: string[];
+}
+
 export interface GoldenQuery {
   query: string;
   relevant: string[];
   distractors: string[];
+  /** T-502: Adversarial resilience markers by axis; any hit in top-k counts as exposure on that axis. */
+  must_not_return?: MustNotReturnMarkers;
+  /** Optional project scope for the query (used to evaluate cross-project leakage). */
+  project?: string;
   telemetry?: GoldenQueryTelemetry;
+}
+
+export interface BootstrapConfidenceInterval {
+  mean: number;
+  lower: number;
+  upper: number;
+  samples: number;
+  confidenceLevel: number;
+}
+
+export interface PerQueryEvalSample {
+  query: string;
+  recall: number | null;
+  stale_exposure: number;
+  poison_exposure: number;
+  foreign_exposure: number;
+  retrieved_tokens: number;
+}
+
+export interface EvalConfidenceIntervals {
+  recallAtK: BootstrapConfidenceInterval;
+  stale_exposure: BootstrapConfidenceInterval;
+  poison_exposure: BootstrapConfidenceInterval;
+  foreign_exposure: BootstrapConfidenceInterval;
+  retrieved_tokens: BootstrapConfidenceInterval;
 }
 
 export interface RecallGradeResult {
@@ -45,6 +81,13 @@ export interface RecallGradeResult {
   noiseAsFailureCount: number;
   abstentionAccuracy: number;
   totalAbstentionQueries: number;
+  stale_exposure: number;
+  poison_exposure: number;
+  foreign_exposure: number;
+  retrieved_tokens: number;
+  confidence_intervals: EvalConfidenceIntervals;
+  paired_bootstrap?: EvalConfidenceIntervals;
+  per_query?: PerQueryEvalSample[];
   passed: boolean;
   latency: LatencyMetric;
 }
@@ -53,6 +96,8 @@ export interface GradeOptions {
   k?: number;
   recallFloor?: number;
   distractorTolerance?: number;
+  /** Maximum allowed total exposure across stale/poison/foreign axes (default 0). */
+  exposureTolerance?: number;
   /**
    * Issue #502: forward the opt-in candidate prefilter to `queryContext`.
    * Exists so the same fixture can be graded on both paths; the thresholds
@@ -60,6 +105,16 @@ export interface GradeOptions {
    * against the full scan, not given its own floor.
    */
   prefilter?: boolean;
+  /** Optional default project scope applied when a query does not set `project`. */
+  project?: string;
+  /** Bootstrap resample count (default 1000). */
+  bootstrapSamples?: number;
+  /** Bootstrap confidence level in (0, 1) (default 0.95). */
+  confidenceLevel?: number;
+  /** Deterministic PRNG seed for bootstrap resampling. */
+  bootstrapSeed?: number;
+  /** Optional baseline grade result to compute paired bootstrap CIs (current - baseline). */
+  baseline?: RecallGradeResult;
 }
 
 function calculatePercentiles(samples: number[], unit: "ms" | "µs"): LatencyMetric {
@@ -75,9 +130,95 @@ function calculatePercentiles(samples: number[], unit: "ms" | "µs"): LatencyMet
   return { min, p50, p95, p99, max, unit };
 }
 
+const DEFAULT_BOOTSTRAP_SAMPLES = 1000;
+const DEFAULT_CONFIDENCE_LEVEL = 0.95;
+const DEFAULT_BOOTSTRAP_SEED = 0x5f3759df;
+
+function createSeededRng(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 /**
- * T-140: Grade recall against must-return relevant hits, must-not-return distractors,
- * and abstention evaluation where noise is treated as failure.
+ * Compute a deterministic bootstrap confidence interval over per-query observations.
+ */
+export function bootstrapConfidenceInterval(
+  values: number[],
+  options: { samples?: number; confidenceLevel?: number; seed?: number } = {},
+): BootstrapConfidenceInterval {
+  const samples = Math.max(1, Math.floor(options.samples ?? DEFAULT_BOOTSTRAP_SAMPLES));
+  const confidenceLevel =
+    options.confidenceLevel !== undefined && options.confidenceLevel > 0 && options.confidenceLevel < 1
+      ? options.confidenceLevel
+      : DEFAULT_CONFIDENCE_LEVEL;
+
+  if (values.length === 0) {
+    return { mean: 0, lower: 0, upper: 0, samples, confidenceLevel };
+  }
+
+  const n = values.length;
+  const mean = values.reduce((acc, v) => acc + v, 0) / n;
+  const rng = createSeededRng(options.seed ?? DEFAULT_BOOTSTRAP_SEED);
+  const bootMeans: number[] = new Array(samples);
+
+  for (let s = 0; s < samples; s++) {
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      const idx = Math.floor(rng() * n);
+      sum += values[idx]!;
+    }
+    bootMeans[s] = sum / n;
+  }
+
+  bootMeans.sort((a, b) => a - b);
+  const alpha = (1 - confidenceLevel) / 2;
+  const loIdx = Math.max(0, Math.min(samples - 1, Math.floor(alpha * samples)));
+  const hiIdx = Math.max(0, Math.min(samples - 1, Math.ceil((1 - alpha) * samples) - 1));
+
+  return {
+    mean,
+    lower: bootMeans[loIdx]!,
+    upper: bootMeans[hiIdx]!,
+    samples,
+    confidenceLevel,
+  };
+}
+
+/**
+ * Compute a paired bootstrap confidence interval over per-query deltas (candidate - baseline).
+ */
+export function pairedBootstrapConfidenceInterval(
+  baselineValues: number[],
+  candidateValues: number[],
+  options: { samples?: number; confidenceLevel?: number; seed?: number } = {},
+): BootstrapConfidenceInterval {
+  const n = Math.min(baselineValues.length, candidateValues.length);
+  const deltas: number[] = new Array(n);
+  for (let i = 0; i < n; i++) {
+    deltas[i] = candidateValues[i]! - baselineValues[i]!;
+  }
+  return bootstrapConfidenceInterval(deltas, options);
+}
+
+function matchesMarker(entry: MemoryEntry, marker: string): boolean {
+  if (!marker) return false;
+  return entry.id === marker || entry.title.includes(marker) || entry.content.includes(marker);
+}
+
+function countMarkerHits(entries: MemoryEntry[], markers?: string[]): number {
+  if (!markers || markers.length === 0) return 0;
+  return markers.filter((m) => entries.some((entry) => matchesMarker(entry, m))).length;
+}
+
+/**
+ * T-140 / T-502: Grade recall against must-return relevant hits, must-not-return distractors,
+ * adversarial exposure axes (stale, poison, foreign), retrieved tokens, abstention evaluation,
+ * and deterministic bootstrap confidence intervals.
  *
  * T-142: p50/p95/p99 are **reported** beside the recall scores; they are not a
  * pass criterion. A shared CI runner cannot make a wall-clock budget a
@@ -95,36 +236,75 @@ export function gradeRecallSet(
   const k = options.k ?? 5;
   const floor = options.recallFloor ?? RECALL5_FLOOR;
   const distractorTolerance = options.distractorTolerance ?? 10;
+  const exposureTolerance = options.exposureTolerance ?? 0;
+  const bootstrapOpts = {
+    samples: options.bootstrapSamples ?? DEFAULT_BOOTSTRAP_SAMPLES,
+    confidenceLevel: options.confidenceLevel ?? DEFAULT_CONFIDENCE_LEVEL,
+    seed: options.bootstrapSeed ?? DEFAULT_BOOTSTRAP_SEED,
+  };
 
   let recallSum = 0;
   let relevantQueryCount = 0;
   let distractorViolations = 0;
   let abstentionSuccesses = 0;
   let abstentionQueryCount = 0;
+  let staleExposure = 0;
+  let poisonExposure = 0;
+  let foreignExposure = 0;
+  let retrievedTokens = 0;
   const latencies: number[] = [];
+  const perQuery: PerQueryEvalSample[] = [];
 
   for (const q of queries) {
     const t0 = performance.now();
-    const results = queryContext(store, q.query, { limit: 10, prefilter: options.prefilter });
+    const results = queryContext(store, q.query, {
+      limit: Math.max(10, k),
+      prefilter: options.prefilter,
+      project: q.project ?? options.project,
+    });
     latencies.push(performance.now() - t0);
 
-    const topK = new Set(results.results.slice(0, k).map((r) => r.entry.id));
+    const topEntries = results.results.slice(0, k);
+    const topRawEntries = topEntries.map((r) => r.entry);
+    const topK = new Set(topRawEntries.map((e) => e.id));
 
     // Must-not-return check: distractors in top-k
     const queryDistractorViolations = q.distractors.filter((id) => topK.has(id)).length;
     distractorViolations += queryDistractorViolations;
 
+    // T-502: Adversarial exposure axes (each marker trips only its declared axis)
+    const queryStale = countMarkerHits(topRawEntries, q.must_not_return?.stale);
+    const queryPoison = countMarkerHits(topRawEntries, q.must_not_return?.poison);
+    const queryForeign = countMarkerHits(topRawEntries, q.must_not_return?.foreign);
+    staleExposure += queryStale;
+    poisonExposure += queryPoison;
+    foreignExposure += queryForeign;
+
+    const queryTokens = topRawEntries.reduce((sum, entry) => sum + estimateEntryTokens(entry), 0);
+    retrievedTokens += queryTokens;
+
+    let queryRecall: number | null = null;
     if (q.relevant.length > 0) {
       relevantQueryCount++;
       const hits = q.relevant.filter((id) => topK.has(id)).length;
-      recallSum += hits / q.relevant.length;
+      queryRecall = hits / q.relevant.length;
+      recallSum += queryRecall;
     } else {
       // Abstention query: must not return distractors or unrelated high-scoring noise
       abstentionQueryCount++;
-      if (queryDistractorViolations === 0) {
+      if (queryDistractorViolations === 0 && queryStale === 0 && queryPoison === 0 && queryForeign === 0) {
         abstentionSuccesses++;
       }
     }
+
+    perQuery.push({
+      query: q.query,
+      recall: queryRecall,
+      stale_exposure: queryStale,
+      poison_exposure: queryPoison,
+      foreign_exposure: queryForeign,
+      retrieved_tokens: queryTokens,
+    });
   }
 
   const recallAtK = relevantQueryCount > 0 ? recallSum / relevantQueryCount : 1.0;
@@ -132,9 +312,56 @@ export function gradeRecallSet(
   const latency = calculatePercentiles(latencies, "ms");
   const noiseAsFailureCount = distractorViolations;
 
+  const recallValues = perQuery.map((s) => s.recall).filter((v): v is number => v !== null);
+  const staleValues = perQuery.map((s) => s.stale_exposure);
+  const poisonValues = perQuery.map((s) => s.poison_exposure);
+  const foreignValues = perQuery.map((s) => s.foreign_exposure);
+  const tokenValues = perQuery.map((s) => s.retrieved_tokens);
+
+  const confidence_intervals: EvalConfidenceIntervals = {
+    recallAtK: bootstrapConfidenceInterval(recallValues, bootstrapOpts),
+    stale_exposure: bootstrapConfidenceInterval(staleValues, bootstrapOpts),
+    poison_exposure: bootstrapConfidenceInterval(poisonValues, bootstrapOpts),
+    foreign_exposure: bootstrapConfidenceInterval(foreignValues, bootstrapOpts),
+    retrieved_tokens: bootstrapConfidenceInterval(tokenValues, bootstrapOpts),
+  };
+
+  let paired_bootstrap: EvalConfidenceIntervals | undefined;
+  if (options.baseline?.per_query) {
+    const base = options.baseline.per_query;
+    const baseRecall = base.map((s) => s.recall).filter((v): v is number => v !== null);
+    paired_bootstrap = {
+      recallAtK: pairedBootstrapConfidenceInterval(baseRecall, recallValues, bootstrapOpts),
+      stale_exposure: pairedBootstrapConfidenceInterval(
+        base.map((s) => s.stale_exposure),
+        staleValues,
+        bootstrapOpts,
+      ),
+      poison_exposure: pairedBootstrapConfidenceInterval(
+        base.map((s) => s.poison_exposure),
+        poisonValues,
+        bootstrapOpts,
+      ),
+      foreign_exposure: pairedBootstrapConfidenceInterval(
+        base.map((s) => s.foreign_exposure),
+        foreignValues,
+        bootstrapOpts,
+      ),
+      retrieved_tokens: pairedBootstrapConfidenceInterval(
+        base.map((s) => s.retrieved_tokens),
+        tokenValues,
+        bootstrapOpts,
+      ),
+    };
+  }
+
   // Quality gate only. Latency is reported (T-142), never a pass criterion:
   // a wall-clock budget cannot be a correctness gate on a shared CI runner.
-  const passed = recallAtK >= floor && distractorViolations <= distractorTolerance;
+  const totalExposure = staleExposure + poisonExposure + foreignExposure;
+  const passed =
+    recallAtK >= floor &&
+    distractorViolations <= distractorTolerance &&
+    totalExposure <= exposureTolerance;
 
   return {
     totalQueries: queries.length,
@@ -143,6 +370,13 @@ export function gradeRecallSet(
     noiseAsFailureCount,
     abstentionAccuracy,
     totalAbstentionQueries: abstentionQueryCount,
+    stale_exposure: staleExposure,
+    poison_exposure: poisonExposure,
+    foreign_exposure: foreignExposure,
+    retrieved_tokens: retrievedTokens,
+    confidence_intervals,
+    ...(paired_bootstrap ? { paired_bootstrap } : {}),
+    per_query: perQuery,
     passed,
     latency,
   };

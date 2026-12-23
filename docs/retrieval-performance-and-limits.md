@@ -86,7 +86,7 @@ const safeLimit = clampLimit(params.limit, 5, 50, 1);
 Retrieval payloads return explicit provenance metadata so LLMs understand context freshness:
 ```json
 {
-  "results": [...],
+  "results": [],
   "source": "live",
   "stale": false,
   "from_cache": false,

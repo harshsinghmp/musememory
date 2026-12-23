@@ -26,24 +26,28 @@
 
 ## 📋 Phase 1 — Requested (backlog)
 
-Incoming community proposals, agent adapters and feature requests pending sprint triage.
+Incoming proposals and tracked work. The backlog is **zero** as of 2026-12-02; the 4.0 shelf
+records the deliberate deferrals rather than leaving them as untriaged issues.
 
-- [ ] Production-grade showcase demo — re-record a high-fidelity terminal demo reflecting v3.0.0 capabilities (failure attribution, `HOT.md` compounding, memory branch/checkout, MCP context recall)
-- [ ] Multi-agent consensus verification protocol (cross-agent memory agreement)
-- [ ] Continuous background memory compaction and pruning cron
-- [ ] Export to a local GGUF embedding index
+- [x] **#610** — dispatch split complete: `dispatch.ts` 1,894 → 77 lines, 132 cases across six domain modules.
+- [x] **#506** — `store.ts` 2,916 → 1,981 and `retrieval.ts` 2,568 → 1,103 behind stable facades.
+- [x] **#498** — shared serving gates + one candidate module; ranking defaults held by ADR-014 on evidence.
+- [x] **#612** — memory-row write contract; other tables keep their own SQL by decision.
+- [ ] **4.0 shelf** — #496 (verb core), #497 (local embedder), #499 (HLC/Merkle sync), #494 (SDK-blocked `server/discover`), plus multi-scale temporal rollups. Not scheduled; each reopens only with the precondition in ADR-016.
 
 ## 📅 Phase 2 — Planned
 
-Confirmed high-leverage features scheduled for upcoming sprints.
-
-- [ ] **Temporal compounding** — multi-scale day → week → quarter wiki rollups and the `.memory/HOT.md` cache
+- *(none — no confirmed feature is waiting on this line.)*
 
 ## ⚡ Phase 3 — In progress
 
-Currently under active development on dedicated feature branches.
+- *(none — the architecture target is complete.)*
 
-- *(none — sprint SOW-200 completed and shipped)*
+> **Closed as decided (2026-12-02):** #612 (the memory-row write contract is the boundary), #500
+> (no consumer for OKF/MIF), #502 (candidate stage of #498), #503 (needs a local model), #496/#497/#499
+> (4.0 shelf), #494 (SDK-blocked), and #39/#40/#41/#43/#44 (speculative, duplicate, or
+> daemon-dependent).
+
 
 ## 🔐 Cryptographic agility and the post-quantum migration
 
@@ -136,6 +140,8 @@ intent per symbol before removing.
 
 | Milestone / feature | Shipped release / tracker |
 | :--- | :--- |
+| **Architecture target** — dispatch/store/retrieval facades and one memory-row write contract | post-3.6.0 · #610, #506, #613, #623, #624 |
+| **Retrieval seams** — shared serving gates, opt-in union/additive, one candidate module | v3.6.0 · #602, #603, #606 |
 | **Tiered retrieval engine** — deterministic Tier 0 (manifest), Tier 1 (invariants), Tier 2 (bounded bodies) knapsack retrieval | shipped v1.11.0 |
 | **Provenance and claim ledgers** — direct memory citations with `[RAW]`, `[FETCH]`, `[SEARCH]` and `[INFER]` confidence tagging | shipped v1.11.0 |
 | **Frozen context snapshots** — immutable SHA-256 state tracking for reproducible agent execution | shipped v1.11.0 |
