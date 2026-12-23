@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-24
+
 ### Fixed
 - **POSIX ACL-safe shared store permissions (`src/permissions.ts`, `src/root.ts`, `src/doctor.ts`, MCP error paths).** Fixed shared multi-user stores becoming inaccessible after #512: creation under a parent with a default ACL now uses ACL-compatible modes, `chmod` tightening skips paths with extended or default ACLs, private store writes go through ACL-aware helpers, `musememory doctor` reports ACL mask mismatches and missing effective access with the exact path and safe `setfacl` repair and exits non-zero, MCP `EACCES`/`EPERM` failures return that diagnosis instead of a bare errno, and docs warn that `chmod 0700`/`0600` rewrites POSIX ACL masks. Covered by `test/permissions.test.ts`.
 - **Prevent `releaseStoreLock` and stale-lock reaping TOCTOU races (`src/lock.ts`).** Stopped `releaseStoreLock` from unlinking `.lock` when `readLockInfo` returns `null` (empty/unparseable mid-write window after `openSync("wx")`), switched lock nonces to `randomUUID()`, and serialized stale-lock reaping behind a `.lock.reap` guard that re-verifies the lock's nonce/PID (or unparseable inode/age) before unlinking so a preempted waiter can no longer break a new holder's live lock. Added regression tests in `test/store_lock.test.ts`.
