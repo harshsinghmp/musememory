@@ -55,16 +55,18 @@ The daemon provides a high-throughput, Server-Sent Events (SSE) event bus runnin
 - **Graceful Signal Handling**: Listens for `SIGINT` (Ctrl+C) and `SIGTERM`, shuts down listening sockets, and exits cleanly with status 0.
 
 ### Pillar 2: Hardened Upgrade & CI Verification (`memory upgrade`)
-The upgrade CLI offers predictable exit codes designed for both human terminals and automated CI/CD pipelines:
-- **`memory upgrade --check`**: Queries the registry. Returns `0` if up to date; returns `1` if the registry cannot be reached or version resolution fails.
-- **`--fail-on-update` / `--strict`**: Returns `1` if an update is available, allowing CI pipelines to enforce current toolchains.
-- **5-Stage Gamified ASCII Progress Matrix**: Featuring an animated panda progress loader across 5 verification levels:
-  1. *Vibeguard Security Audit*: Verifies zero leaked credentials in `CURRENT.md` and `USER.md`.
-  2. *Package Manager Sync*: Detects `bun`, `npm`, `pnpm`, or `yarn`.
-  3. *Synaptic Storage Alignment*: Verifies schemas and self-heals missing directories.
+The upgrade CLI upgrades the global CLI, `~/.memory/`, every known project store, and owning Bun lockfiles in one run (`--global` / `--global-only` limits the run to global only), with predictable exit codes for both human terminals and CI/CD pipelines:
+- **`memory upgrade --check`**: Read-only check across the global CLI, registered/discovered project stores (schemas & POSIX ACLs), and Bun lockfiles (never writes SQLite WAL/SHM sidecars). Exits `1` if the registry cannot be reached; otherwise advisory (`0`).
+- **`--fail-on-update` / `--strict`**: Turns stale CLI versions, stale project lockfiles, outdated schemas, missing/unreadable registered projects, or ACL/permission failures into exit code `1`.
+- **Re-Exec & Recursion Guard**: After upgrading the global package, re-execs the newly installed binary with `MUSE_UPGRADE_REEXEC=1` so store migrations run with the new release code without recursing.
+- **POSIX ACL-Safe Repair**: Inspects stores before writing, never calls `chmod`/`chown`, repairs masks only when the current user has authority, and otherwise reports exact `getfacl`/`setfacl` remediation while continuing healthy targets.
+- **5-Stage Progress Matrix**:
+  1. *Vibeguard Security Audit*: Verifies zero leaked credentials in readable `CURRENT.md` and `USER.md`.
+  2. *Package Manager & Bun Lockfile Sync*: Detects `bun`, `npm`, `pnpm`, or `yarn` for global CLI and refreshes owning `bun.lock`/`bun.lockb` via `bun update musememory@latest` (once per workspace root).
+  3. *Synaptic Storage Alignment*: Migrates schemas and self-heals missing files using ACL-safe modes.
   4. *Agent Auto-Wiring*: Connects detected platforms (`cursor`, `claude-code`, etc.).
-  5. *Cognitive Ascendance Complete*: Final storage verification.
-- **Truthful Error Surfacing**: `RepairResult.errors` captures and logs warnings instead of swallowing exceptions.
+  5. *Per-Target Summary*: Reports scope, path, CLI version before/after, schema status, lockfile status, errors, and remediation.
+- **Truthful Error Surfacing**: `RepairResult.errors` and per-target `errorKind`/`remediation` capture failures instead of swallowing exceptions; exits `1` if any required target fails.
 
 ### Pillar 3: Reasoning Tree PageIndex (`pageindex`)
 Token-budget-aware hierarchical navigation over large Markdown document structures:
@@ -98,28 +100,32 @@ curl -N http://localhost:31338/events
 ```
 
 ### Checking for Updates in CI
-Enforce that CI runs on the latest version of musememory:
+Enforce that CI runs on the latest version of musememory (including project lockfiles, store schemas, and store permissions):
 
 ```bash
-# Check if update is available; fail CI if outdated
+# Check global CLI, known project stores, and Bun lockfiles; fail CI if outdated or inaccessible
 memory upgrade --check --strict
 
-# Or standard silent check
+# Alias for --strict
+memory upgrade --check --fail-on-update
+
+# Or standard advisory check (still exits 1 if the npm registry cannot be reached)
 memory upgrade --check
 ```
 
 ### Performing Self-Healing Upgrades
-Upgrade your local workstation with dry-run protection or live level-up:
+Upgrade the complete installation (global CLI + `~/.memory/` + all known project stores + owning Bun lockfiles) with dry-run protection:
 
 ```bash
-# Preview upgrade actions without making changes
+# Preview all upgrade actions without making any writes (no installs, lockfile edits, or rewiring)
 memory upgrade --dry-run
 
-# Run full self-healing upgrade (per-project: repair local constraints, AST indexing & git hooks)
+# Upgrade global CLI, global store, every known project store, and stale Bun lockfiles in one run
 memory upgrade
 
-# Run global workstation upgrade (targets ~/.memory/, user personas & agent platforms)
-memory upgrade --global
+# Restrict upgrade to the global CLI and ~/.memory/ only
+memory upgrade --global-only
+# (alias: memory upgrade --global)
 ```
 
 ---

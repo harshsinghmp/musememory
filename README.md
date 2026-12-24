@@ -20,7 +20,7 @@
 ![AST Graph](https://img.shields.io/badge/AST-CodeGraph_%26_Graphify-orange?style=for-the-badge&logo=diagram-project&logoColor=white)
 ![Architecture](https://img.shields.io/badge/Storage-Zero--Daemon_%2F_Local--First-0D9488?style=for-the-badge)
 
-![CI Tests](https://img.shields.io/badge/Tests-2301%20Passed-brightgreen?style=for-the-badge&logo=checkmarx)
+![CI Tests](https://img.shields.io/badge/Tests-2312%20Passed-brightgreen?style=for-the-badge&logo=checkmarx)
 ![Security](https://img.shields.io/badge/Security-Vibeguard_Zero--Leak-DC2626?style=for-the-badge&logo=shield)
 ![Agent Coverage](https://img.shields.io/badge/Agents-Majority%20Supported-4F46E5?style=for-the-badge&logo=openai)
 ![License](https://img.shields.io/badge/License-MIT-9333EA?style=for-the-badge)
@@ -425,13 +425,12 @@ curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/script
 ```
 
 #### What `memory upgrade` automatically handles:
-1. **Package Manager Auto-Detection**: Detects whether your workstation runs `bun`, `npm`, `pnpm`, or `yarn` and updates to the latest release without redundant downgrades.
-2. **Global vs. Per-Project Scoping**:
-   - **Per-Project (`memory upgrade`)**: Operates on `./.memory/`. Repairs local constraints (`CURRENT.md`), project user persona overrides (`USER.md`), re-indexes AST code symbols via CodeGraph/Graphify, and installs Git pre-commit transcript harvesting hooks.
-   - **Global (`memory upgrade --global`)**: Operates on `~/.memory/`. Re-aligns sovereign master profiles (`USER.md`), validates machine-wide constraints, updates global SQLite schemas, heals `~/.local/bin` symlinks, and auto-wires all detected agent platforms workstation-wide.
-3. **Self-Healing Storage Repair**: Recovers missing `.memory/`, `CURRENT.md` constraints, or `USER.md` persona files if corrupted or deleted.
-4. **Coding Agent Re-Discovery**: Scans for newly installed coding agents (Cursor, Claude Code, Windsurf, OpenCode, Codex, Gemini CLI, Hermes, and the rest of the mainstream field) and auto-wires them with zero permissions.
-5. **AST Symbol Graph Re-Indexing**: Re-synchronizes CodeGraph/Graphify symbol caches under `.memory/graph-symbols.json`.
+1. **Complete Installation by Default**: A plain `memory upgrade` / `memory update` upgrades the global CLI/package, the global memory store (`~/.memory`), and every known project store (from `~/.config/musememory/projects.json` / `MUSE_PROJECTS_REGISTRY` plus bounded current-workspace discovery, deduplicated by resolved store path) in one run. It re-execs the newly installed binary for the store phase (guarded by `MUSE_UPGRADE_REEXEC=1`) so SQLite migrations run with the new release code.
+2. **Global-Only Opt-In (`--global` / `--global-only`)**: Limit the run to the global CLI package and `~/.memory/` only, skipping project stores and project lockfiles.
+3. **Package Manager & Bun Lockfile Sync**: Detects `bun`, `npm`, `pnpm`, or `yarn` for the global CLI, and refreshes every owning `bun.lock` / `bun.lockb` (once per workspace root) for projects that declare a registry dependency on `musememory` via `bun update musememory@latest` — never hand-editing lockfile text and never touching unrelated dependencies or projects without a lockfile.
+4. **POSIX ACL-Safe Repair & Diagnostics**: Inspects each store with `inspectMemoryPermissions` before writing. Never calls `chmod` or `chown` on shared stores. Repairs ACL masks only when the current user has authority; otherwise leaves the store untouched, reports the exact `getfacl`/`setfacl` remediation, continues upgrading healthy targets, and exits nonzero.
+5. **CI & Dry-Run Safety**: `--dry-run` makes zero writes (no installs, lockfile updates, store migrations, hooks, or agent rewiring). `--check --strict` / `--check --fail-on-update` checks the global CLI, project lockfiles, store schemas, and permissions read-only and exits nonzero when updates or fixes are needed. Missing or unreadable registered projects are reported explicitly instead of silently dropped.
+6. **Self-Healing & Agent Auto-Wiring**: Recovers missing `memories/`, `CURRENT.md`, or `USER.md` files (using ACL-safe creation modes), migrates SQLite schemas, re-indexes AST code symbols, installs Git pre-commit hooks, and auto-wires detected coding agents.
 
 ---
 
@@ -471,7 +470,7 @@ memory optimize
 # Scan and migrate legacy stores (30+ memory engines; run `memory migrate --list`)
 memory migrate
 
-# Check for updates without applying (exits 0 if up to date, 1 if update available)
+# Check for updates read-only (exits 0 when reachable; add --strict / --fail-on-update to exit 1 when outdated or fixes are needed)
 memory upgrade --check
 ```
 
@@ -815,7 +814,7 @@ memory user set "- Prefers TypeScript, Bun, and ultra terse responses"
 
 ```bash
 bun install
-bun test          # 2301 pass, 0 fail, 137469 assertions across 341 files
+bun test          # 2312 pass, 0 fail, 137569 assertions across 342 files
 bun run typecheck # 0 static type errors
 bun run build     # Clean bundled distribution build (dist/index.js)
 ```

@@ -18,7 +18,7 @@ Usage:
 
 Core Memory Lifecycle Commands:
   install [dir]                 Run interactive onboarding wizard & auto-wire installed agents
-  upgrade / update [--check]    Auto-fetch latest release, self-heal, and sync agent platforms
+  upgrade / update [--check [--strict|--fail-on-update]] [--dry-run] [--global|--global-only] [--force] Upgrade global CLI, global store, all known project stores & owning Bun lockfiles (--global for global only)
   doctor [dir]                  Run comprehensive ecosystem health diagnostic
   uninstall [agent] [--purge]   Disconnect agents and optionally purge .memory data
   init [dir]                    Initialize .memory/ in workspace or current dir
