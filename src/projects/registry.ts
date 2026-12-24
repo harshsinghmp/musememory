@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { findProjectRoot, getGlobalMemoryDir } from "../root.ts";
@@ -24,8 +24,9 @@ export interface ProjectListEntry {
   scope: "global" | "project";
   registered: boolean;
   discovered: boolean;
-  status: "ready" | "missing";
+  status: "ready" | "missing" | "unreadable";
   memoryCount: number;
+  error?: string;
 }
 
 const MEMORY_DIR_NAMES = [".memory", ".musememory", ".muse-memory"] as const;
@@ -69,22 +70,78 @@ export function saveProjectsRegistry(
   writePrivateFileSync(registryPath, JSON.stringify(registry, null, 2) + "\n", { encoding: "utf8" });
 }
 
+function isAccessError(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException | undefined)?.code;
+  return code === "EACCES" || code === "EPERM";
+}
+
+function canonicalPathKey(targetPath: string): string {
+  const resolved = resolve(targetPath);
+  try {
+    return realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
 /**
  * Read-only store inspection: never creates `.memory/` or opens SQLite.
  */
-export function inspectProjectStore(memoryDir: string): { status: "ready" | "missing"; memoryCount: number } {
-  if (!existsSync(memoryDir)) {
+export function inspectProjectStore(
+  memoryDir: string,
+): { status: "ready" | "missing" | "unreadable"; memoryCount: number; error?: string } {
+  try {
+    lstatSync(memoryDir);
+  } catch (err) {
+    if (isAccessError(err)) {
+      return {
+        status: "unreadable",
+        memoryCount: 0,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
     return { status: "missing", memoryCount: 0 };
   }
+
+  // Verify the store root itself can be listed before inspecting memories/.
+  try {
+    readdirSync(memoryDir);
+  } catch (err) {
+    if (isAccessError(err)) {
+      return {
+        status: "unreadable",
+        memoryCount: 0,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+
   const memoriesDir = join(memoryDir, "memories");
-  if (!existsSync(memoriesDir)) {
+  try {
+    lstatSync(memoriesDir);
+  } catch (err) {
+    if (isAccessError(err)) {
+      return {
+        status: "unreadable",
+        memoryCount: 0,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
     return { status: "ready", memoryCount: 0 };
   }
+
   try {
     const entries = readdirSync(memoriesDir);
     const count = entries.filter((f) => f.endsWith(".yaml") || f.endsWith(".yml")).length;
     return { status: "ready", memoryCount: count };
-  } catch {
+  } catch (err) {
+    if (isAccessError(err)) {
+      return {
+        status: "unreadable",
+        memoryCount: 0,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
     return { status: "ready", memoryCount: 0 };
   }
 }
@@ -279,17 +336,19 @@ export function listProjects(options: {
   const byMemoryDir = new Map<string, ProjectListEntry>();
 
   for (const p of reg.projects) {
-    const key = resolve(p.memoryDir);
-    const stats = inspectProjectStore(key);
+    const resolvedDir = resolve(p.memoryDir);
+    const key = canonicalPathKey(resolvedDir);
+    const stats = inspectProjectStore(resolvedDir);
     byMemoryDir.set(key, {
       name: p.name,
       path: resolve(p.path),
-      memoryDir: key,
+      memoryDir: resolvedDir,
       scope: p.scope,
       registered: true,
       discovered: false,
       status: stats.status,
       memoryCount: stats.memoryCount,
+      ...(stats.error ? { error: stats.error } : {}),
     });
   }
 
@@ -300,21 +359,23 @@ export function listProjects(options: {
       scanRoots: options.scanRoots,
     });
     for (const d of discovered) {
-      const key = resolve(d.memoryDir);
+      const resolvedDir = resolve(d.memoryDir);
+      const key = canonicalPathKey(resolvedDir);
       const existing = byMemoryDir.get(key);
       if (existing) {
         existing.discovered = true;
       } else {
-        const stats = inspectProjectStore(key);
+        const stats = inspectProjectStore(resolvedDir);
         byMemoryDir.set(key, {
           name: d.name,
           path: d.path,
-          memoryDir: key,
+          memoryDir: resolvedDir,
           scope: d.scope,
           registered: false,
           discovered: true,
           status: stats.status,
           memoryCount: stats.memoryCount,
+          ...(stats.error ? { error: stats.error } : {}),
         });
       }
     }
