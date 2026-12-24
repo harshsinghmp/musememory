@@ -853,3 +853,161 @@ export function diagnosePermissionError(
 export function formatMemoryAccessError(err: unknown, memoryDir: string): string | null {
   return diagnosePermissionError(err, memoryDir)?.message ?? null;
 }
+
+export interface AclRepairResult {
+  repaired: boolean;
+  commandsRun: string[];
+  failed: Array<{ path: string; command: string; error: string }>;
+  unauthorizedPaths: string[];
+  skippedReason?: string;
+}
+
+/**
+ * True when the current process is allowed to modify POSIX ACLs on `targetPath`
+ * (either root or the owner of the path).
+ */
+export function canRepairAcl(targetPath: string, inspection?: AclInspection): boolean {
+  if (process.platform === "win32" || typeof process.getuid !== "function") return false;
+  const uid = process.getuid();
+  if (uid === 0) return true;
+  let ownerUid = inspection?.ownerUid;
+  if (ownerUid === undefined) {
+    try {
+      ownerUid = statSync(targetPath).uid;
+    } catch {
+      return false;
+    }
+  }
+  return uid === ownerUid;
+}
+
+/** True when a permissions report contains POSIX ACL mask / shared-access issues. */
+export function isAclIssueReport(report: MemoryPermissionsReport): boolean {
+  return report.issues.some((issue) => issue.kind === "acl_mask");
+}
+
+/**
+ * Format exact host-side `getfacl`/`setfacl` remediation for a store report,
+ * explicitly forbidding `chmod`/`chown` on shared stores.
+ */
+export function formatAclRemediation(memoryDir: string, report: MemoryPermissionsReport): string {
+  const target = resolve(memoryDir);
+  const lines: string[] = [];
+  lines.push(`Inspect ACLs: getfacl -p -n ${shellQuote(target)}`);
+  const fixes = Array.from(new Set(report.issues.map((issue) => issue.fix).filter(Boolean)));
+  for (const fix of fixes) {
+    lines.push(`Run as store owner/admin: ${fix}`);
+  }
+  const hasMaskIssue = report.issues.some((issue) => issue.kind === "acl_mask");
+  const hasDefaultFix = fixes.some((f) => f.includes("setfacl -d"));
+  if (hasMaskIssue && !hasDefaultFix) {
+    lines.push(
+      `Restore default ACL mask on directories: find ${shellQuote(target)} -type d -exec setfacl -d -m m::rwx {} +`,
+    );
+  }
+  if (!hasMaskIssue && fixes.length === 0) {
+    lines.push(
+      `Grant access for '${report.currentUser}': setfacl -R -m u:${report.currentUser}:rwX -m m::rwX ${shellQuote(target)}`,
+    );
+    lines.push(
+      `Set default ACL on directories: find ${shellQuote(target)} -type d -exec setfacl -d -m u:${report.currentUser}:rwX -m m::rwX {} +`,
+    );
+  }
+  lines.push(
+    "Do NOT run 'chmod 0700', 'chmod 0600', or 'chown' on a shared store — chmod rewrites the POSIX ACL mask and hides named-user grants.",
+  );
+  return lines.join("\n");
+}
+
+/**
+ * Safely repair POSIX ACL mask mismatches on paths owned by the current user
+ * (or root) using `setfacl`. Never calls `chmod` or `chown`, and never touches
+ * paths owned by another user.
+ */
+export function repairAclMasksSync(memoryDir: string): AclRepairResult {
+  const target = resolve(memoryDir);
+  const commandsRun: string[] = [];
+  const failed: Array<{ path: string; command: string; error: string }> = [];
+  const unauthorizedPaths: string[] = [];
+
+  if (process.platform === "win32") {
+    return {
+      repaired: false,
+      commandsRun,
+      failed,
+      unauthorizedPaths,
+      skippedReason: "POSIX ACL repair is not supported on Windows.",
+    };
+  }
+
+  const tree = inspectAclTree(target);
+  if (!tree.available) {
+    return {
+      repaired: false,
+      commandsRun,
+      failed,
+      unauthorizedPaths,
+      skippedReason: "getfacl is not available on this host.",
+    };
+  }
+
+  const pendingFixes: Array<{ path: string; args: string[]; command: string; inspection: AclInspection }> = [];
+  for (const inspection of tree.inspections.values()) {
+    for (const mismatch of aclMaskMismatches(inspection)) {
+      const args = mismatch.scope === "default"
+        ? ["-d", "-m", `m::${mismatch.requiredMask}`, "--", mismatch.path]
+        : ["-m", `m::${mismatch.requiredMask}`, "--", mismatch.path];
+      pendingFixes.push({
+        path: mismatch.path,
+        args,
+        command: `setfacl ${mismatch.scope === "default" ? "-d " : ""}-m m::${mismatch.requiredMask} ${shellQuote(mismatch.path)}`,
+        inspection,
+      });
+    }
+  }
+
+  if (pendingFixes.length === 0) {
+    return {
+      repaired: false,
+      commandsRun,
+      failed,
+      unauthorizedPaths,
+      skippedReason: "No repairable POSIX ACL mask mismatches found.",
+    };
+  }
+
+  for (const fix of pendingFixes) {
+    if (!canRepairAcl(fix.path, fix.inspection)) {
+      if (!unauthorizedPaths.includes(fix.path)) unauthorizedPaths.push(fix.path);
+      continue;
+    }
+    const res = spawnSync("setfacl", fix.args, { encoding: "utf8" });
+    if (res.error) {
+      failed.push({
+        path: fix.path,
+        command: fix.command,
+        error: res.error.message,
+      });
+      continue;
+    }
+    if (res.status !== 0) {
+      failed.push({
+        path: fix.path,
+        command: fix.command,
+        error: (res.stderr || `setfacl exited with status ${res.status}`).trim(),
+      });
+      continue;
+    }
+    commandsRun.push(fix.command);
+  }
+
+  return {
+    repaired: commandsRun.length > 0 && failed.length === 0 && unauthorizedPaths.length === 0,
+    commandsRun,
+    failed,
+    unauthorizedPaths,
+    ...(unauthorizedPaths.length > 0
+      ? { skippedReason: `Current process lacks ownership/authority to modify ACLs on ${unauthorizedPaths.length} path(s).` }
+      : {}),
+  };
+}

@@ -149,7 +149,7 @@ Full matrix: [`cli-reference.md`](./cli-reference.md).
 | `--project <name>` | Scopes a write to a project. Required by `capture`, `propose`, `harvest`. |
 | `--token-budget <n>` | Hard ceiling on returned tokens. The engine never exceeds it. |
 | `--limit <n>` | Maximum candidates. Clamped by the engine, not by the caller. |
-| `--global` | Operates on `~/.memory/` instead of `.memory/`. |
+| `--global` | Operates on `~/.memory/` instead of `.memory/` (on `upgrade`/`update`, restricts the run to the global CLI and `~/.memory/`; alias: `--global-only`). |
 | `--dry-run` | Required default for destructive operations; nothing is written. |
 | `--harness <name>` | Opt-in for harness-specific config paths (e.g. `claude` → `~/.claude*`). Without it, those paths are reported as skipped and nothing is written. |
 
