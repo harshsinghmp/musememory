@@ -14,6 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.7.1] - 2026-12-24
+
+### Fixed
+- **Unified global + project upgrade with Bun lockfile sync and POSIX ACL safety (`src/cli/upgrade.ts`, `src/permissions.ts`, `src/projects/registry.ts`).** Plain `musememory upgrade` / `musememory update` previously updated only the global CLI and one store (leaving project `bun.lock` files stale at older versions and failing without per-store ACL diagnostics). It now upgrades the global CLI, `~/.memory/`, every known project store (registry + bounded discovery, deduplicated by canonical path), and owning `bun.lock` / `bun.lockb` workspace roots via `bun update musememory@latest` in one run, with explicit `--global` / `--global-only` opt-in for global-only scope. After upgrading the global package it re-execs the newly installed binary with `MUSE_UPGRADE_REEXEC=1` so schema migrations run with the new code. ACL-damaged stores are inspected via `inspectMemoryPermissions` before writing, never touched with `chmod`/`chown`, repaired only when owned by the current user/root, and otherwise reported with exact `getfacl`/`setfacl` remediation while healthy targets still succeed. Missing or unreadable registered projects are surfaced explicitly (`status: "unreadable"` in `src/projects/registry.ts`). `--dry-run` makes zero writes and `--check --strict` / `--check --fail-on-update` checks project lockfiles, read-only SQLite schemas, and ACLs. Covered by `test/upgrade_unified.test.ts` (11 tests).
+
+### Changed
+- **Documentation and CLI help synced for `v3.7.1` (`src/cli.ts`, `docs/cli-reference.md`, `README.md`, `docs/daemon-and-observability.md`, `docs/agent-reference.md`, `llms.txt`, `claims.json`).** Updated upgrade help text, behavior documentation, read-only `--check` exit-code semantics, `llms.txt` version (`3.6.0` → `3.7.1`), and published test counts (`2312` tests across `342` files).
+
+**Full Changelog**: https://github.com/harshsinghmp/musememory/compare/v3.7.0...v3.7.1
+
 ## [3.7.0] - 2026-12-24
 
 ### Fixed
