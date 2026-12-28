@@ -12,7 +12,7 @@
     "llms": "bun run scripts/build-llms-txt.ts"
   },
   "dependencies": {
-    "astro": "7.5.2",
+    "astro": "7.5.3",
     "sql.js": "1.17.0"
   },
   "devDependencies": {
