@@ -71,8 +71,8 @@ pub fn site_stylesheet() -> str {
       --accent-secondary-soft: rgb(14 116 144 / 10%);
       --accent-success: #047857;
       --accent-success-soft: rgb(4 120 87 / 10%);
-      --accent-warning: #b45309;
-      --accent-warning-soft: rgb(180 83 9 / 11%);
+      --accent-warning: #92400e;
+      --accent-warning-soft: rgb(146 64 14 / 11%);
       --accent-danger: #b91c1c;
       --accent-danger-soft: rgb(185 28 28 / 10%);
       --shadow-sm: 0 1px 2px rgb(15 23 42 / 8%);

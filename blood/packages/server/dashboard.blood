@@ -23,6 +23,7 @@ pub fn studio_stylesheet() -> str {
       padding-block: var(--space-2xs);
     }
     .studio-header__brand { display: inline-flex; align-items: center; gap: 0.55rem; font-weight: 700; font-size: var(--text-base); }
+    .studio-header__title { margin: 0; font-size: var(--text-base); font-weight: 700; line-height: 1.2; }
     .studio-header__actions { display: flex; align-items: center; gap: var(--space-xs); flex-wrap: wrap; }
 
     .kpi-grid {
@@ -216,7 +217,7 @@ pub fn render_studio_dashboard_html(cfg: ServerConfig) -> str {
       <header class="studio-header">
         <div class="container studio-header__inner">
           <div class="studio-header__brand">
-            <span>musememory Studio</span>
+            <h1 class="studio-header__title">musememory Studio</h1>
             <span class="site-nav__badge">blood · $profile</span>
             <span class="pill" id="sse-pill" aria-live="polite">Connecting…</span>
           </div>

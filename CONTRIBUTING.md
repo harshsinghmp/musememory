@@ -13,6 +13,14 @@ Run in this order, end-to-end:
 
 Then update CHANGELOG.md, this file, and credits as needed (behavioral changes, dependencies, contributors, process changes).
 
+## Pre-release documentation sync checklist
+Before cutting any release (`v4.x.x` or later), verify and update in order:
+1. Single source of truth for the Blood port: [`blood/README.md`](./blood/README.md) (no duplicate planning/watch docs).
+2. Root [`README.md`](./README.md) quick start (`curl` installer works without cloning), uninstall block, and measured claims.
+3. [`CHANGELOG.md`](./CHANGELOG.md) entry matching the target tag (never rewrite released history).
+4. Generated docs regenerated from source if CLI/MCP surface changed (never hand-edit `docs/cli-reference.md`, `docs/agent-capabilities.md`, `docs/mcp-tool-matrix.json`, or `claims.json`).
+5. Run gates: `bun test test/marketing_claims.test.ts`, `bun run docs:check`, `bun run attribution:check`, `bun run agents:check`, `bun run changelog:check`, and `cd blood && blood check --all-errors && blood lint && blood test`.
+
 ## Commit format
 `<type>(<scope>): <summary>` with Why / What / Verification blocks. English only. No secrets — ever (see `.agents/standards/security-vibeguard.md`).
 

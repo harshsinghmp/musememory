@@ -28,6 +28,17 @@
 
 ## Quick start (60 seconds)
 
+### `v4.x` standalone binary (Pure Blood, zero runtime dependencies)
+
+No Node, Bun, npm, or repo clone required:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh | sh
+musememory doctor
+```
+
+> **Note:** `v4.0.0` binaries publish on the first `v4.*` release tag (Draft PR #668). Until then, install the current stable `v3.7.1` below.
+
 ### Current stable (`v3.7.1`, TypeScript/Bun)
 
 ```bash
@@ -37,14 +48,7 @@ npx musememory doctor    # check store layout, schemas, ACLs, and wiring
 
 Requires Node.js >= 18 or Bun >= 1.2. No account, no API key, no config file, no background service.
 
-### Upcoming `v4.x` (Pure Blood native binary, Draft PR #668)
-
-`v4.x` replaces the TypeScript/Bun runtime with a standalone **6.1 MB** native binary (**no Node, Bun, or npm needed**). Preview status, upgrade guarantees, and the full change log live in one file: **[`blood/README.md`](./blood/README.md)**.
-
-```bash
-# Once v4.0.0 is released (verify checksums fail-closed):
-sh blood/install.sh --dry-run
-```
+Full details on the `v4.x` rewrite and upgrade guarantee live in one file: **[`blood/README.md`](./blood/README.md)**.
 
 ---
 
@@ -205,11 +209,20 @@ Test suite baseline (`v3.7.1`, `bun test`):
 
 ## Clean uninstall
 
+### Single command (removes CLI, symlinks, and agent wiring — keeps your memories)
+
 ```bash
-memory disconnect all                  # remove MCP wiring from agents
-npm uninstall -g musememory            # or: rm -f ~/.local/bin/musememory ~/.local/bin/memory
-# Optional: remove stored memories
-rm -rf .memory ~/.memory
+(command -v memory >/dev/null 2>&1 && memory disconnect all || true) && \
+rm -f "${HOME}/.local/bin/musememory" "${HOME}/.local/bin/memory" && \
+(command -v npm >/dev/null 2>&1 && npm uninstall -g musememory 2>/dev/null || true) && \
+(command -v bun >/dev/null 2>&1 && bun remove -g musememory 2>/dev/null || true) && \
+echo "Uninstalled musememory. Verify: command -v memory musememory"
+```
+
+To also delete all stored project and global memories (irreversible):
+
+```bash
+rm -rf .memory "${HOME}/.memory"
 ```
 
 ---
