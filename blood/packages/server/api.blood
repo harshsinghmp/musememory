@@ -118,27 +118,6 @@ priv fn run_streamable_mcp(cfg: ServerConfig, body: str) -> (u16, str)
     }
 }
 
-priv fn format_studio_placeholder_html(cfg: ServerConfig) -> str {
-    """
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-      <meta charset="utf-8" />
-      <meta name="viewport" content="width=device-width, initial-scale=1" />
-      <title>musememory Studio (Pure Blood API)</title>
-    </head>
-    <body>
-      <main>
-        <h1>musememory Studio API (Pure Blood)</h1>
-        <p>Engine: Blood 0.0.26 | Profile: ${muse.core.Profile.as_str(cfg.profile)} | Schema: v1 (${muse.core.BLOOD_SCHEMA_VERSION})</p>
-        <p>Endpoints: <a href="/api/health">/api/health</a>, <a href="/api/stats">/api/stats</a>, <a href="/api/memories">/api/memories</a>, <a href="/api/profiles">/api/profiles</a>, <a href="/api/events">/api/events</a>, <code>POST /mcp</code></p>
-        <p>Note: Full responsive Studio Dashboard UI redesign (using <code>muse-design</code> &amp; <code>muse-webdev</code>) is scheduled for Phase 4.</p>
-      </main>
-    </body>
-    </html>
-    """
-}
-
 /// Pure security + route handler for Studio `/api/*`, SSE `/api/events`, and Streamable HTTP `/mcp`.
 pub fn route_request(
     cfg: ServerConfig,
@@ -184,7 +163,16 @@ pub fn route_request(
             status: 200,
             content_type: "text/html; charset=utf-8",
             allow_origin: allow_orig,
-            body: format_studio_placeholder_html(cfg),
+            body: render_studio_dashboard_html(cfg),
+        }
+    }
+
+    if method == "GET" && path == "/studio.css" {
+        return ApiReply {
+            status: 200,
+            content_type: "text/css; charset=utf-8",
+            allow_origin: allow_orig,
+            body: full_studio_css(),
         }
     }
 

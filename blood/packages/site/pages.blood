@@ -1,0 +1,281 @@
+namespace muse.site
+
+/// Canonical list of all 52 supported AI agent platform IDs (kept in sync with `src/agents/registry.ts`).
+pub fn site_agent_ids() -> Vec<str> {
+    [
+        "claude-code", "cursor", "antigravity", "windsurf", "codex", "gemini-cli",
+        "hermes", "opencode", "claw-code", "pi", "openhands", "open-interpreter",
+        "oh-my-openagent", "cline", "goose", "aider", "codewhale", "continue",
+        "reasonix", "deepagents", "crush", "qwen-code", "kilo-code", "grok-build",
+        "roo-code", "swe-agent", "jcode", "prime-agent", "plandex", "mimo-code",
+        "trae-agent", "kimi-cli", "letta-code", "openclaw", "nanobot", "zeroclaw",
+        "nanoclaw", "picoclaw", "ironclaw", "nullclaw", "moltis", "warp",
+        "github-copilot", "command-code", "ante", "pool", "auggie", "nanocoder",
+        "tau", "san", "waveloom", "openharness",
+    ]
+}
+
+/// 1. Homepage (Jakub Czakon 7-Block Developer Homepage).
+pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
+    let docs_url = site_url("/docs")
+    let play_url = site_url("/playground")
+    let arch_svg = render_architecture_svg()
+    let body = """
+    <section class="hero">
+      <span class="hero__eyebrow">Local-first · Zero daemons · Pure Blood v${claims.blood_version}</span>
+      <h1 class="hero__title">Memory that stays on your machine.</h1>
+      <p class="hero__lead">Persistent, secret-scanned, read/write-separated memory for ${claims.agent_platforms} AI coding agents. One ${claims.blood_binary_mb} native binary, ${claims.blood_cold_start_ms} cold start, ${claims.mcp_tools} lean MCP tools, and ${claims.mcp_profiles} safe profiles.</p>
+      <div class="hero__install">
+        <code>npx -y musememory@latest connect opencode</code>
+        <button class="btn btn--sm no-print" type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText('npx -y musememory@latest connect opencode')">Copy</button>
+      </div>
+      <div class="hero__actions">
+        <a class="btn btn--primary" href="$docs_url">Read the Docs</a>
+        <a class="btn" href="$play_url">Try Wasm Playground</a>
+        <a class="btn" href="https://github.com/harshsinghmp/musememory">Star on GitHub</a>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2 class="section__title">Architecture &amp; Local Boundary</h2>
+      <p class="section__lead">Every read-only MCP tool compiles with zero write capability. Secrets are blocked before touching SQLite or Markdown.</p>
+      <figure class="figure">
+        $arch_svg
+        <figcaption class="figure__caption">Figure 1 — Typed-effect layered architecture from 52 AI agent clients to the ACL-safe .memory/ store.</figcaption>
+      </figure>
+    </section>
+
+    <section class="section">
+      <h2 class="section__title">Measured Proof</h2>
+      <div class="card-grid">
+        <article class="card"><span class="card__kicker">MCP Surface</span><p class="card__value">${claims.mcp_tools} tools</p><p class="card__body">7 read-only, 4 write, 1 isolated destructive gate across ${claims.mcp_profiles} profiles.</p></article>
+        <article class="card"><span class="card__kicker">Native Binary</span><p class="card__value">${claims.blood_binary_mb}</p><p class="card__body">Stripped x86-64 ELF binary with embedded Studio HTTP/SSE API.</p></article>
+        <article class="card"><span class="card__kicker">Cold Start</span><p class="card__value">${claims.blood_cold_start_ms}</p><p class="card__body">Down from 310.4 ms TS/Bun cold open; zero background daemons.</p></article>
+        <article class="card"><span class="card__kicker">Vibeguard</span><p class="card__value">${claims.credential_rules} rules</p><p class="card__body">Fail-closed inline credential scanner covering AI keys, GitHub, AWS, DB URLs.</p></article>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2 class="section__title">3-Step Quickstart</h2>
+      <div class="card-grid">
+        <article class="card"><span class="card__kicker">Step 1</span><h3 class="card__title">Connect</h3><pre class="code-block"><code>memory connect opencode</code></pre></article>
+        <article class="card"><span class="card__kicker">Step 2</span><h3 class="card__title">Check Health &amp; ACLs</h3><pre class="code-block"><code>memory doctor --json</code></pre></article>
+        <article class="card"><span class="card__kicker">Step 3</span><h3 class="card__title">Upgrade Zero-Loss</h3><pre class="code-block"><code>memory upgrade --dry-run</code></pre></article>
+      </div>
+    </section>
+    """
+    render_page("Local-first memory for AI coding agents", "Pure Blood local-first memory engine with 12 lean MCP tools and 52 agent connectors.", "/", body, claims)?
+}
+
+/// 2. Docs page (12 lean tools, 3 profiles, ACL-safe multi-user guide, upgrade contract).
+pub fn render_docs_page(claims: SiteClaims) -> str fails { html.Error } {
+    let rows = std.bytes.Bytes.new()
+    for spec in muse.core.lean_tools() {
+        let (cls_name, pill_cls) = match spec.safety {
+            .ReadOnly => ("RO", "pill pill--ok"),
+            .Write => ("W", "pill pill--warn"),
+            .Destructive => ("DEST", "pill pill--danger"),
+        }
+        let profs = match spec.safety {
+            .ReadOnly => "readonly, core, full",
+            .Write => "core, full",
+            .Destructive => "full",
+        }
+        rows.push_str("<tr><td class=\"data-table__td\"><code>${spec.name}</code></td><td class=\"data-table__td\"><span class=\"$pill_cls\">$cls_name</span></td><td class=\"data-table__td\">$profs</td><td class=\"data-table__td\">${spec.summary}</td></tr>")
+    }
+    let rows_html = rows.into_str_lossy()
+    let lc_svg = render_lifecycle_svg()
+    let body = """
+    <section class="section" style="margin-top:0">
+      <h1 class="section__title">Documentation</h1>
+      <p class="section__lead">Forward-only contract: ${claims.mcp_tools} read/write-separated MCP tools, ${claims.mcp_profiles} profiles, POSIX ACL safety, and zero-loss <code>memory upgrade</code>.</p>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th class="data-table__th">Tool</th><th class="data-table__th">Safety</th><th class="data-table__th">Profiles</th><th class="data-table__th">Scope</th></tr></thead>
+          <tbody>$rows_html</tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2 class="section__title">7-State Memory Lifecycle</h2>
+      <figure class="figure">
+        $lc_svg
+        <figcaption class="figure__caption">Figure 2 — Compiler-checked lifecycle transitions enforced by muse.cognition.</figcaption>
+      </figure>
+    </section>
+
+    <section class="section">
+      <h2 class="section__title">Shared Multi-User Stores (POSIX ACLs)</h2>
+      <p class="section__lead">Never run <code>chmod 0700</code> or <code>0600</code> on a POSIX ACL-shared <code>.memory/</code> directory — it collapses the ACL mask and locks out peer agents. The Pure Blood engine pre-creates database and sidecar files with mode <code>0666</code> and atomic writes with <code>0666</code> so parent default ACL masks stay intact.</p>
+      <pre class="code-block"><code>setfacl -R -m u:openbot:rwX .memory
+    find .memory -type d -exec setfacl -d -m u:openbot:rwX,u:harsh:rwX {} +
+    find .memory -type d -exec setfacl -m m::rwx {} +
+    find .memory -type f -exec setfacl -m m::rw- {} +</code></pre>
+    </section>
+
+    <section class="section">
+      <h2 class="section__title">Security &amp; Crypto Disclosure</h2>
+      <p class="card__body">Blood <code>${claims.blood_version}</code> marks its built-in <code>std.crypto</code> and TLS packages unaudited. SHA-256 matches Node/OpenSSL byte-for-byte, and <code>musememory doctor</code> surfaces this disclosure explicitly on every health check until Blood completes an external audit.</p>
+    </section>
+    """
+    render_page("Documentation", "Lean 12-tool MCP contract, 3 profiles, POSIX ACL safety, and zero-loss upgrade docs.", "/docs", body, claims)?
+}
+
+/// 3. Compare page (TS/Bun vs Pure Blood).
+pub fn render_compare_page(claims: SiteClaims) -> str fails { html.Error } {
+    let body = """
+    <section class="section" style="margin-top:0">
+      <h1 class="section__title">TypeScript/Bun vs Pure Blood</h1>
+      <p class="section__lead">Measured comparison from the active <code>feat/blood-port</code> branch (no speculative numbers).</p>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th class="data-table__th">Metric</th><th class="data-table__th">TS/Bun v${claims.version}</th><th class="data-table__th">Pure Blood (${claims.blood_version})</th></tr></thead>
+          <tbody>
+            <tr><td class="data-table__td">Runtime required</td><td class="data-table__td">Node / Bun</td><td class="data-table__td"><span class="pill pill--ok">None (native binary)</span></td></tr>
+            <tr><td class="data-table__td">Binary size</td><td class="data-table__td">dist/index.js + runtime</td><td class="data-table__td">${claims.blood_binary_mb} stripped</td></tr>
+            <tr><td class="data-table__td">Cold start</td><td class="data-table__td">310.4 ms (2k open)</td><td class="data-table__td">${claims.blood_cold_start_ms} (--version)</td></tr>
+            <tr><td class="data-table__td">MCP tools / profiles</td><td class="data-table__td">${claims.mcp_tools} / ${claims.mcp_profiles}</td><td class="data-table__td">${claims.mcp_tools} / ${claims.mcp_profiles}</td></tr>
+            <tr><td class="data-table__td">Read-only safety</td><td class="data-table__td">Runtime annotations</td><td class="data-table__td">Compile-time typed effects</td></tr>
+            <tr><td class="data-table__td">Hot record format</td><td class="data-table__td">SQLite + YAML mirror</td><td class="data-table__td">bsqlite v1 + MessagePack</td></tr>
+            <tr><td class="data-table__td">Tests passing</td><td class="data-table__td">${claims.ts_tests_count} tests</td><td class="data-table__td">${claims.blood_tests_count} native tests</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    """
+    render_page("Compare", "Measured comparison between musememory TS/Bun and the Pure Blood native port.", "/compare", body, claims)?
+}
+
+/// 4. Benchmarks page (SVG chart + verified data table).
+pub fn render_benchmarks_page(claims: SiteClaims) -> str fails { html.Error } {
+    let lat_svg = render_latency_chart_svg()
+    let body = """
+    <section class="section" style="margin-top:0">
+      <h1 class="section__title">Benchmarks</h1>
+      <p class="section__lead">Every figure below comes directly from measured repository runs (<code>latest-benchmark.json</code> and Blood Phase 0–3b verification logs).</p>
+      <figure class="figure">
+        $lat_svg
+        <figcaption class="figure__caption">Figure 3 — Measured cold start and legacy v11 read-only open timings on linux-x86_64.</figcaption>
+      </figure>
+    </section>
+    <section class="section">
+      <div class="card-grid">
+        <article class="card"><span class="card__kicker">Migration Parity</span><p class="card__value">3,927 / 3,927</p><p class="card__body">15.4 MB legacy v11 store migrated to 11.1 MB (-27.8%) with 0 missing hashes.</p></article>
+        <article class="card"><span class="card__kicker">4-Process WAL Stress</span><p class="card__value">1,000 / 1,000</p><p class="card__body">4 parallel OS processes x 250 inserts; zero lost writes or hung locks.</p></article>
+        <article class="card"><span class="card__kicker">Wasm Playground Probe</span><p class="card__value">1,606 B gz</p><p class="card__body">2,843 B raw wasm32-unknown-unknown cdylib (--release --opt z).</p></article>
+      </div>
+    </section>
+    """
+    render_page("Benchmarks", "Measured cold start, WAL concurrency, migration parity, and Wasm bundle benchmarks.", "/benchmarks", body, claims)?
+}
+
+/// 5. Agents page (all 52 supported platforms from single source of truth).
+pub fn render_agents_page(claims: SiteClaims) -> str fails { html.Error } {
+    let chips = std.bytes.Bytes.new()
+    for id in site_agent_ids() {
+        chips.push_str("<div class=\"agent-chip\" data-agent=\"$id\">$id</div>")
+    }
+    let chips_html = chips.into_str_lossy()
+    let body = """
+    <section class="section" style="margin-top:0">
+      <h1 class="section__title">${claims.agent_platforms} Supported AI Agents</h1>
+      <p class="section__lead">Generate a lean MCP configuration snippet for any supported agent with <code>memory connect &lt;agent-id&gt;</code>.</p>
+      <div class="field" style="max-width:24rem;margin-bottom:var(--space-md)">
+        <label class="field__label" for="agent-filter">Filter platforms</label>
+        <input class="field__input" id="agent-filter" type="search" placeholder="e.g. opencode, claude, codex..." />
+      </div>
+      <div class="agent-grid" id="agent-grid">$chips_html</div>
+    </section>
+    <script>(function(){var i=document.getElementById('agent-filter'),g=document.getElementById('agent-grid');if(!i||!g)return;i.addEventListener('input',function(){var q=i.value.toLowerCase().trim();Array.prototype.forEach.call(g.children,function(el){var id=el.getAttribute('data-agent')||'';el.style.display=!q||id.indexOf(q)!==-1?'':'none';});});})();</script>
+    """
+    render_page("Agents", "All 52 AI coding agent platforms supported by musememory.", "/agents", body, claims)?
+}
+
+/// 6. Interactive Playground page (zero-auth, static-first, loads optional Blood Wasm module).
+pub fn render_playground_page(claims: SiteClaims) -> str fails { html.Error } {
+    let wasm_url = site_url("/playground.wasm")
+    let body = """
+    <section class="section" style="margin-top:0">
+      <h1 class="section__title">Interactive Wasm Playground</h1>
+      <p class="section__lead">Test Vibeguard secret detection and query matching locally in your browser — zero network uploads, zero signup. Powered by Pure Blood compiled to WebAssembly (<code>$wasm_url</code>) with a clean offline fallback.</p>
+      <div class="card-grid">
+        <article class="card">
+          <div class="field">
+            <label class="field__label" for="pg-secret">Vibeguard Secret Check</label>
+            <input class="field__input field__input--mono" id="pg-secret" type="text" value="Always enable WAL mode for shared sqlite" />
+          </div>
+          <p class="card__body" id="pg-secret-out" style="margin-top:var(--space-sm)" aria-live="polite">Status: waiting for input (try typing an <code>sk-...</code> or <code>ghp_...</code> prefix).</p>
+        </article>
+        <article class="card">
+          <div class="field">
+            <label class="field__label" for="pg-query">Query Match Preview</label>
+            <input class="field__input field__input--mono" id="pg-query" type="text" value="sqlite wal" />
+          </div>
+          <p class="card__body" id="pg-query-out" style="margin-top:var(--space-sm)" aria-live="polite">Sample doc: "Always enable WAL mode for shared sqlite stores"</p>
+        </article>
+      </div>
+      <p class="figure__caption" id="pg-wasm-status" style="margin-top:var(--space-sm)">Engine: local fallback ready (loads Blood Wasm when served via HTTP).</p>
+    </section>
+    <script>(function(){var s=document.getElementById('pg-secret'),so=document.getElementById('pg-secret-out'),q=document.getElementById('pg-query'),qo=document.getElementById('pg-query-out'),ws=document.getElementById('pg-wasm-status');var mod=null;function jsHasSecret(t){return /(sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{8,}|AKIA[0-9A-Z]{16}|xox[baprs]-|npm_[A-Za-z0-9]{8,})/.test(t);}function evalAll(){var sv=s.value||'';var blocked=jsHasSecret(sv);so.textContent=blocked?'BLOCKED by Vibeguard: secret prefix detected before persistence.':'OK: no credential prefix detected.';var qv=(q.value||'').toLowerCase().trim().split(/\\s+/).filter(Boolean);var doc='always enable wal mode for shared sqlite stores';var hits=qv.filter(function(w){return doc.indexOf(w)!==-1;}).length;qo.textContent='Matched '+hits+'/'+qv.length+' query term(s)'+(mod?' (Blood Wasm active)':' (local fallback)')+'.';}s.addEventListener('input',evalAll);q.addEventListener('input',evalAll);evalAll();if(window.WebAssembly&&fetch){fetch('$wasm_url').then(function(r){return r.ok?r.arrayBuffer():null;}).then(function(b){if(!b)return;return WebAssembly.instantiate(b,{});}).then(function(res){if(res&&res.instance){mod=res.instance.exports;ws.textContent='Engine: Blood Wasm loaded ('+Object.keys(mod).join(', ')+')';evalAll();}}).catch(function(){});}})();</script>
+    """
+    render_page("Playground", "Zero-auth browser playground for Vibeguard secret scanning and query matching.", "/playground", body, claims)?
+}
+
+/// 7. 404 Not Found recovery page.
+pub fn render_404_page(claims: SiteClaims) -> str fails { html.Error } {
+    let home = site_url("/")
+    let docs = site_url("/docs")
+    let body = """
+    <section class="hero">
+      <span class="hero__eyebrow">404 — Page not found</span>
+      <h1 class="hero__title">This route is not in memory.</h1>
+      <p class="hero__lead">Head back to the homepage or browse the lean 12-tool documentation.</p>
+      <div class="hero__actions">
+        <a class="btn btn--primary" href="$home">Back to Home</a>
+        <a class="btn" href="$docs">Read Docs</a>
+      </div>
+    </section>
+    """
+    render_page("Not Found", "Page not found on musememory documentation site.", "/404", body, claims)?
+}
+
+/// Generates `llms.txt` in the same Pure Blood SSG build pass.
+pub fn render_llms_txt(claims: SiteClaims) -> str {
+    let base = BASE_PATH
+    """
+    # musememory
+
+    > Local-first memory for AI coding agents — Pure Blood port (blood ${claims.blood_version}).
+
+    - Version: v${claims.version} (Blood port target: v4.0.0-blood)
+    - MCP tools: ${claims.mcp_tools} read/write-separated (7 RO, 4 W, 1 DEST)
+    - Profiles: ${claims.mcp_profiles} (readonly, core, full)
+    - Supported agents: ${claims.agent_platforms}
+    - Background daemons: ${claims.background_daemons}
+    - Binary size: ${claims.blood_binary_mb} stripped (${claims.blood_cold_start_ms} cold start)
+
+    ## Routes
+    - $base/
+    - $base/docs
+    - $base/compare
+    - $base/benchmarks
+    - $base/agents
+    - $base/playground
+    """
+}
+
+/// Generates `llms-full.txt` listing all 12 lean tools and all 52 supported agents.
+pub fn render_llms_full_txt(claims: SiteClaims) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str(render_llms_txt(claims))
+    out.push_str("\n## Lean 12 Tools\n")
+    for spec in muse.core.lean_tools() {
+        out.push_str("- ${spec.name}: ${spec.summary}\n")
+    }
+    out.push_str("\n## Supported Agents (${claims.agent_platforms})\n")
+    for id in site_agent_ids() {
+        out.push_str("- $id\n")
+    }
+    out.into_str_lossy()
+}

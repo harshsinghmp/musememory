@@ -34,6 +34,7 @@ priv fn usage_text() -> str {
       musememory doctor [<dir>] [--dir <path>] [--json]
       musememory upgrade [--store <dir>] [--dry-run] [--rollback] [--stamp <stamp>]
       musememory studio [--dir <path>] [--host 127.0.0.1] [--port 7777] [--profile readonly|core|full] [--token <tok>] [--allowed-origins <csv>]
+      musememory site build [--out <dir>]
       musememory connect --list | <agent-id> [--profile readonly|core|full]
       musememory --version
     """
@@ -41,7 +42,7 @@ priv fn usage_text() -> str {
 
 pub fn main()
     needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Net }
-    fails { std.sys.IoError, mcp.Error, std.Malformed, std.Overflow }
+    fails { std.sys.IoError, mcp.Error, html.Error, std.Malformed, std.Overflow }
 {
     let args = std.os.args()
     if args.len() == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
@@ -144,6 +145,13 @@ pub fn main()
             auth_policy: muse.mcp.BindAuthPolicy {},
         }
         muse.server.serve_studio(srv_cfg, 0)?
+        return
+    }
+
+    if cmd == "site" {
+        let out_dir = flag_value(args, "--out") ?? "dist-site"
+        let report = muse.site.build_static_site(out_dir, muse.site.SiteClaims {})?
+        std.sys.Stdio.write_out("site built: ${report.files_written} files (${report.total_bytes} bytes) -> ${report.out_dir}\n")?
         return
     }
 

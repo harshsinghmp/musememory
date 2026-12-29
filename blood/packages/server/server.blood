@@ -118,6 +118,8 @@ priv fn handle_connection(move conn: std.os.Fd, cfg: ServerConfig)
     let resp = http.Response.text(reply.status, reply.body)
         .with_content_type(reply.content_type)
         .with_header("X-Content-Type-Options", "nosniff")
+        .with_header("Referrer-Policy", "no-referrer")
+        .with_header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'")
         .with_header("Cache-Control", "no-store")
     let resp2 = match reply.allow_origin {
         .Some(o) => resp.with_header("Access-Control-Allow-Origin", o).with_header("Vary", "Origin"),

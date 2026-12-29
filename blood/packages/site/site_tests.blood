@@ -1,0 +1,82 @@
+namespace muse.site
+
+test "site: all 7 routes render with /musememory base path, anti-FOUC, and accessible SVGs" {
+    let claims = SiteClaims {}
+    let idx = render_index_page(claims)?
+    assert idx.contains("href=\"/musememory/docs\"")
+    assert idx.contains("href=\"/musememory/playground\"")
+    assert idx.contains("href=\"/musememory/styles.css\"")
+    assert idx.contains("muse-theme")
+    assert idx.contains("aria-labelledby=\"arch-title arch-desc\"")
+
+    let docs = render_docs_page(claims)?
+    assert docs.contains("memory_context")
+    assert docs.contains("memory_destructive")
+    assert docs.contains("chmod 0700")
+    assert docs.contains("unaudited")
+
+    let cmp = render_compare_page(claims)?
+    assert cmp.contains("5.9 MB")
+    assert cmp.contains("2 ms")
+
+    let bench = render_benchmarks_page(claims)?
+    assert bench.contains("3,927 / 3,927")
+    assert bench.contains("310.4 ms")
+
+    let agents = render_agents_page(claims)?
+    assert site_agent_ids().len() == 52
+    assert agents.contains("data-agent=\"opencode\"")
+    assert agents.contains("data-agent=\"openharness\"")
+
+    let pg = render_playground_page(claims)?
+    assert pg.contains("/musememory/playground.wasm")
+    assert pg.contains("aria-live=\"polite\"")
+
+    let nf = render_404_page(claims)?
+    assert nf.contains("404")
+    assert nf.contains("href=\"/musememory/\"")
+}
+
+test "site: html.strict escapes injected XSS payloads in page titles and descriptions" {
+    let claims = SiteClaims {}
+    let out = render_page("<script>alert(1)</script>", "\" onerror=x", "/", "<p>ok</p>", claims)?
+    assert !out.contains("<script>alert(1)</script>")
+    assert out.contains("&lt;script&gt;alert(1)&lt;/script&gt;")
+}
+
+test "site: stylesheet includes zero-CLS Inter-Fallback, reduced motion, and print CSS" {
+    let css = site_stylesheet()
+    assert css.contains("Inter-Fallback")
+    assert css.contains("size-adjust: 107.4%")
+    assert css.contains("scroll-padding-top")
+    assert css.contains("prefers-reduced-motion")
+    assert css.contains("@media print")
+}
+
+test "site: build_static_site writes all 10 files (7 routes, CSS, llms.txt, llms-full.txt)" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("muse-p4-site-")?
+        let files_written: u64 = 0
+        let total_bytes: u64 = 0
+        let err_msg: Option<str> = .None
+        let rep = build_static_site(tmp.path(), SiteClaims {}) catch {
+            std.sys.IoError { path, kind } => {
+                err_msg = .Some("io error at $path: $kind")
+                SiteBuildReport { out_dir: "", files_written: 0, total_bytes: 0 }
+            }
+            he => {
+                err_msg = .Some("html error: $he")
+                SiteBuildReport { out_dir: "", files_written: 0, total_bytes: 0 }
+            }
+        }
+        files_written = rep.files_written
+        total_bytes = rep.total_bytes
+        let has_llms = (try std.sys.Fs.exists(std.path.join(tmp.path(), "llms-full.txt"))) is .Ok(true)
+        let has_css = (try std.sys.Fs.exists(std.path.join(tmp.path(), "styles.css"))) is .Ok(true)
+        tmp.close()?
+        assert err_msg is .None
+        assert files_written == 10
+        assert total_bytes > 10000
+        assert has_llms && has_css
+    }
+}
