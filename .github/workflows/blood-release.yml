@@ -2,13 +2,13 @@ name: blood-release
 
 # Option A: 100% dependency-free native Pure Blood release pipeline.
 # Zero npm launcher, zero Node/Bun runtime required by end users.
-# Triggered strictly on explicit v5.* major release tags or manual dispatch
+# Triggered strictly on explicit v4.* major release tags or manual dispatch
 # (never on PRs or dev pushes — held until all porting & bug fixes finish).
 
 on:
   push:
     tags:
-      - "v5.*"
+      - "v4.*"
   workflow_dispatch:
     inputs:
       blood_version:
@@ -87,9 +87,9 @@ jobs:
           path: release-site/
 
   sign-and-publish:
-    name: checksum, sign & publish (v5.* tags only)
+    name: checksum, sign & publish (v4.* tags only)
     needs: [build, wasm-and-site]
-    if: startsWith(github.ref, 'refs/tags/v5.')
+    if: startsWith(github.ref, 'refs/tags/v4.')
     runs-on: ubuntu-latest
     permissions:
       contents: write

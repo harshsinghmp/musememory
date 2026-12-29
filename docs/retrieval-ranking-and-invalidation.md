@@ -1,7 +1,6 @@
 # 🎯 Invalidation, Attribution & Multi-Factor Ranking Rigor Guide
 
 > **Audience**: AI Engineers, Autonomous Agent Developers, and Systems Architects integrating musememory.  
-> **Copywriting Framework**: ACCA (*Awareness · Comprehension · Conviction · Action*)  
 > **Release Target**: v2.2.0 (Wave 14)
 
 ---

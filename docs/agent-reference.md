@@ -24,12 +24,16 @@
 ## 1. Install
 
 ```bash
-npx musememory connect        # wire every detected coding agent over MCP
+npx musememory connect        # wire the majority of coding agents over MCP (v3.7.1)
 ```
 
-Requirements: Node.js >= 18 or Bun >= 1.2. No account, no API key, no
+Requirements (`v3.7.1`): Node.js >= 18 or Bun >= 1.2. No account, no API key, no
 configuration file, no background daemon. The package installs a single
 executable, `memory` (alias `musememory`).
+
+For the upcoming dependency-free **`v4.x` Pure Blood** native binary (zero Node/Bun
+required, zero-loss `memory upgrade` from `v3.7.1`), see the single source of truth:
+[`../blood/README.md`](../blood/README.md).
 
 Equivalent explicit install:
 

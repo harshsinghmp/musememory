@@ -1,7 +1,6 @@
 # Temporal Transitions, Contradiction Engine & Verbs Guide
 
 > **Audience**: Software engineers, agency architects, and AI agent platform builders.  
-> **Copy Framework**: QUEST / ACCA (Qualify Problem → Understand Architecture → Educate with Mathematical & System Truth → Stimulate Implementation → Actionable Runbooks).
 
 ---
 

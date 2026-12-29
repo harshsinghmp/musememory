@@ -1,23 +1,20 @@
-# 🛠️ musememory — Developer Daily User Guide
+# musememory — Daily Developer Guide
 
-> **Copywriting Framework**: **QUEST** (*Qualify* → *Understand* → *Educate* → *Stimulate* → *Transition*)  
-> **Target Audience**: Software Engineers, Agency Architects, and Builders pairing daily with AI coding agents (Cursor, Opencode, Claude Code, Antigravity, Windsurf).
-
----
-
-## 1. Qualify: Is This Guide for You?
-
-This guide is specifically for developers and software engineers who:
-- Use AI coding assistants (Cursor, Opencode, Claude Code, Antigravity, Windsurf) for serious production engineering.
-- Are exhausted from re-explaining the same architectural rules, tech stack decisions, and coding standards in every new conversation.
-- Have watched an AI agent blissfully rewrite a delicate module and reintroduce a bug that was solved and tested yesterday.
-- Want their AI tools to compound codebase intelligence over time rather than resetting to zero on every session restart.
-
-If you want your agent to operate like a **senior staff engineer with total recall** instead of an amnesiac intern, welcome home.
+> **Audience**: Software engineers pairing daily with AI coding agents (Cursor, OpenCode, Claude Code, Antigravity, Windsurf, Codex, Hermes).
 
 ---
 
-## 2. Understand: The Hidden Tax of Context Loss
+## 1. Who this guide is for
+
+Use this guide if you:
+- Work daily with AI coding assistants on production repositories.
+- Re-explain the same architecture rules and constraints at the start of every chat.
+- Have seen an agent revert a fragile fix you solved yesterday.
+- Want verified decisions and pitfalls to carry across sessions and tools.
+
+---
+
+## 2. The problem: context resets every session
 
 Every developer pairing with AI pays an invisible, compounding tax every day:
 
@@ -41,11 +38,11 @@ When your chat window compacts or closes:
 2. **Context Compaction Destroys Focus**: Mid-refactor compaction wipes out active subagent states, causing the model to hallucinate or ask "What were we working on?".
 3. **Knowledge Remains Trapped**: Hard-earned solutions discovered in one terminal window never transfer to your other windows or your teammates.
 
-musememory eliminates this tax completely.
+musememory stores those rules locally so your agent reloads them on demand.
 
 ---
 
-## 3. Educate: The 3-Phase Daily Coding Workflow
+## 3. The 3-step daily loop
 
 With musememory installed, your daily engineering workflow transforms into a clean, 3-phase compounding loop:
 
@@ -102,7 +99,7 @@ musememory context --query "implement stripe webhook" --token-budget 1500
 When working through complex tasks or long-running refactors, keep your agent synchronized with `CURRENT.md`.
 
 #### The `CURRENT.md` Contract:
-Your project root's `CURRENT.md` is the **single source of truth for in-flight execution**:
+Your `.memory/CURRENT.md` file is the **single source of truth for in-flight execution**:
 
 ```markdown
 # 📍 Active Task: Migrate Session Storage to Redis

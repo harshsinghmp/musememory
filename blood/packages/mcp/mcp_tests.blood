@@ -129,7 +129,7 @@ priv fn run_end_to_end(root: str)
     let adr_res = dispatch_tool_call(
         ctx,
         "memory_ops_write",
-        "{\"action\":\"adr_record\",\"title\":\"Use Pure Blood\",\"content\":\"Zero FFI target for musememory v5\"}",
+        "{\"action\":\"adr_record\",\"title\":\"Use Pure Blood\",\"content\":\"Zero FFI target for musememory v4\"}",
     )
     assert !adr_res.is_error()
     let adr_list_res = dispatch_tool_call(ctx, "memory_knowledge_read", "{\"action\":\"adr_list\"}")
