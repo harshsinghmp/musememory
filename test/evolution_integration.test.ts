@@ -225,17 +225,10 @@ describe("Evolution Plan: CLI & MCP End-to-End Integration", () => {
       const toolsList = await listHandler({ method: "tools/list" });
       const toolNames = toolsList.tools.map((t: any) => t.name);
 
-      expect(toolNames).toContain("memory_source_add");
-      expect(toolNames).toContain("memory_source_list");
-      expect(toolNames).toContain("memory_claim_record");
-      expect(toolNames).toContain("memory_claim_list");
-      expect(toolNames).toContain("memory_freeze_run");
-      expect(toolNames).toContain("memory_prompt_list");
-      expect(toolNames).toContain("memory_prompt_run");
-      expect(toolNames).toContain("memory_rollup");
-      expect(toolNames).toContain("memory_loop_record");
-      expect(toolNames).toContain("memory_loop_status");
-      expect(toolNames).toContain("memory_verify_strict");
+      expect(toolNames).toContain("memory_provenance_read");
+      expect(toolNames).toContain("memory_ops_write");
+      expect(toolNames).toContain("memory_lifecycle_write");
+      expect(toolNames).toContain("memory_verify");
 
       // Test executing a tool via call handler
       const callHandler = (server as any)._requestHandlers?.get("tools/call");
@@ -244,8 +237,9 @@ describe("Evolution Plan: CLI & MCP End-to-End Integration", () => {
       const sourceRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "memory_source_add",
+          name: "memory_ops_write",
           arguments: {
+            action: "source_add",
             url: "https://example.com/spec",
             title: "Evolution Spec",
             dir: memoryDir,

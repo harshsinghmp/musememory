@@ -18,12 +18,12 @@ describe("MCP memory_distill_route Tool Handler & CLI", () => {
     rmSync(TEST_DIR, { recursive: true, force: true });
   });
 
-  it("is registered in ALL_MEMORY_TOOLS and architecture profile", () => {
-    expect(ALL_MEMORY_TOOLS.includes("memory_distill_route")).toBe(true);
-    expect(PROFILE_TOOL_DEFINITIONS.architecture.includes("memory_distill_route")).toBe(true);
+  it("is registered in ALL_MEMORY_TOOLS and core profile via memory_lifecycle_write", () => {
+    expect(ALL_MEMORY_TOOLS.includes("memory_lifecycle_write")).toBe(true);
+    expect(PROFILE_TOOL_DEFINITIONS.core.includes("memory_lifecycle_write")).toBe(true);
   });
 
-  it("handles tools/call for memory_distill_route via MCP server", async () => {
+  it("handles tools/call for memory_lifecycle_write(action=distill_route) via MCP server", async () => {
     const memoryDir = join(TEST_DIR, ".memory");
     mkdirSync(memoryDir, { recursive: true });
     const store = openStore(memoryDir);
@@ -47,8 +47,8 @@ describe("MCP memory_distill_route Tool Handler & CLI", () => {
     const res = await callTool({
       method: "tools/call",
       params: {
-        name: "memory_distill_route",
-        arguments: { dir: TEST_DIR },
+        name: "memory_lifecycle_write",
+        arguments: { action: "distill_route", dir: TEST_DIR },
       },
     });
 

@@ -71,9 +71,9 @@ describe("T-150: MCP Streamable HTTP Transport (2025-06-18 spec)", () => {
       expect(Array.isArray(toolsResult.result?.tools)).toBe(true);
 
       const toolNames = toolsResult.result.tools.map((t: any) => t.name);
-      expect(toolNames).toContain("muse_context");
+      expect(toolNames).toContain("memory_context");
       expect(toolNames).toContain("memory_capture");
-      expect(toolNames).toContain("memory_confirm");
+      expect(toolNames).toContain("memory_lifecycle_write");
     } finally {
       await handle.close();
     }

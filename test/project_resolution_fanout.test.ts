@@ -36,11 +36,11 @@ function entry(partial: Partial<MemoryEntry> & { id: string; project: string }):
   } as MemoryEntry;
 }
 
-const FANOUT_MCP_TOOLS = [
-  "muse_tech_debt",
-  "memory_anchor_audit",
-  "memory_drift_audit",
-  "muse_bug_clusters",
+const FANOUT_MCP_ACTIONS = [
+  "tech_debt",
+  "anchor_audit",
+  "drift_audit",
+  "bug_clusters",
 ] as const;
 
 const FANOUT_ROUTES = ["/api/drift", "/api/cognition/clusters", "/api/cognition/debt"] as const;
@@ -119,17 +119,17 @@ describe("T-406 fan-out (issue #327): audit surfaces resolve and fail loud", () 
       ) => Promise<{ isError?: boolean; content: Array<{ text: string }> }>;
     };
 
-    for (const tool of FANOUT_MCP_TOOLS) {
-      it(`${tool}: a mixed-case project argument resolves to the canonical scope`, async () => {
+    for (const action of FANOUT_MCP_ACTIONS) {
+      it(`memory_code_read(${action}): a mixed-case project argument resolves to the canonical scope`, async () => {
         seedTwoProjects();
         const callHandler = getCallHandler();
         const canonical = await callHandler({
           method: "tools/call",
-          params: { name: tool, arguments: { project: "alpha" } },
+          params: { name: "memory_code_read", arguments: { action, project: "alpha" } },
         });
         const requested = await callHandler({
           method: "tools/call",
-          params: { name: tool, arguments: { project: "ALPHA" } },
+          params: { name: "memory_code_read", arguments: { action, project: "ALPHA" } },
         });
 
         expect(canonical.isError).toBeFalsy();
@@ -140,12 +140,12 @@ describe("T-406 fan-out (issue #327): audit surfaces resolve and fail loud", () 
         expect(JSON.parse(requested.content[0].text)).toEqual(canonicalReport);
       });
 
-      it(`${tool}: an unknown project fails loud with the available names`, async () => {
+      it(`memory_code_read(${action}): an unknown project fails loud with the available names`, async () => {
         seedTwoProjects();
         const callHandler = getCallHandler();
         const res = await callHandler({
           method: "tools/call",
-          params: { name: tool, arguments: { project: "nonexistent" } },
+          params: { name: "memory_code_read", arguments: { action, project: "nonexistent" } },
         });
 
         expect(res.isError).toBe(true);
@@ -160,7 +160,7 @@ describe("T-406 fan-out (issue #327): audit surfaces resolve and fail loud", () 
       const callHandler = getCallHandler();
       const res = await callHandler({
         method: "tools/call",
-        params: { name: "muse_tech_debt", arguments: { project: "alpha" } },
+        params: { name: "memory_code_read", arguments: { action: "tech_debt", project: "alpha" } },
       });
       const report = JSON.parse(res.content[0].text) as { items: Array<{ id: string }> };
       const ids = report.items.map((i) => String(i.id));
@@ -173,7 +173,7 @@ describe("T-406 fan-out (issue #327): audit surfaces resolve and fail loud", () 
       const callHandler = getCallHandler();
       const res = await callHandler({
         method: "tools/call",
-        params: { name: "memory_drift_audit", arguments: { project: "alpha" } },
+        params: { name: "memory_code_read", arguments: { action: "drift_audit", project: "alpha" } },
       });
       const report = JSON.parse(res.content[0].text) as { items: Array<{ id: string }> };
       const ids = report.items.map((i) => String(i.id));
@@ -186,7 +186,7 @@ describe("T-406 fan-out (issue #327): audit surfaces resolve and fail loud", () 
       const callHandler = getCallHandler();
       const res = await callHandler({
         method: "tools/call",
-        params: { name: "muse_bug_clusters", arguments: { project: "alpha" } },
+        params: { name: "memory_code_read", arguments: { action: "bug_clusters", project: "alpha" } },
       });
       const report = JSON.parse(res.content[0].text) as { total_clusters: number };
       expect(report.total_clusters).toBeGreaterThanOrEqual(1);

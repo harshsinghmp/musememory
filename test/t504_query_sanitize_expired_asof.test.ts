@@ -15,7 +15,7 @@ import { buildSafeFtsQuery } from "../src/sqlite.ts";
 import { hybridSearch, rebuildIndex, saveIndex } from "../src/vector.ts";
 import { handleRecallCommand, handleSearchCommand, handleContextCommand } from "../src/cli/retrieval.ts";
 import { handleRetrievalTool } from "../src/mcp/handlers/retrieval.ts";
-import { MCP_TOOL_CATALOG } from "../src/mcp/catalog.ts";
+import { ACTION_CATALOG } from "../src/mcp/action-catalog.ts";
 
 function captureStdout(fn: () => Promise<number>): Promise<{ code: number; out: string }> {
   const lines: string[] = [];
@@ -221,7 +221,7 @@ describe("T-504: query filter-token sanitization, --expired, and historical --as
 
       // MCP schema exposes include_expired and handler forwards it
       for (const toolName of ["get_context", "search", "memory_recall"]) {
-        const tool = MCP_TOOL_CATALOG.find((t) => t.name === toolName)!;
+        const tool = ACTION_CATALOG.find((t) => t.name === toolName)!;
         const props = (tool.inputSchema as { properties: Record<string, { type?: string }> }).properties;
         expect(props.include_expired?.type).toBe("boolean");
       }

@@ -209,8 +209,9 @@ describe("R13: Unified 5-Pillar Project Health Gate & Observability", () => {
       const res = await callHandler({
         method: "tools/call",
         params: {
-          name: "muse_health",
+          name: "memory_verify",
           arguments: {
+            action: "health",
             dir: tmpDir,
           },
         },

@@ -15,7 +15,7 @@
 
 ---
 
-- **Compression contracts (`T-601`–`T-608`, `T-612`, `T-614`)**: shortened views emit `[muse: level N, ...]`; originals are recoverable via `memory_more` / `memory_query`; `src/context/rerun.ts` (`checkOrRecordRerun`, `recordRerunCompaction`) returns a one-line pointer for byte-identical in-session reruns within 2 h unless compacted, forgotten, or secret-bearing.
+- **Compression contracts (`T-601`–`T-608`, `T-612`, `T-614`)**: shortened views emit `[muse: level N, ...]`; originals are recoverable via `memory_context` (`action: "more"` / `"query"`); `src/context/rerun.ts` (`checkOrRecordRerun`, `recordRerunCompaction`) returns a one-line pointer for byte-identical in-session reruns within 2 h unless compacted, forgotten, or secret-bearing.
 - **Knowledge context packs (`T-623`)**: `memory knowledge import|review|export` imports external exports strictly as `proposed`, exports only human-approved `internal` statements inside `<memory-context data-not-instructions="true">`, keeps `sensitive` rows out of packs, writes content-free `knowledge_edit` audit rows on edits, and treats `readKnowledgePack` as an honest-client filter only (not a security boundary).
 - **Evidence case files (`T-625`)**: `memory case create|list|show|status|export` keeps `observations` (evidence) separate from `conclusion` (interpretation), never auto-summarizes, protects linked entries from `delete`/`optimize` pruning, validates status transitions (`open -> resolved|closed`, `resolved -> closed`), redacts secrets, and strips control sequences on export.
 
@@ -79,20 +79,20 @@ whitespace or case.
 
 An agent integrating musememory must follow this order.
 
-1. **First turn of any session** — call `get_context`. It returns the `USER.md`
+1. **First turn of any session** — call `memory_context` (`action: "session"`). It returns the `USER.md`
    persona profile, the `CURRENT.md` active constraints, and the top-K ranked
    memories relevant to the task, under one token budget.
 2. **Before editing** — if a hard constraint, invariant or open loop is
-   established or changed, record it with `memory_capture --type constraint` or
-   `memory_current set`.
+   established or changed, record it with `memory_capture` (`type: "constraint"`) or
+   `memory_state_write` (`action: "current"`).
 3. **After a fix or a decision** — call `memory_capture`. Capture is the
    mechanism that makes the next session cheaper than this one.
-4. **When knowledge is replaced** — call `memory_supersede`, never `delete`.
+4. **When knowledge is replaced** — call `memory_lifecycle_write` (`action: "supersede"`), never `delete`.
    Superseding keeps lineage; deleting loses the audit trail.
 
-`muse_context` is the higher-fidelity variant of `get_context`: it fuses
-constraints, ranked memories, negative lessons and code anchors, and is what
-task-shaped profiles (`coding`, `debugging`, `review`, `architecture`) expose.
+`memory_context` (`action: "orchestrate"`) is the higher-fidelity variant of
+`action: "session"`: it fuses constraints, ranked memories, negative lessons and
+code anchors.
 
 ### The delivery contract
 
@@ -183,42 +183,33 @@ does not know it.
 
 Every entry in `tools/list` carries the four MCP safety hints — `readOnlyHint`,
 `destructiveHint`, `idempotentHint` and `openWorldHint` — from
-`src/mcp/annotations.ts`, attached once at module load, so the catalog's names,
-order, descriptions and input schemas are served unchanged. `readOnlyHint: true`
-marks the calls that only read (every search, context, list, get, report, scan
-and health tool); a host may use it to **auto-approve** retrieval instead of
-prompting on every call. `destructiveHint: true` marks the six calls that can
-delete, forget, overwrite or prune stored state (`memory_delete`,
-`memory_lifecycle`, `memory_restore`, `memory_import`,
-`memory_disconnect_pageindex`, `muse_reconcile_anchors`), so a host can warn
-before one, and no tool is ever both read-only and destructive. `idempotentHint:
-true` marks the writes that converge — status transitions, `set`-style updates
-and builders that regenerate a derived artefact — so a retry after a timeout is
-safe, while appends and run-type tools (`memory_capture`, `memory_observe`,
-`memory_freeze_run`, `memory_verify`, …) are not idempotent.
-`openWorldHint` is `false` on all 126 tools: nothing dereferences a URL or
-fetches remote content — `memory_source_add` records a URL without retrieving
-it, and the sync tools exchange packets through a local directory. These are
-**hints**, not guarantees (the SDK says a client must not trust them from an
-untrusted server); a tool name that is not in the map is still served with the
-conservative default — not read-only, destructive, not idempotent — so nothing
-ships unannotated.
+`src/mcp/annotations.ts`, attached once at module load. All **12 lean tools**
+hold strictly ONE safety class:
 
-A read tool whose payload is already a stable object also publishes an
-`outputSchema` (`src/mcp/output-schemas.ts`) and returns that object as
-`structuredContent` beside the untouched text block — `search`, `memory_recall`,
-`get_context`, `muse_health`, `memory_read`, `graph_status`, `memory_audit`,
-`memory_lifecycle_status` and `memory_roi` today — so a host can render and
-validate a result without re-parsing JSON out of a string, while a client that
-ignores `structuredContent` still sees byte-identical `content`. The envelope is
-closed (`additionalProperties: false`) everywhere the server builds one; a
-memory entry keeps its open `schema.json` shape with a required core of `id`,
-`title`, `content`, `project`, `status`, `created_at` and `updated_at`, including
-at the root of `memory_read`, whose payload is the entry itself.
-`memory_settings_get` stays text-only on purpose: its payload is a user-authored
-`settings.json` shallow-merged over the defaults, so a section can be partial and
-an unknown key survives the merge — a closed schema would reject a real settings
-file, and an open one would describe nothing.
+- **7 pure read-only tools** (`readOnlyHint: true`, auto-approvable):
+  `memory_context`, `memory_code_read`, `memory_knowledge_read`,
+  `memory_state_read`, `memory_provenance_read`, `memory_verify`, and
+  `memory_sync_read`.
+- **4 non-destructive write tools** (`readOnlyHint: false`, `destructiveHint: false`):
+  `memory_capture`, `memory_lifecycle_write`, `memory_state_write`, and
+  `memory_ops_write`.
+- **1 isolated destructive tool** (`destructiveHint: true`):
+  `memory_destructive` (delete, forget, restore, overwrite-capable import,
+  disconnect PageIndex, reconcile anchors).
+
+`openWorldHint` is `false` on all 12 tools: nothing dereferences a URL or
+fetches remote content (`source_add` records a URL without retrieving it, and
+sync exchanges packets through a local directory). These are **hints**, not
+guarantees; an unknown tool name receives the conservative default (not
+read-only, destructive, not idempotent).
+
+Multiplexed lean tools omit a root `outputSchema` on `tools/list` so strict
+SDK clients never reject text-only actions, while the 9 previously reviewed
+read actions (`"session"`, `"search"`, `"recall"`, `"read"`,
+`"lifecycle_status"`, `"graph_status"`, `"audit"`, `"roi"`, `"health"`) still
+return validated `structuredContent` beside byte-identical `content[0].text`
+and publish their exact per-action `outputSchema` via
+`memory_verify(action="describe", tool="<tool>", sub_action="<action>")`.
 
 ### Request directories and the workspace root
 
@@ -323,7 +314,7 @@ bad signature — and a new scheme can be added without changing any caller.
 Nothing about the v2 envelope changed: existing packets and chains still verify
 byte for byte.
 
-`muse_attestation_verify` takes an inline `public_key` only (never a path), and
+`memory_verify` (`action: "attestation"`) takes an inline `public_key` only (never a path), and
 its optional `max_age_days` rejects a record whose signed `created_at` is older
 than the bound — the practical way to stop trusting a compromised key without a
 release. `memory attest verify … --max-age-days N` is the same knob on the CLI.
@@ -334,21 +325,16 @@ the ML-DSA migration plan live in the
 
 ### Profiles
 
-Tools are exposed through task-focused profiles so an agent is never handed
-the whole surface. Select with `MUSE_MCP_PROFILE` or the server's `profile`
-argument.
+Tools are exposed through **3 lean safety-separated profiles**. Select with
+`MUSE_MCP_PROFILE` or the server's `profile` argument.
 
-| Profile | Use it for |
-| --- | --- |
-| `core` | Minimal footprint: context injection and rapid capture. |
-| `coding` | Active development, code anchors, contextual fusion. |
-| `debugging` | Bug diagnosis, error resolution, observations, negative lessons. |
-| `review` | Code review, architectural audit, conflict verification. |
-| `architecture` | System design, promotions, entity wiki, tree indexing. |
-| `maintenance` | Repository health, deduplication, archival sweeps. |
-| `full` | Everything. |
+| Profile | Tools | Use it for |
+| --- | ---: | --- |
+| `readonly` | 7 | All 7 pure read-only tools (audits, reviews, Q&A, untrusted/read-only agents). |
+| `core` | 11 | All 7 read-only + 4 non-destructive write tools (default everyday development). |
+| `full` | 12 | All 12 tools, including `memory_destructive` (maintenance, imports, cleanup). |
 
-`muse_profile_list` returns the live profile→tool mapping.
+`memory_verify` (`action: "profiles"`) returns the live profile→tool mapping.
 
 ### Tool description modes
 
@@ -357,30 +343,31 @@ Set `MUSE_TOOL_DESCRIPTIONS` to trim that cost without removing any tool:
 
 | Mode | What the server advertises |
 | --- | --- |
-| `full` (default) | The complete catalog, exactly as documented. |
-| `compact` | One-line descriptions with schema prose stripped but structure kept. |
-| `lazy` | One-line descriptions and a generic `{ "type": "object" }` input schema, for large agent sessions. |
+| `full` (default) | The complete 12-tool lean catalog (`~2,878` tokens). |
+| `compact` | One-line descriptions with schema prose stripped (`~1,596` tokens). |
+| `lazy` | One-line descriptions and a generic `{ "type": "object" }` input schema (`~866` tokens). |
 
 Every tool stays callable in every mode — `lazy` only defers the schema shape,
 and the server still receives arguments normally. When an agent needs the full
-schema, call `memory_describe(tool)`; it returns the same complete entry that
-`full` mode advertises (including `inputSchema` and `outputSchema`). Invalid
-`MUSE_TOOL_DESCRIPTIONS` values fall back to `full`. `memory doctor` prints the
-measured tool count and token cost per profile for the active mode.
+schema or any sub-action schema, call
+`memory_verify(action="describe", tool="<tool>", sub_action="<action>")`.
+Invalid `MUSE_TOOL_DESCRIPTIONS` values fall back to `full`. `memory doctor`
+prints the measured tool count and token cost per profile for the active mode.
 
-For recoverable shortened views, call `memory_more(handle, …)` (or CLI
-`memory more <handle>`) to page, grep, search by `about`, or query JSON
+For recoverable shortened views, call `memory_context(action="more", handle=...)`
+(or CLI `memory more <handle>`) to page, grep, search by `about`, or query JSON
 originals stored by the compression producers.
 
 ### Tools that are mandatory, optional, and forbidden
 
 | Kind | Tools |
 | --- | --- |
-| Must call on session start | `get_context` |
-| Use when state changes | `memory_capture`, `memory_current`, `memory_supersede`, `memory_confirm` |
-| Use for investigation | `search`, `memory_tree_search`, `muse_why`, `muse_code_impact` |
-| Use for governance | `memory_audit`, `memory_verify_strict`, `memory_drift_audit` |
-| Never available to a model | Anything that writes outside the store. There is no shell-execution tool. `memory verify` runs a **template-gated** command: only `bun test <relative test file>`, `bunx tsc --noEmit`, and `node --check <relative path>` are permitted, and nothing is executed outside those shapes. Refusals are audit-logged as `verify_refused`. |
+| Must call on session start | `memory_context` (`action: "session"`) |
+| Use when state changes | `memory_capture`, `memory_state_write`, `memory_lifecycle_write` |
+| Use for investigation | `memory_context`, `memory_code_read`, `memory_knowledge_read` |
+| Use for governance | `memory_verify`, `memory_code_read` (`action: "drift_audit"`), `memory_provenance_read` |
+| Destructive gate | `memory_destructive` (delete, forget, restore, import, disconnect PageIndex, reconcile anchors) |
+| Never available to a model | Anything that writes outside the store. There is no shell-execution tool. `memory_capture` (`action: "verify"`) and `memory verify` run a **template-gated** command: only `bun test <relative test file>`, `bunx tsc --noEmit`, and `node --check <relative path>` are permitted, and nothing is executed outside those shapes. Refusals are audit-logged as `verify_refused`. |
 
 ## 6. Memory lifecycle
 
@@ -478,12 +465,13 @@ project, or `null` for the whole store), `projects` (every project whose
 memories were considered) and `entry_count`. Read it before comparing two
 numbers — an unscoped report covers every project in the store.
 
-The same `project` filter is available on every audit surface: the
-`muse_health`, `muse_tech_debt`, `muse_bug_clusters`, `memory_anchor_audit` and
-`memory_drift_audit` MCP tools, and the studio's `/api/health`, `/api/drift`,
-`/api/cognition/clusters` and `/api/cognition/debt` endpoints
-(`?project=P`). Code-side metrics stay workspace-wide by design — source code
-is shared between projects — so `scope.code_scope` always reads `workspace`.
+The same `project` filter is available on every audit surface:
+`memory_verify` (`action: "health"`), `memory_code_read` (`action: "tech_debt"`,
+`"bug_clusters"`, `"anchor_audit"`, `"drift_audit"`), and the studio's
+`/api/health`, `/api/drift`, `/api/cognition/clusters` and `/api/cognition/debt`
+endpoints (`?project=P`). Code-side metrics stay workspace-wide by design —
+source code is shared between projects — so `scope.code_scope` always reads
+`workspace`.
 
 ### The Studio dashboard is a loopback surface
 

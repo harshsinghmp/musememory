@@ -21,6 +21,7 @@
 import { basename } from "node:path";
 import {
   get,
+  save,
   propose,
   confirm,
   supersede,
@@ -61,7 +62,6 @@ import { toolResult, toolError, toolErrorFrom, parseRequiredId, type ToolResultL
  * pre-rename alias for `memory_capture` and shares its case body.
  */
 export const LIFECYCLE_TOOL_NAMES: ReadonlySet<string> = new Set([
-  "propose",
   "memory_capture",
   "memory_confirm",
   "memory_supersede",
@@ -86,7 +86,6 @@ export async function handleLifecycleTool(
   const a = args;
 
   switch (name) {
-  case "propose":
   case "memory_capture": {
     const projectName = a.project ? String(a.project) : basename(activeRoot) || "default";
     // #433 follow-up: CURRENT.md refuses an over-length constraint inside
@@ -167,8 +166,21 @@ export async function handleLifecycleTool(
   case "memory_confirm": {
     const parsed = parseRequiredId(a.id);
     if (!parsed.ok) return parsed.error;
+    // Absorbed from removed `confirm_fix`: optional status precondition + resolution note.
+    if (a.require_status !== undefined) {
+      const existing = get(activeStore, parsed.id);
+      if (!existing) return toolError(`no entry with id ${parsed.id}`);
+      const required = String(a.require_status);
+      if (existing.status !== required) {
+        return toolError(`entry ${parsed.id} is not ${required}`);
+      }
+    }
     const entry = confirm(activeStore, parsed.id);
     if (!entry) return toolError(`could not confirm ${parsed.id} (not found or invalid status transition)`);
+    if (a.resolution) {
+      entry.content = `${entry.content}\n\nResolution: ${String(a.resolution)}`;
+      save(activeStore, entry);
+    }
     return toolResult(entry);
   }
   case "memory_supersede": {

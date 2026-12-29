@@ -49,7 +49,7 @@ import { evaluateCommandPreflight, formatCommandPreflight } from "../../hooks/co
 import { focusScoredEntries } from "../../context/focus.ts";
 import { applySharedBudgetToEntries } from "../../context/shared.ts";
 import { produceSharedBudgetView, sharedBudgetPayload } from "../../context/producers.ts";
-import { ANNOTATED_TOOL_CATALOG } from "../annotations.ts";
+import { describeLeanTool } from "../lean-registry.ts";
 import type { MemoryEntry } from "../../types.ts";
 import type { ScoredEntry } from "../../retrieval/contracts.ts";
 import { serializeScoredHitsWithReceipts, type SerializeHitsOptions } from "../../retrieval/receipts.ts";
@@ -77,8 +77,6 @@ export const RETRIEVAL_TOOL_NAMES: ReadonlySet<string> = new Set([
   "get_context",
   "memory_checkpoint",
   "memory_current",
-  "memory_get_constraints",
-  "memory_set_constraints",
   "memory_recall",
   "search",
   "graph_status",
@@ -270,10 +268,8 @@ export async function handleRetrievalTool(
       return toolErrorFrom(err, activeMemoryDir);
     }
   }
-  case "memory_current":
-  case "memory_get_constraints":
-  case "memory_set_constraints": {
-    const action = a.action || (name === "memory_set_constraints" ? "append" : "get");
+  case "memory_current": {
+    const action = a.action || "get";
     if (action === "append" || a.constraint) {
       const text = String(a.constraint || a.text || "");
       if (!text.trim()) return toolError("Missing constraint text to append");
@@ -631,8 +627,15 @@ export async function handleRetrievalTool(
   // tool descriptions can fetch the real schema on demand.
   case "memory_describe": {
     const toolName = String(a.tool ?? "");
-    const entry = ANNOTATED_TOOL_CATALOG.find((tool) => tool.name === toolName);
-    if (!entry) return toolError(`unknown tool ${toolName}`);
+    const subAction = a.sub_action !== undefined && a.sub_action !== null ? String(a.sub_action) : undefined;
+    const entry = describeLeanTool(toolName, subAction);
+    if (!entry) {
+      return toolError(
+        subAction
+          ? `unknown tool/action ${toolName}:${subAction}`
+          : `unknown tool ${toolName}`,
+      );
+    }
     return toolResult(entry);
   }
   case "memory_query": {

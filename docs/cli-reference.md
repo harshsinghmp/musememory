@@ -144,175 +144,37 @@ Version Control (R23):
 
 ## MCP tools
 
-**130 tools** are registered, exposed through **7 task-focused profiles** (`core`, `coding`, `debugging`, `review`, `architecture`, `maintenance`, `full`). The authoritative machine-readable list is [`mcp-tool-matrix.json`](./mcp-tool-matrix.json).
+**12 lean read/write-separated tools** are registered, exposed through **3 profiles** (`readonly`, `core`, `full`). The authoritative machine-readable list is [`mcp-tool-matrix.json`](./mcp-tool-matrix.json).
 
-Select a profile with the `MUSE_MCP_PROFILE` environment variable. Call `muse_profile_list` for the live mapping.
+Select a profile with the `MUSE_MCP_PROFILE` environment variable. Call `memory_verify(action="profiles")` for the live mapping, and `memory_verify(action="describe", tool="<tool>", sub_action="<action>")` for full per-action parameter schemas.
 
-### Context & recall
+### Read-only tools (auto-approvable)
 
-| Tool | Required parameters | Description |
-| --- | --- | --- |
-| `memory_read` | `id` | Read a full memory entry by id |
-| `get_context` | — | MANDATORY ON SESSION START: Fetch Top-K relevant memories, active user profile (USER.md), and active hard constraints (CURRENT.md) for prompt injection. MUST be called on the first turn of any task or session. |
-| `search` | `query` | Ranked search over memory entries. Non-empty queries drop zero-content matches before applying `limit` (not a calibrated confidence threshold). `prefilter` (default false) restricts scoring to the FTS5 + vector candidates instead of the whole store: lower latency on large stores, but a memory neither index surfaces is scored as a zero-match, so it can miss results the full scan would rank — leave it off unless you measure the recall you need |
-| `memory_recall` | `query` | Recall active and confirmed memories for a query, with verification levels and related graph links. Non-empty queries drop zero-content matches before applying `limit` (not a calibrated confidence threshold). `prefilter` (default false) restricts scoring to the FTS5 + vector candidates instead of the whole store: lower latency on large stores, but a memory neither index surfaces is scored as a zero-match, so it can miss results the full scan would rank — leave it off unless you measure the recall you need |
-| `memory_get_user_profile` | `content` | Read the active user profile and preferences (USER.md) |
-| `memory_search_transcripts` | `query`, `transcript` | Full-text search over conversation transcripts (.jsonl or text) with conversation bookends (start/end) and context window |
-| `memory_tree_search` | `query` | Hierarchical tree-indexed reasoning search across partitioned memory shards |
-| `memory_wiki_get` | `slug` | Read a compiled wiki page (concept, entity, index, or log) |
-| `memory_wiki_search` | `id` | List compiled wiki pages with optional filtering |
-| `memory_entities_get` | `id` | Get detailed information about an extracted entity and its relationships |
-| `memory_entities_search` | `content`, `project` | List extracted entities by type or project |
-| `memory_code_intel_status` | `query` | Inspect registered code intelligence providers and their workspace availability status |
-| `memory_code_intel_symbols` | `query` | Resolve symbols (functions, classes, types) across active code intelligence providers with fallback |
-| `memory_code_intel_blast_radius` | `target` | Calculate ripple effect and blast radius of modifying a symbol or file |
-| `memory_ranked_retrieval` | `query` | Multi-factor ranked retrieval fusing symbol matching, BM25, graph overlap, blast radius, recency, utility ROI, and negative warnings |
-| `muse_context` | `memory_id` | FLAGSHIP UNIFIED CONTEXT ORCHESTRATOR: Single-call fusion of active constraints, ranked memories, code anchors, and negative lessons under a strict token budget with actionable next steps. |
-| `muse_code_for_memory` | `memory_id` | Bidirectional lookup: Given a memory ID, return all anchored code references, files, and symbols |
-| `muse_memory_for_code` | `file_path` | Bidirectional lookup: Given a file path or symbol, return all associated memories, architectural decisions, bug fixes, constraints, and negative lessons |
+| Tool | Required | Actions | Description |
+| --- | --- | --- | --- |
+| `memory_context` | `action` | `session`, `search`, `recall`, `read`, `ranked`, `tree`, `query`, `more`, `trace`, `loops`, `transcripts`, `compress`, `orchestrate`, `episodes`, `enclave`, `overlays`, `lifecycle_status`, `evaluate_promotion`, `generalize` | Read-only context, retrieval, recall, search, query, recovery, and lifecycle inspection. Use action='session' on turn 1, 'search'/'recall'/'read'/'ranked'/'tree'/'orchestrate' for lookup, 'query'/'more' for shortened originals, 'trace'/'loops'/'transcripts'/'compress'/'episodes'/'enclave'/'overlays' for specialized reads, and 'lifecycle_status'/'evaluate_promotion'/'generalize' for read-only lifecycle inspection. |
+| `memory_code_read` | `action` | `graph_status`, `intel_status`, `symbols`, `blast_radius`, `anchor_verify`, `anchor_audit`, `code_for_memory`, `memory_for_code`, `drift`, `drift_audit`, `why`, `impact`, `pr_context`, `bug_clusters`, `tech_debt`, `preflight_command`, `preflight_files` | Read-only code intelligence, AST graph, anchor checks, drift scans, historical rationale, impact/PR context, bug clusters, tech debt, and preflight checks. Note: preflight_command guards shell commands (T-621); preflight_files checks file/symbol invariants. |
+| `memory_knowledge_read` | `action` | `wiki_get`, `wiki_search`, `entity_get`, `entity_search`, `pageindex_search`, `adr_list`, `playbook_recall`, `remediation_playbooks` | Read-only access to compiled wiki pages, extracted entities, PageIndex trees, Architecture Decision Records (ADRs), procedural playbooks, and remediation playbook synthesis. |
+| `memory_state_read` | `action` | `current`, `compaction_check`, `user`, `core`, `settings` | Read-only access to active working constraints (CURRENT.md), compaction threshold checks, user persona profile (USER.md), permanent core partitions (CORE.md), and unified settings. |
+| `memory_provenance_read` | `action` | `source_list`, `claim_list`, `freeze_list`, `prompt_list`, `prompt_get`, `prompt_run`, `loop_status` | Read-only access to provenance Source Ledger, Claim Ledger, frozen run snapshots, prompt templates (list/get/run), and Gauntlet iteration loop status. |
+| `memory_verify` | `action` | `audit`, `validate`, `strict`, `roi`, `health`, `sentry`, `flaky`, `attestation`, `describe`, `profiles`, `detect_providers`, `detect_agents` | Read-only verification, diagnostics, audit trail, health gate, ROI metrics, regression sentry, flaky tests, Ed25519/packet attestation, schema introspection (describe), profile listing, and agent/provider detection. |
+| `memory_sync_read` | `action` | `broadcast`, `status`, `mesh_status`, `mesh_query`, `mesh_audit`, `export` | Read-only peer synchronization inspection, signed SyncPacket rendering (broadcast), cross-project mesh topology/queries/audits, and portable snapshot export. |
 
-### Capture & lifecycle
+### Non-destructive write tools
 
-| Tool | Required parameters | Description |
-| --- | --- | --- |
-| `memory_capture` | `content` | Create a new memory entry with inline secret scan (refuses probable secrets). When type='constraint', appends to CURRENT.md unless the content is instruction-bearing (OWASP LLM01), in which case it stays a candidate until confirmed. |
-| `memory_current` | `action` | Read or append active working constraints and hard invariants in CURRENT.md for the active project |
-| `memory_get_constraints` | `query` | Read the active working constraints and hard invariants recorded in CURRENT.md for the active project |
-| `memory_set_constraints` | `query` | Append a working constraint or hard invariant to CURRENT.md for the active project |
-| `memory_harvest` | `id` | Distill conversation/text into structured outcome, fix, decision, and failure memories |
-| `memory_confirm` | `id` | Promote a candidate, disputed, or stale entry to confirmed |
-| `memory_supersede` | `id` | Mark old memory entry superseded by new confirmed memory entry |
-| `memory_lifecycle` | `verb`, `id` | T-084: Five-verb canonical memory lifecycle mutation (change, end, correct, revert, forget) |
-| `memory_link` | `id`, `related` | Two-way link related memory entries |
-| `memory_mark_stale` | `id` | Mark a memory entry stale |
-| `memory_reject` | `id` | Reject a memory entry |
-| `memory_delete` | `id` | Soft-delete a memory entry by single point ID (tombstone, reversible via memory_restore). Dry-run by default unless confirm: true or dry_run: false. |
-| `memory_restore` | `id` | Restore a tombstoned memory entry by ID. Fails on an unknown or never-deleted entry. Set replay=true to rebuild the content from the audit ledger when the row is gone, and apply=true to write it back |
-| `memory_audit` | `transcript` | Query the append-only audit trail of memory operations |
-| `memory_import_transcript` | `transcript` | Ingest a JSONL transcript or raw log into structured outcome and fix memories |
-| `memory_export` | `entries` | Export memory snapshot for agency team synchronization |
-| `memory_import` | `entries` | Import memory snapshot entries into the store |
-| `confirm_fix` | `id` | Confirm a disputed entry as fixed (disputed -> confirmed) |
-| `record_session` | `project` | Record a session start entry |
-| `memory_checkpoint` | `content` | Record a real-time progress checkpoint or task handoff to CURRENT.md to prevent loss on interruption |
-| `memory_validate` | `content` | Validate the memory store for schema violations, secrets, broken links, and integrity |
-| `memory_set_user_profile` | `content` | Update the user profile and preferences (USER.md) with inline secret scanning |
-| `memory_core` | `id` | Read or edit permanent core memory partitions (CORE.md) with tiers: identity, directives, conventions, context |
-| `memory_consolidate` | `id` | Cluster confirmed memories into scene rollup entries (architecture summaries linked to members); idempotent |
-| `memory_trace` | `id` | Walk causal pathways (supersedes/superseded_by + related links) from a memory entry as a cycle-safe tree |
-| `memory_loops` | `id` | Read-only prioritized open-loop report: uncommitted git changes, unmerged branches, stale candidates, disputed entries, and CURRENT.md constraints |
-| `memory_distill` | `id` | Distill recurring confirmed fix patterns into .agents/skills/<slug>/SKILL.md folders (never overwrites existing skills) |
-| `memory_distill_route` | `id` | Multi-channel knowledge distillation router: triages memories across system (rules/fixes), content (architecture concepts), and health (contradictions/staleness) lanes with deduplication |
-| `memory_verify` | `id` | Verification oracle: execute a fix entry's test_command; exit 0 promotes candidates to confirmed and stamps independently-verified |
-| `memory_settings_get` | `settings` | Read unified global or project configuration settings |
-| `memory_settings_set` | `settings` | Update unified global or project configuration settings |
-| `memory_compress` | `text` | Compress formatted prompt context losslessly, stripping header whitespace and boilerplate while preserving all architectural facts. |
-| `memory_source_add` | `url`, `title` | Record external documentation, research paper, RFC, or URL into the provenance Source Ledger |
-| `memory_source_list` | `claim` | List recorded external sources in the Source Ledger |
-| `memory_claim_record` | `claim` | Record an evidence-backed claim into the Claim Ledger connected to sources and confidence tags ([RAW], [FETCH], [SEARCH], [INFER]) |
-| `memory_claim_list` | `task` | List recorded claims in the Claim Ledger |
-| `memory_freeze_run` | `task` | Capture an immutable execution snapshot (active task, file inventory, git SHA, CURRENT constraints, memory SHA-256 hashes) in .memory/runs/<run-id>/ |
-| `memory_freeze_list` | `name` | List recorded frozen execution snapshots in .memory/runs/ |
-| `memory_prompt_list` | `name` | List available structured prompt templates in .memory/prompts/ |
-| `memory_prompt_get` | `name` | Get prompt template by name |
-| `memory_prompt_run` | `name` | Render prompt template with variable substitution and live memory context injection |
-| `memory_rollup` | `period` | Multi-scale temporal compounding: aggregate atomic memories into weekly, monthly, or quarterly synthesis wiki pages and update HOT.md cache |
-| `memory_loop_record` | `iteration_index`, `critic_verdict`, `largest_fix_identified`, `test_results` | Record an iteration round in the multi-agent Gauntlet Iteration Ledger (.memory/iterations.jsonl) |
-| `memory_loop_status` | `memory_id`, `success` | Inspect multi-round iteration status, plateau warnings, and regression signals |
-| `memory_verify_strict` | `memory_id`, `success` | Execute Strict Integrity & Health Gate: audits zero secrets, referential link integrity, wikilinks, orphaned candidates, and claim sources |
-| `memory_feedback` | `memory_id`, `success` | Record application outcome for a memory (success, failure, or regression) to train utility and calculate memory ROI |
-| `memory_resolve_conflict` | `winning_id`, `losing_id`, `strategy`, `reason` | Resolve a contradiction between two memories using a deterministic strategy (supersede, historical, reject, or keep_both) |
-| `memory_roi` | `raw`, `source`, `project` | Calculate memory utility, reuse success rates, and return-on-investment across the store |
-| `memory_observe` | `raw`, `source`, `project` | Ingest an ephemeral raw observation (tool output, test error, build log, review feedback) to .memory/observations.jsonl |
-| `memory_distill_observations` | `project` | Distill unprocessed raw observations into structured candidate memories and negative lessons |
-| `memory_negative_capture` | `title`, `failed_approach`, `failure_reason`, `project` | Record a first-class negative memory (DO_NOT_USE, FAILED_APPROACH, BUG_PRONE_PATTERN) to prevent recurring mistakes |
-| `memory_enrich` | `id` | Enrich an existing memory entry with code intelligence symbol evidence |
-| `memory_compaction_check` | `used_tokens` | Evaluate context usage against the 70% threshold and prompt if compaction is needed |
-| `memory_compact_handoff` | `label`, `text` | Lock the 5 mandatory invariants and write an interruption-proof session handoff to CURRENT.md before context reset |
-| `memory_harvest_turn` | `text`, `project` | Continuous conversational harvester: automatically extract architectural decisions, fixes, and negative lessons from turn text |
-| `memory_evaluate_promotion` | `id` | Evaluate a memory entry for promotion along the ladder: LOCAL -> PROJECT -> GLOBAL (5x success rule, zero regressions, zero conflicts, generalization) |
-| `memory_promote` | `id` | Execute promotion of a memory entry (LOCAL -> PROJECT or PROJECT -> GLOBAL) with generalization and audit logging. Can optionally stage in pending tier for session-end flush. |
-| `memory_flush_pending` | `id` | Two-tier promotion protocol (T-107): Flushes staged pending promotions at session close or manual trigger, executing promotion for qualifying entries. |
-| `memory_curate` | `id` | Curator protocol (T-106): appends empirical evidence or application outcomes to an existing memory. Deterministic promotion rules evaluate eligibility and trigger promotion when criteria are satisfied. |
-| `memory_generalize` | `content` | Test and preview generalization of memory content: scrubs project-specific paths and extracts universal principles |
-| `memory_archive` | `id`, `tier`, `reason` | Transition a memory entry to cold, dormant, or archived tier with reason |
-| `memory_rehydrate` | `id` | Restore an archived, dormant, or cold memory back to active/confirmed status upon relevance |
-| `memory_lifecycle_status` | `memory_id`, `file_path` | Inspect store-wide memory lifecycle metrics: counts across active, cold, dormant, archived, scopes, and promotion readiness |
+| Tool | Required | Actions | Description |
+| --- | --- | --- | --- |
+| `memory_capture` | — | `entry`, `negative`, `observe`, `harvest`, `harvest_turn`, `transcript`, `session`, `feedback`, `test_feedback`, `curate`, `enrich`, `verify` | Accumulating writes with inline Vibeguard secret scanning: capture entries/negative lessons/observations, harvest conversations/turns/transcripts, record sessions, submit feedback/test_feedback, curate empirical evidence, enrich with code intel, and verify fix test commands. |
+| `memory_lifecycle_write` | `action` | `confirm`, `supersede`, `change`, `stale`, `end`, `correct`, `revert`, `reject`, `link`, `resolve_conflict`, `archive`, `rehydrate`, `promote`, `flush_pending`, `consolidate`, `rollup`, `distill`, `distill_observations`, `distill_route` | Non-destructive lifecycle transitions and knowledge compounding: confirm (supports require_status='disputed' and resolution), supersede/change, stale/end, correct, revert, reject, link, resolve_conflict, archive, rehydrate, promote, flush_pending, consolidate, rollup, distill, distill_observations, and distill_route. |
+| `memory_state_write` | `action` | `current`, `checkpoint`, `handoff`, `user`, `core`, `settings` | Non-destructive state & configuration updates: append active constraints (CURRENT.md), record checkpoints or compaction handoffs, update USER.md profile, edit/remove CORE.md partitions, and update unified settings (autoSave stays TTY-only). |
+| `memory_ops_write` | `action` | `graph_index`, `anchor_create`, `wiki_compile`, `pageindex_index`, `pageindex_import`, `adr_record`, `playbook_record`, `source_add`, `claim_record`, `freeze_run`, `loop_record`, `sync_ingest`, `sync_pool`, `mesh_link`, `migrate`, `connect` | Non-destructive builders, ledgers, sync ingest, mesh linking, migration, and agent wiring: graph_index, anchor_create, wiki_compile, pageindex_index/import, adr_record, playbook_record, source_add, claim_record, freeze_run, loop_record, sync_ingest/pool, mesh_link, migrate, and connect. |
 
-### Code anchors, drift & decisions
+### Destructive tools (isolated gate)
 
-| Tool | Required parameters | Description |
-| --- | --- | --- |
-| `memory_pageindex_index` | `content`, `project` | Build a PageIndex-style hierarchical tree index from document/text for reasoning-based retrieval |
-| `memory_pageindex_search` | `query` | Search a PageIndex tree index with reasoning-based retrieval |
-| `memory_pageindex_import` | `query`, `project` | Import PageIndex search results/insights as memory entries |
-| `memory_disconnect_pageindex` | `settings` | Disconnect PageIndex MCP tools and remove associated indexes |
-| `memory_drift` | `text` | Scan the local Git workspace for modified or deleted code files and AST symbols referenced by memories. Flags drifted memories for re-verification or supersession. |
-| `memory_anchor_create` | `memory_id`, `file_path` | Create and attach a line-independent structural code anchor to a memory entry (repository, file, module, symbol, route, test) |
-| `memory_anchor_verify` | `memory_id` | Verify all code anchors attached to a memory entry against the live codebase to detect drift or orphaned references |
-| `memory_anchor_audit` | `memory_id` | Run repository-wide audit of all code anchors across all memories: reports integrity score, valid, drifted, and orphaned counts |
-| `memory_adr_record` | `title`, `context_and_drivers`, `decision`, `consequences` | Record a first-class Architecture Decision Record (ADR) as an active, queryable memory with drivers, decision, consequences, options, and code anchors |
-| `memory_adr_list` | `target` | List all Architecture Decision Records (ADRs) recorded in the memory store, optionally filtered by status |
-| `memory_drift_audit` | `target` | Run bidirectional documentation <-> code drift audit: verifies if documented decisions are implemented in code and flags missing/stale/conflicting code or docs |
-| `muse_why` | `target` | Autonomous Engineering Cognition: Explain WHY code was designed or modified the way it is by tracing historical bug fixes, ADRs, trade-offs, and invariants |
-| `muse_bug_clusters` | — | Analyze and cluster recurring bug fixes, negative lessons, and failures into architectural fragility hotspots with root-cause hypotheses |
-| `muse_tech_debt` | — | Scan repository and memory store for technical debt indicators (TODO/FIXME/HACK, unsafe 'as any' casts, drifted code anchors) and generate refactoring priorities |
-| `muse_health` | `id`, `success` | Unified 5-Pillar Project Health Gate: audit memory store integrity, code anchor validity, documentation drift, anti-pattern sentry, and technical debt with overall grade (A-F) and pass/fail gate status |
-| `muse_code_impact` | `file_path` | Evaluates comprehensive code and memory impact before editing: callers, test suites, ADRs, negative warnings, active constraints, and composite risk level |
-| `muse_pr_context` | `command`, `exit_code` | Generates rich GitHub PR descriptions from git diff linking touched code anchors, respected ADRs, tested invariants, and composite risk assessment |
-| `muse_reconcile_anchors` | `command`, `exit_code` | Interactively audits, prunes, or updates drifted and orphaned code anchors across memories when code is refactored or deleted |
-
-### Knowledge compounding
-
-| Tool | Required parameters | Description |
-| --- | --- | --- |
-| `memory_wiki_compile` | `id` | Compile confirmed memories into structured wiki markdown pages |
-
-### Sync, mesh & team
-
-| Tool | Required parameters | Description |
-| --- | --- | --- |
-| `muse_sync_broadcast` | `packet` | Exports a portable, signed SyncPacket containing confirmed memories, active constraints, and supersessions for P2P gossip sync across peer agents |
-| `muse_sync_ingest` | `packet` | Ingests a peer agent's SyncPacket with Vibeguard secret inspection, deduplication, and contradiction resolution |
-| `muse_sync_status` | `path` | Inspects peer synchronization status, known peer agents, vector clocks, and pending outgoing knowledge |
-| `muse_sync_pool` | `path` | Performs two-way P2P gossip synchronization with the operator-configured sync pool folder (MUSE_SYNC_POOL_DIR, default <memory_dir>/sync/pool); pool_dir is confined to that root, broadcasts are written to its packets/ subdirectory and never overwrite an existing packet |
-| `muse_mesh_status` | `path` | Inspects multi-repo and monorepo cross-project mesh topology, workspace type, and discovered package stores |
-| `muse_mesh_query` | `path` | Queries memories across the entire monorepo or multi-repo cross-project mesh with origin package provenance |
-| `muse_mesh_audit` | `path` | Audits monorepo cross-package dependency contracts, entrypoint exports, and cross-repo code anchors |
-| `muse_mesh_link` | `path` | Explicitly links or unlinks an external repository or package directory path into the project mesh |
-
-### Onboarding & environment
-
-| Tool | Required parameters | Description |
-| --- | --- | --- |
-| `memory_detect_providers` | `entries` | Scan the machine and local workspace for existing external memory systems (24+ providers) |
-| `memory_detect_agents` | `entries` | Scan the machine for installed coding agents (Claude Code, Cursor, Hermes, OpenCode, OpenClaw, Codex, etc.) |
-| `memory_connect` | `entries` | Auto-wire musememory MCP into installed coding agents or a specified agent |
-| `memory_migrate` | `entries` | Auto-detect and migrate memories from external providers preserving active/superseded state |
-| `graph_status` | `query` | Check the status of the project graph provider (e.g. codegraph) |
-| `graph_index` | `query` | Index AST symbols from the project's CodeGraph/Graphify provider and cache in .memory/ |
-| `muse_profile_list` | `title`, `context_and_drivers`, `decision`, `consequences` | List all available task-focused MCP profiles (core, coding, debugging, review, architecture, maintenance, full) and their exposed tools |
-
-### Other
-
-| Tool | Required parameters | Description |
-| --- | --- | --- |
-| `muse_preflight` | `id`, `success` | Read-only pre-flight: anchored invariants, blast-radius risk and a token-budgeted context pack for the files about to be edited |
-| `muse_episodes` | `id`, `success` | Recall recent episodic narratives (goal → hypothesis → trajectory → verification → retrospective) built from observations |
-| `muse_playbook_recall` | `id`, `success` | Recall procedural playbooks: list by tag, or fetch one by id/title |
-| `muse_playbook_record` | `id`, `success` | Save a playbook trajectory, or record success/failure for an existing playbook |
-| `memory_test_feedback` | `command`, `exit_code` | Bind a real test run to the memories that were applied: green runs reinforce them, red runs record a failed application and a regression strike for anchor-relevant memories. Returns the parsed run plus regression-sentry matches. |
-| `muse_regression_sentry` | `client` | Read-only: match failing tests against recorded BUG_PRONE_PATTERN / DO_NOT_USE / failed-approach memories and return remediation playbooks |
-| `muse_flaky_tests` | `client` | Read-only: flaky tests, failure bursts and dependency-file drift derived from recorded test_feedback runs |
-| `muse_remediation_playbooks` | `client` | Read-only: synthesize remediation playbook candidates from recurring, resolved test failures (nothing is persisted) |
-| `muse_enclave_recall` | `client` | Read-only: decrypt and return entries from one client enclave vault. Requires an explicit client; every read is audit-logged. |
-| `muse_overlay_status` | `public_key` | Read-only: list branch memory overlays and their entry counts, or inspect one branch overlay's entries |
-| `muse_attestation_verify` | `public_key` | Read-only: verify a packet attestation (registry-dispatched; Ed25519 today) or an attestation chain against an inline public key |
-| `memory_more` | `handle` | Read-only: recover part of a shortened output by handle — page lines, grep with context, ask 'about' for omitted paragraphs, or read structured JSON via item/record/field/path |
-| `memory_describe` | `tool` | Read-only: return the full catalog entry (description and input schema) for one MCP tool |
-| `memory_query` | `handle` | Read-only: run exact SQL (SELECT, WITH, EXPLAIN, table_info PRAGMA) or shortcuts (count, find, grep, contains) over round-trip-verified frames of a stored original. Empty SQL lists tables, columns, and examples. |
-| `memory_preflight` | `command` | Read-only: check a proposed shell command against confirmed negative lessons before running it (allow\|warn\|deny). Never executes the command; deny requires opt-in guard tag/when and hooks.preflight='deny'. |
+| Tool | Required | Actions | Description |
+| --- | --- | --- | --- |
+| `memory_destructive` | `action` | `delete`, `forget`, `restore`, `import`, `disconnect_pageindex`, `reconcile_anchors` | Destructive or overwriting store mutations isolated behind one explicit gate: delete (tombstone), forget (lifecycle forget verb), restore (replay/mirror rebuild), import (overwrite-capable snapshot import), disconnect_pageindex (removes trees), and reconcile_anchors (prune drifted/orphaned anchors). |
 
 ---
 
-Counts in this file are generated from the same source as [`claims.json`](../claims.json): 130 tools, 7 profiles, 30 import formats, 8 credential rule families.
+Counts in this file are generated from the same source as [`claims.json`](../claims.json): 12 tools, 3 profiles, 30 import formats, 8 credential rule families.

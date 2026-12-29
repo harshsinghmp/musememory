@@ -179,14 +179,14 @@ describe("T-601: producers emit a note and store their original", () => {
     const { dispatchToolCall } = await import("../src/mcp/dispatch.ts");
     const text = "### Relevant Memories & Learned Patterns\n\n\n\nkeep this fact\n";
     const ctx = {
-      name: "memory_compress",
+      name: "memory_context",
       activeStore: store,
       activeMemoryDir: join(root, ".memory"),
       activeRoot: root,
       activeProfile: "full" as const,
       enqueueWrites: () => {},
     };
-    const res = await dispatchToolCall({ text, level: "light" }, ctx);
+    const res = await dispatchToolCall({ action: "compress", text, level: "light" }, ctx);
     expect(res.isError).toBeFalsy();
     const payload = JSON.parse(res.content[0]!.text);
     expect(payload.note).toMatch(/^\[muse: level 1, formatting only:/);

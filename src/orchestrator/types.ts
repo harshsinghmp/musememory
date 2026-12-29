@@ -2,14 +2,7 @@ import type { MemoryEntry, CodeAnchor } from "../types.ts";
 import type { RouteMatch } from "./route_map.ts";
 import type { ConstitutionalRule } from "./constitution.ts";
 
-export type McpProfile =
-  | "core"
-  | "coding"
-  | "debugging"
-  | "review"
-  | "architecture"
-  | "maintenance"
-  | "full";
+export type McpProfile = "readonly" | "core" | "full";
 
 export interface MuseContextInput {
   query?: string;

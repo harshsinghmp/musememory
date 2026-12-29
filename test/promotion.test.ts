@@ -519,19 +519,16 @@ describe("R7 & R8: Scoped Promotion, Generalization & Archival Lifecycle", () =>
 
       const toolsList = await listHandler({ method: "tools/list" });
       const toolNames = toolsList.tools.map((t: any) => t.name);
-      expect(toolNames).toContain("memory_evaluate_promotion");
-      expect(toolNames).toContain("memory_promote");
-      expect(toolNames).toContain("memory_generalize");
-      expect(toolNames).toContain("memory_archive");
-      expect(toolNames).toContain("memory_rehydrate");
-      expect(toolNames).toContain("memory_lifecycle_status");
+      expect(toolNames).toContain("memory_context");
+      expect(toolNames).toContain("memory_lifecycle_write");
 
-      // 1. memory_generalize
+      // 1. memory_generalize -> memory_context(action="generalize")
       const genRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "memory_generalize",
+          name: "memory_context",
           arguments: {
+            action: "generalize",
             content: "Fix cache in src/cache/service.ts at line 88",
             project: "cache",
           },
@@ -556,12 +553,13 @@ describe("R7 & R8: Scoped Promotion, Generalization & Archival Lifecycle", () =>
       };
       save(store, testEntry);
 
-      // 3. memory_archive
+      // 3. memory_archive -> memory_lifecycle_write(action="archive")
       const archRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "memory_archive",
+          name: "memory_lifecycle_write",
           arguments: {
+            action: "archive",
             id: testEntry.id,
             tier: "cold",
             reason: "Testing MCP archive",
@@ -574,12 +572,13 @@ describe("R7 & R8: Scoped Promotion, Generalization & Archival Lifecycle", () =>
       expect(archData.archived).toBe(true);
       expect(archData.new_status).toBe("cold");
 
-      // 4. memory_rehydrate
+      // 4. memory_rehydrate -> memory_lifecycle_write(action="rehydrate")
       const rehydRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "memory_rehydrate",
+          name: "memory_lifecycle_write",
           arguments: {
+            action: "rehydrate",
             id: testEntry.id,
             score: 0.95,
             dir: tmpDir,
@@ -590,12 +589,13 @@ describe("R7 & R8: Scoped Promotion, Generalization & Archival Lifecycle", () =>
       const rehydData = JSON.parse(rehydRes.content[0].text);
       expect(rehydData.rehydrated).toBe(true);
 
-      // 5. memory_lifecycle_status
+      // 5. memory_lifecycle_status -> memory_context(action="lifecycle_status")
       const statusRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "memory_lifecycle_status",
+          name: "memory_context",
           arguments: {
+            action: "lifecycle_status",
             dir: tmpDir,
           },
         },

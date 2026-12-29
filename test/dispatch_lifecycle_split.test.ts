@@ -19,14 +19,14 @@ import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MCP_TOOL_CATALOG } from "../src/mcp/catalog.ts";
+import { ACTION_CATALOG } from "../src/mcp/action-catalog.ts";
+import { LEAN_TOOL_DEFINITIONS } from "../src/mcp/lean-registry.ts";
 import { dispatchToolCall } from "../src/mcp/dispatch.ts";
 import { handleLifecycleTool, LIFECYCLE_TOOL_NAMES } from "../src/mcp/handlers/lifecycle.ts";
 import type { DispatchContext } from "../src/mcp/handlers/context.ts";
 import { openStore } from "../src/store.ts";
 
 const CLAIMED = [
-  "propose",
   "memory_capture",
   "memory_confirm",
   "memory_supersede",
@@ -65,21 +65,24 @@ describe("dispatch domain split: memory write-lifecycle tools", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("LIFECYCLE_TOOL_NAMES equals the catalog's entries for exactly these fourteen names", () => {
-    const catalogLifecycle: string[] = MCP_TOOL_CATALOG.map((tool) => tool.name)
+  it("LIFECYCLE_TOOL_NAMES equals ACTION_CATALOG's entries with dead propose removed", () => {
+    const catalogLifecycle: string[] = ACTION_CATALOG.map((tool) => tool.name)
       .filter((name) => CLAIMED.includes(name))
       .sort();
-    // `propose` is the pre-catalog alias for `memory_capture`; every other
-    // claimed name must be a catalog tool, and the catalog must not carry a
-    // lifecycle name this module does not claim (that would fall through to
-    // `unknown tool` at runtime).
-    expect(catalogLifecycle).toEqual(CLAIMED.filter((name) => name !== "propose").sort());
+    expect(catalogLifecycle).toEqual([...CLAIMED].sort());
     expect([...LIFECYCLE_TOOL_NAMES].sort()).toEqual([...CLAIMED].sort());
     expect(LIFECYCLE_TOOL_NAMES.size).toBe(CLAIMED.length);
-    expect(MCP_TOOL_CATALOG.some((tool) => tool.name === "propose")).toBe(false);
+    expect(LIFECYCLE_TOOL_NAMES.has("propose")).toBe(false);
+    expect(ACTION_CATALOG.some((tool) => tool.name === "propose")).toBe(false);
   });
 
-  it("claims every one of the fourteen names, in the module and through the dispatcher", async () => {
+  it("claims every one of the thirteen names in the module and through the lean dispatcher", async () => {
+    const byInternal = new Map<string, { tool: string; action: string }>();
+    for (const def of LEAN_TOOL_DEFINITIONS) {
+      for (const [action, binding] of Object.entries(def.actions)) {
+        byInternal.set(binding.internalName, { tool: def.name, action });
+      }
+    }
     const unclaimedByModule: string[] = [];
     const unrouted: string[] = [];
     for (const name of LIFECYCLE_TOOL_NAMES) {
@@ -87,22 +90,22 @@ describe("dispatch domain split: memory write-lifecycle tools", () => {
         const direct = await handleLifecycleTool(name, {}, ctx);
         if (direct.content[0]?.text === `unknown tool ${name}`) unclaimedByModule.push(name);
       } catch {
-        // A handler that rejects on missing arguments has still been reached:
-        // the module's `default` never throws.
+        // Reaching the handler is what this probe verifies.
       }
+      const route = byInternal.get(name);
+      if (!route) { unrouted.push(name); continue; }
       try {
-        const text = (await dispatchToolCall({}, { ...ctx, name })).content[0]?.text;
-        if (text === `unknown tool ${name}`) unrouted.push(name);
+        const text = (await dispatchToolCall({ action: route.action }, { ...ctx, name: route.tool })).content[0]?.text;
+        if (text === `unknown tool ${name}` || text?.startsWith("unknown action")) unrouted.push(name);
       } catch {
-        // Same reasoning: a reached case may throw on its own argument
-        // validation, which the tool's own suite owns.
+        // Reaching the handler is what this probe verifies.
       }
     }
     expect(unclaimedByModule).toEqual([]);
     expect(unrouted).toEqual([]);
   });
 
-  it("an unknown name in the module is the same unknown-tool error as the dispatcher's", async () => {
+  it("an unknown name is rejected by both module and lean dispatcher", async () => {
     const name = "memory_lifecycle_does_not_exist";
     const direct = await handleLifecycleTool(name, {}, ctx);
     expect(direct.isError).toBe(true);
@@ -110,14 +113,14 @@ describe("dispatch domain split: memory write-lifecycle tools", () => {
 
     const viaDispatch = await dispatchToolCall({}, { ...ctx, name });
     expect(viaDispatch.isError).toBe(true);
-    expect(viaDispatch.content[0].text).toBe(`unknown tool ${name}`);
+    expect(viaDispatch.content[0].text).toContain(`unknown tool ${name}`);
   });
 
-  it("capture → delete → restore round-trips through dispatchToolCall", async () => {
+  it("capture → delete → restore round-trips through lean dispatchToolCall", async () => {
     const project = "lifecycle-split";
 
     const captured = await dispatchToolCall(
-      { content: "lifecycle split keeps the write path identical", project, title: "lifecycle probe" },
+      { action: "entry", content: "lifecycle split keeps the write path identical", project, title: "lifecycle probe" },
       { ...ctx, name: "memory_capture" },
     );
     expect(captured.isError).toBeFalsy();
@@ -126,18 +129,16 @@ describe("dispatch domain split: memory write-lifecycle tools", () => {
     expect(entry.project).toBe(project);
     expect(entry.content).toBe("lifecycle split keeps the write path identical");
 
-    const visible = await dispatchToolCall({ id: entry.id }, { ...ctx, name: "memory_read" });
+    const visible = await dispatchToolCall({ action: "read", id: entry.id }, { ...ctx, name: "memory_context" });
     expect(visible.isError).toBeFalsy();
     expect(JSON.parse(visible.content[0].text).id).toBe(entry.id);
 
-    // Dry-run stays the default: a delete with no `confirm`/`dry_run:false`
-    // must report what it would do and leave the entry in place.
-    const dryRun = await dispatchToolCall({ id: entry.id }, { ...ctx, name: "memory_delete" });
+    const dryRun = await dispatchToolCall({ action: "delete", id: entry.id }, { ...ctx, name: "memory_destructive" });
     expect(dryRun.isError).toBeFalsy();
     expect(JSON.parse(dryRun.content[0].text).dry_run).toBe(true);
-    expect((await dispatchToolCall({ id: entry.id }, { ...ctx, name: "memory_read" })).isError).toBeFalsy();
+    expect((await dispatchToolCall({ action: "read", id: entry.id }, { ...ctx, name: "memory_context" })).isError).toBeFalsy();
 
-    const deleted = await dispatchToolCall({ id: entry.id, confirm: true }, { ...ctx, name: "memory_delete" });
+    const deleted = await dispatchToolCall({ action: "delete", id: entry.id, confirm: true }, { ...ctx, name: "memory_destructive" });
     expect(deleted.isError).toBeFalsy();
     expect(JSON.parse(deleted.content[0].text)).toEqual({
       success: true,
@@ -146,30 +147,28 @@ describe("dispatch domain split: memory write-lifecycle tools", () => {
       dry_run: false,
     });
 
-    const gone = await dispatchToolCall({ id: entry.id }, { ...ctx, name: "memory_read" });
+    const gone = await dispatchToolCall({ action: "read", id: entry.id }, { ...ctx, name: "memory_context" });
     expect(gone.isError).toBe(true);
     expect(gone.content[0].text).toBe(`no entry with id ${entry.id}`);
 
-    const restored = await dispatchToolCall({ id: entry.id }, { ...ctx, name: "memory_restore" });
+    const restored = await dispatchToolCall({ action: "restore", id: entry.id }, { ...ctx, name: "memory_destructive" });
     expect(restored.isError).toBeFalsy();
     const restorePayload = JSON.parse(restored.content[0].text);
     expect(restorePayload.success).toBe(true);
     expect(restorePayload.restored_id).toBe(entry.id);
     expect(restorePayload.entry.id).toBe(entry.id);
 
-    const back = await dispatchToolCall({ id: entry.id }, { ...ctx, name: "memory_read" });
+    const back = await dispatchToolCall({ action: "read", id: entry.id }, { ...ctx, name: "memory_context" });
     expect(back.isError).toBeFalsy();
     expect(JSON.parse(back.content[0].text).content).toBe("lifecycle split keeps the write path identical");
   });
 
-  it("the legacy `propose` alias still shares the capture body", async () => {
-    const captured = await dispatchToolCall(
-      { content: "legacy propose still captures", project: "lifecycle-split" },
+  it("removed dead `propose` alias is rejected", async () => {
+    const res = await dispatchToolCall(
+      { content: "dead propose must fail", project: "lifecycle-split" },
       { ...ctx, name: "propose" },
     );
-    expect(captured.isError).toBeFalsy();
-    const entry = JSON.parse(captured.content[0].text);
-    expect(entry.project).toBe("lifecycle-split");
-    expect(entry.content).toBe("legacy propose still captures");
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toContain("unknown tool propose");
   });
 });

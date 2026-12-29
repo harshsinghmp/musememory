@@ -50,7 +50,7 @@ describe("W27-7: read-only enclave, overlay and attestation MCP surfaces", () =>
       putEnclaveEntry(memoryDir, "acme", entry());
       putEnclaveEntry(memoryDir, "globex", entry({ id: "m_globex_1", project: "globex", content: "Other client secret" }));
 
-      const result = await invoke("muse_enclave_recall", { client: "acme" });
+      const result = await invoke("memory_context", { action: "enclave", client: "acme" });
       expect(result.isError).toBeFalsy();
       const payload = JSON.parse(result.content[0].text);
       expect(payload.client).toBe("acme");
@@ -77,7 +77,7 @@ describe("W27-7: read-only enclave, overlay and attestation MCP surfaces", () =>
         entry({ id: "m_secret_1", content: "deploy key AKIAIOSFODNN7EXAMPLE for the nightly job" }),
       );
 
-      const payload = JSON.parse((await invoke("muse_enclave_recall", { client: "acme" })).content[0].text);
+      const payload = JSON.parse((await invoke("memory_context", { action: "enclave", client: "acme" })).content[0].text);
       expect(payload.redacted).toBe(1);
       expect(payload.entries[0].redacted).toBe(true);
       expect(payload.entries[0].content).toContain("[REDACTED_SECRET]");
@@ -91,11 +91,11 @@ describe("W27-7: read-only enclave, overlay and attestation MCP surfaces", () =>
     const { root, memoryDir, invoke } = fixture();
     try {
       createEnclave(memoryDir, "acme");
-      const missing = await invoke("muse_enclave_recall", {});
+      const missing = await invoke("memory_context", { action: "enclave" });
       expect(missing.isError).toBe(true);
       expect(missing.content[0].text).toContain("explicit client");
 
-      const empty = await invoke("muse_enclave_recall", { client: "unknown" });
+      const empty = await invoke("memory_context", { action: "enclave", client: "unknown" });
       expect(empty.isError).toBeFalsy();
       expect(JSON.parse(empty.content[0].text).entries).toEqual([]);
     } finally {
@@ -113,13 +113,13 @@ describe("W27-7: read-only enclave, overlay and attestation MCP surfaces", () =>
       expect(existsSync(path)).toBe(true);
       const before = readFileSync(path, "utf8");
 
-      const listed = JSON.parse((await invoke("muse_overlay_status", {})).content[0].text);
+      const listed = JSON.parse((await invoke("memory_context", { action: "overlays" })).content[0].text);
       const summary = listed.overlays.find((o: any) => o.branch === "feat/x");
       expect(summary).toBeDefined();
       expect(summary.entry_count).toBe(1);
       expect(summary.base_branch).toBe("dev");
 
-      const detail = JSON.parse((await invoke("muse_overlay_status", { branch: "feat/x" })).content[0].text);
+      const detail = JSON.parse((await invoke("memory_context", { action: "overlays", branch: "feat/x" })).content[0].text);
       expect(detail.entries.map((e: any) => e.id)).toContain(base.id);
       expect(readFileSync(path, "utf8")).toBe(before);
     } finally {
@@ -130,7 +130,7 @@ describe("W27-7: read-only enclave, overlay and attestation MCP surfaces", () =>
   test("muse_overlay_status fails loud for an unknown branch", async () => {
     const { root, invoke } = fixture();
     try {
-      const result = await invoke("muse_overlay_status", { branch: "nope" });
+      const result = await invoke("memory_context", { action: "overlays", branch: "nope" });
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toContain("no overlay for 'nope'");
     } finally {
@@ -146,14 +146,15 @@ describe("W27-7: read-only enclave, overlay and attestation MCP surfaces", () =>
       const attestation = signPacket(packet, pair.privateKey, { head: true });
 
       const valid = JSON.parse(
-        (await invoke("muse_attestation_verify", { public_key: pair.publicKey, packet, attestation })).content[0].text,
+        (await invoke("memory_verify", { action: "attestation", public_key: pair.publicKey, packet, attestation })).content[0].text,
       );
       expect(valid.valid).toBe(true);
       expect(valid.seq).toBe(0);
       expect(valid.key_id).toBe(attestation.key_id);
 
       const tampered = JSON.parse(
-        (await invoke("muse_attestation_verify", {
+        (await invoke("memory_verify", {
+          action: "attestation",
           public_key: pair.publicKey,
           packet: { entries: [{ id: "b" }] },
           attestation,
@@ -173,13 +174,13 @@ describe("W27-7: read-only enclave, overlay and attestation MCP surfaces", () =>
       const chain = [signPacket({ step: 1 }, pair.privateKey)];
 
       const strict = JSON.parse(
-        (await invoke("muse_attestation_verify", { public_key: pair.publicKey, chain })).content[0].text,
+        (await invoke("memory_verify", { action: "attestation", public_key: pair.publicKey, chain })).content[0].text,
       );
       expect(strict.valid).toBe(false);
       expect(strict.records).toBe(1);
 
       const relaxed = JSON.parse(
-        (await invoke("muse_attestation_verify", { public_key: pair.publicKey, chain, require_head: false })).content[0].text,
+        (await invoke("memory_verify", { action: "attestation", public_key: pair.publicKey, chain, require_head: false })).content[0].text,
       );
       expect(relaxed.valid).toBe(true);
     } finally {

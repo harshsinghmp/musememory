@@ -108,7 +108,7 @@ describe("#452 muse_mesh_link is explicit and audited", () => {
 
       const res = await callTool({
         method: "tools/call",
-        params: { name: "muse_mesh_link", arguments: { path: fixture.clientB, dir: fixture.clientA } },
+        params: { name: "memory_ops_write", arguments: { action: "mesh_link", path: fixture.clientB, dir: fixture.clientA } },
       });
 
       expect(res.isError).toBe(true);
@@ -129,8 +129,8 @@ describe("#452 muse_mesh_link is explicit and audited", () => {
       const res = await callTool({
         method: "tools/call",
         params: {
-          name: "muse_mesh_link",
-          arguments: { path: fixture.clientB, confirm: true, dir: fixture.clientA },
+          name: "memory_ops_write",
+          arguments: { action: "mesh_link", path: fixture.clientB, confirm: true, dir: fixture.clientA },
         },
       });
 

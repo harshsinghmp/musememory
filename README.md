@@ -20,7 +20,7 @@
 ![AST Graph](https://img.shields.io/badge/AST-CodeGraph_%26_Graphify-orange?style=for-the-badge&logo=diagram-project&logoColor=white)
 ![Architecture](https://img.shields.io/badge/Storage-Zero--Daemon_%2F_Local--First-0D9488?style=for-the-badge)
 
-![CI Tests](https://img.shields.io/badge/Tests-2312%20Passed-brightgreen?style=for-the-badge&logo=checkmarx)
+![CI Tests](https://img.shields.io/badge/Tests-2318%20Passed-brightgreen?style=for-the-badge&logo=checkmarx)
 ![Security](https://img.shields.io/badge/Security-Vibeguard_Zero--Leak-DC2626?style=for-the-badge&logo=shield)
 ![Agent Coverage](https://img.shields.io/badge/Agents-Majority%20Supported-4F46E5?style=for-the-badge&logo=openai)
 ![License](https://img.shields.io/badge/License-MIT-9333EA?style=for-the-badge)
@@ -742,23 +742,27 @@ bun run scripts/benchmark-retrieval.ts --entries 2000 --iterations 30   # regene
 bun bin/musememory.ts benchmark --iterations 50                         # in-process microbenchmark suite
 ```
 
-### The MCP tools you will actually use
+### The 12 lean read/write-separated MCP tools
 
-| Tool | When |
-| :--- | :--- |
-| `get_context` | **First turn of any session.** Persona, constraints, top-K memories. |
-| `muse_context` | Task-shaped fused context (constraints + memories + negative lessons + anchors). |
-| `memory_capture` | Right after a fix, a decision, or a new constraint. |
-| `memory_supersede` | When knowledge is replaced — never `delete`. |
-| `search` / `memory_tree_search` | Investigating what is already known. |
-| `muse_why` | Before a refactor: why is the code like this? |
-| `muse_code_impact` | Before touching a file: what depends on it? |
-| `memory_audit` | When you need to know who changed what, and when. |
-| `muse_profile_list` | Which tools are exposed in the current profile. |
+| Tool | Safety | When |
+| :--- | :---: | :--- |
+| `memory_context` | `RO` | **First turn (`action: "session"`).** Context, search, recall, read, ranked/tree search, query, recovery, orchestrate, episodes, enclave, overlays, lifecycle inspection. |
+| `memory_code_read` | `RO` | Code intel, AST graph, anchors, drift, `why`, impact, PR context, bug clusters, tech debt, preflight checks. |
+| `memory_knowledge_read` | `RO` | Wiki, entities, PageIndex search, ADRs, procedural and remediation playbooks. |
+| `memory_state_read` | `RO` | Read `CURRENT.md`, compaction check, `USER.md`, `CORE.md`, settings. |
+| `memory_provenance_read` | `RO` | Sources, claims, frozen runs, prompt templates, Gauntlet loop status. |
+| `memory_verify` | `RO` | Audit, validate, strict verify, ROI, health, sentry, flaky tests, attestation, `describe`, `profiles`, detection. |
+| `memory_sync_read` | `RO` | Peer sync broadcast/status, mesh status/query/audit, snapshot export. |
+| `memory_capture` | `W` | Capture entries (default), negative lessons, observations, harvests, transcripts, sessions, feedback, curate, enrich, `verify`. |
+| `memory_lifecycle_write` | `W` | Confirm, supersede/change, stale/end, correct, revert, reject, link, resolve conflict, archive, rehydrate, promote, consolidate, rollup, distill. |
+| `memory_state_write` | `W` | Update `CURRENT.md`, checkpoints, handoffs, `USER.md`, `CORE.md`, settings. |
+| `memory_ops_write` | `W` | Index graph/PageIndex, create anchors, compile wiki, record ADR/playbook/source/claim/freeze/loop, sync ingest/pool, mesh link (`operation: "link" | "unlink"`), migrate, connect. |
+| `memory_destructive` | `DEST` | Isolated destructive gate: delete, forget, restore, import, disconnect PageIndex, reconcile anchors. |
 
-Tools are exposed through 7 task-focused profiles (`core`, `coding`,
-`debugging`, `review`, `architecture`, `maintenance`, `full`) so an agent is
-never handed the whole surface. Select one with `MUSE_MCP_PROFILE`.
+Tools are exposed through 3 safety-separated profiles (`readonly`: 7 RO tools,
+`core`: 11 RO + non-destructive write tools, `full`: all 12 tools). Select one
+with `MUSE_MCP_PROFILE`. Call `memory_verify(action="describe", tool="<tool>",
+sub_action="<action>")` for full per-action parameter and output schemas.
 
 </details>
 
@@ -814,7 +818,7 @@ memory user set "- Prefers TypeScript, Bun, and ultra terse responses"
 
 ```bash
 bun install
-bun test          # 2312 pass, 0 fail, 137532 assertions across 342 files
+bun test          # 2318 pass, 0 fail, 135364 assertions across 344 files
 bun run typecheck # 0 static type errors
 bun run build     # Clean bundled distribution build (dist/index.js)
 ```
