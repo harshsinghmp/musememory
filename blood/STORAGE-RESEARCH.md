@@ -79,9 +79,11 @@ Dropping backward compatibility lets us separate:
 2. **Even better:** keeping the storage engine in a small Rust C-ABI crate sidesteps Blood's current pre-alpha `bsqlite` WAL gaps, gives audited Rust crypto (Ed25519 / ChaCha20-Poly1305 / SHA-256), **and** unlocks **Turso, Tantivy, USearch, redb, rkyv, and Loro** immediately!
 3. **One-command zero-loss upgrade:** the old TS `memory.db` (SQLite v11) + `memories/*.yaml` + `*.md` are read once during `memory upgrade` and imported straight into the new store with an immutable backup kept alongside it (see [UPGRADE-CONTRACT.md](./UPGRADE-CONTRACT.md)).
 
-## 6. Open Decision Before Phase 1
+## 6. Locked Decision: **Track 3 — Pure Blood**
 
-Pick the storage track for the Phase 0 benchmark:
-- **Track 1 (Recommended):** **Turso** (single-file MVCC + built-in Tantivy FTS + native vectors) + **Loro** CRDT + `zstd` blobs.
-- **Track 2 (Max raw speed):** **`redb`/`libmdbx` + `Tantivy` + `USearch`** + **Loro** CRDT + `rkyv` zero-copy records.
-- **Track 3 (Pure Blood):** **`bsqlite`** only (zero Rust/C FFI — higher risk until `bsqlite` stabilizes WAL/FTS5/vectors).
+**Selected:** **Track 3 (Pure Blood)** — zero Rust/C FFI target:
+- **Primary storage:** Blood's built-in **`bsqlite`** (tested first in Phase 0 for WAL concurrency, `busy_timeout`, `PRAGMA user_version`, and FTS5 parity), replacing eager per-entry `.memory/memories/*.yaml` mirrors with compact built-in **MessagePack / Protobuf** records and on-demand `memory export --md` / `--okf`.
+- **Search & vectors:** Native Blood inverted BM25 index (if `bsqlite` lacks FTS5) + native Blood cosine/quantized KNN (replacing `sqlite-vec` and `crates/muse-core`).
+- **Blobs & logs:** Content-addressed compressed blobs (`originals/`), append-only hash-chained audit log, and lock-safe binary state replacing fragile Markdown merges.
+- **Website:** Pure Blood SSG (`blood/packages/site`) replacing Astro (34 files / 4,984 LOC) + optional Blood Wasm playground.
+- **Explicit fallback trigger:** If Phase 0 discovers a hard `bsqlite` data-safety or concurrency blocker (e.g., WSL/Linux WAL corruption under multi-agent load), we report exact evidence immediately before introducing any alternate backend or FFI.
