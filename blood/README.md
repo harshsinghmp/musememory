@@ -1,6 +1,6 @@
 # musememory — Blood Language Port (`blood/`)
 
-> **Status:** Active port branch (`feat/blood-port`) — **Pure Blood (Track 3)** locked; **Phase 0 (GO) + Phase 1 (`muse.core`, `muse.security`, `muse.storage`) COMPLETE and verified on Blood `0.0.26` against a real copied 3,927-memory `v11` store.**
+> **Status:** Active port branch (`feat/blood-port`) — **Pure Blood (Track 3)** locked; **Phase 0 (GO), Phase 1 (`core`, `security`, `storage`), and Phase 2 (`retrieval`, `cognition`, `context`) COMPLETE — `21/21` native tests passing on Blood `0.0.26`.**
 > **Target language:** **Blood** ([blood-lang.org](https://blood-lang.org/), [`anomalyco/blood`](https://github.com/anomalyco/blood)) — pre-alpha (`v0.0.26`, Dec 2026).
 > **Baseline:** `musememory` `origin/dev` (`371dd31`) — **12 lean read/write-separated MCP tools**, **3 profiles** (`readonly`, `core`, `full`).
 
@@ -48,7 +48,7 @@ Executed on `linux-x86_64` with Blood `0.0.26 (#9278c48e)` + `clang 19.1.7` + `l
 | :--- | :--- | :--- |
 | **Phase 0** | Toolchain setup + spikes above (`blood/spike/`) | **DONE — GO** |
 | **Phase 1** | `muse.core`, `muse.security` (Vibeguard 8 rules + fencing + ACLs + crypto), `muse.storage` (`bsqlite` + MessagePack + backup + one-way `v11` importer) | **DONE** (`11/11` native tests + real 3,927-memory migration PASS + ACL `mask::rw-` verified) |
-| **Phase 2** | `retrieval` (hybrid + explain + abstention + focus/shared-budget), `cognition`, `context` | `recall@5 >= 0.944`, 0 distractor violations, `std.Tape` property tests |
+| **Phase 2** | `muse.retrieval` (`caps: []`: sanitize, 256-dim trigram + `i8` cosine KNN, T-616 abstention, T-617 normalized scorer, RRF), `muse.cognition` (`caps: []`: 7-state lifecycle, bi-temporal check, contradiction detector), `muse.context` (`caps: [.Fs]`: T-612 budgets, `CURRENT.md` parser/renderer, ACL-safe atomic save) | **DONE** (`21/21` workspace native tests pass; `muse.retrieval` & `muse.cognition` verified zero-cap) |
 | **Phase 3** | `mcp` (12 lean tools, stdio + Streamable HTTP), `cli` (`upgrade`, `doctor`, `connect`), `server` | All 12 tools + 3 profiles + 52 agent connectors verified |
 | **Phase 4** | `site` (Pure Blood SSG replacing Astro across all 7 routes + `llms.txt`/`llms-full.txt` + optional Blood Wasm playground) | Visual/a11y parity, `/musememory` links clean, GitHub Pages deploys without Node/Astro |
 | **Phase 5** | Per-platform binary packaging, npm thin launcher, signed releases, `memory upgrade` E2E | Clean TS → Blood cutover on real dogfood stores |

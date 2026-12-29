@@ -1,0 +1,55 @@
+namespace muse.context
+
+test "context: budget selector prefers complete view and jumps to tightest on extreme overage" {
+    let short_txt = "Concise verified memory note."
+    let d1 = select_budgeted_view(short_txt, .McpText, .None)
+    assert d1.mode is .Complete
+    assert d1.within_budget
+    assert !d1.jumped_to_tightest
+
+    let big = std.bytes.Bytes.with_capacity(600)
+    for _ in 0..60 {
+        big.push_str("0123456789")
+    }
+    let big_str = big.to_str()?
+    let d2 = select_budgeted_view(big_str, .McpText, .Some(10))
+    assert d2.jumped_to_tightest
+    assert d2.mode is .Tightened || d2.mode is .Passthrough
+}
+
+priv fn roundtrip_current_file(tmp_path: str)
+    needs { std.sys.Fs }
+    fails { std.sys.IoError }
+{
+    let state = CurrentState {
+        constraints: ["Never chmod shared ACL stores", "Keep 12 lean MCP tools"],
+        open_loops: ["Finish Phase 3 MCP server"],
+        handoff_note: "Phase 2 retrieval/cognition/context verified.",
+    }
+    let rendered = render_current(state)
+    let file_path = std.path.join(tmp_path, "CURRENT.md")
+    save_state_atomic(file_path, rendered)?
+    let loaded_bytes = std.sys.Fs.read(file_path)?
+    assert loaded_bytes == std.bytes.of_str(rendered)
+}
+
+test "context: CURRENT.md parses, renders, and writes atomically with ACL-safe mode" {
+    let md = "# Active Context\n\n## Constraints\n- Zero secret leaks\n- Pure Blood Track 3\n\n## Open Loops\n- Build MCP server\n\n## Handoff\nResume at Phase 3."
+    let parsed = parse_current(md)
+    assert parsed.constraints.len() == 2
+    assert parsed.constraints[0] == "Zero secret leaks"
+    assert parsed.open_loops.len() == 1
+    assert parsed.handoff_note == "Resume at Phase 3."
+
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("muse-p2-ctx-")?
+        let err = try {
+            roundtrip_current_file(tmp.path())?
+            ""
+        } catch {
+            std.sys.IoError { path, kind } => "$path: $kind"
+        }
+        tmp.close()?
+        assert err.is_empty()
+    }
+}

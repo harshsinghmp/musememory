@@ -1,0 +1,39 @@
+namespace muse.cognition
+
+test "cognition: 7-state lifecycle enforces allowed transitions and archives/restores" {
+    assert transition(.Candidate, .Confirm)? == .Confirmed
+    assert transition(.Confirmed, .Supersede)? == .Superseded
+    assert transition(.Confirmed, .MarkStale)? == .Stale
+    assert transition(.Stale, .Confirm)? == .Confirmed
+    assert transition(.Confirmed, .FlagConflict)? == .Conflicted
+    assert transition(.Conflicted, .ResolveConflictConfirm)? == .Confirmed
+    assert transition(.Confirmed, .Archive)? == .Archived
+    assert transition(.Archived, .Restore)? == .Candidate
+    assert (try transition(.Candidate, .Supersede)).is_err()
+    assert (try transition(.Archived, .Confirm)).is_err()
+}
+
+test "cognition: bi-temporal validity checks inclusive bounds" {
+    assert is_valid_at(.Some("2026-01-01T00:00:00Z"), .Some("2026-12-31T23:59:59Z"), "2026-06-15T00:00:00Z")
+    assert !is_valid_at(.Some("2026-07-01T00:00:00Z"), .None, "2026-06-15T00:00:00Z")
+    assert !is_valid_at(.None, .Some("2026-05-01T00:00:00Z"), "2026-06-15T00:00:00Z")
+}
+
+test "cognition: detect_contradiction catches shared-term negation polarity flips" {
+    let hit = detect_contradiction(
+        "m_1",
+        "Always enable WAL mode for shared sqlite stores",
+        "m_2",
+        "Never enable WAL mode for shared sqlite stores",
+        3,
+    )
+    assert hit is .Some(_)
+    let ok = detect_contradiction(
+        "m_1",
+        "Always enable WAL mode for shared sqlite stores",
+        "m_3",
+        "Prefer WAL mode with busy_timeout for sqlite stores",
+        3,
+    )
+    assert ok is .None
+}

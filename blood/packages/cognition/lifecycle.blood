@@ -1,0 +1,62 @@
+namespace muse.cognition
+
+/// Pure 7-state memory lifecycle transition machine and bi-temporal validity checks.
+@derive(Copy, Eq, Show)
+pub enum LifecycleAction {
+    Confirm
+    Reject
+    Supersede
+    MarkStale
+    FlagConflict
+    ResolveConflictConfirm
+    Archive
+    Restore
+}
+
+@derive(Eq, Show)
+pub struct TransitionError {
+    pub from_status: muse.core.MemoryStatus
+    pub action: LifecycleAction
+    pub reason: str
+}
+
+/// Validates and computes the next status in the 7-state memory lifecycle.
+pub fn transition(
+    from_status: muse.core.MemoryStatus,
+    action: LifecycleAction,
+) -> muse.core.MemoryStatus fails { TransitionError } {
+    match (from_status, action) {
+        (_, .Archive) => .Archived,
+        (.Archived, .Restore) => .Candidate,
+        (.Candidate, .Confirm) => .Confirmed,
+        (.Candidate, .Reject) => .Rejected,
+        (.Candidate, .FlagConflict) => .Conflicted,
+        (.Confirmed, .Supersede) => .Superseded,
+        (.Confirmed, .MarkStale) => .Stale,
+        (.Confirmed, .FlagConflict) => .Conflicted,
+        (.Confirmed, .Reject) => .Rejected,
+        (.Stale, .Confirm) => .Confirmed,
+        (.Stale, .Supersede) => .Superseded,
+        (.Conflicted, .ResolveConflictConfirm) => .Confirmed,
+        (.Conflicted, .Reject) => .Rejected,
+        (.Conflicted, .Supersede) => .Superseded,
+        (.Rejected, .Restore) => .Candidate,
+        (.Superseded, .Restore) => .Candidate,
+        _ => fail TransitionError {
+            from_status,
+            action,
+            reason: "disallowed lifecycle transition",
+        },
+    }
+}
+
+/// Evaluates ISO-8601 UTC timestamp bi-temporal validity at `as_of` (lexicographic UTC comparison).
+pub fn is_valid_at(valid_from: Option<str>, valid_to: Option<str>, as_of: str) -> bool {
+    if valid_from is .Some(vf) && !vf.is_empty() && as_of < vf {
+        return false
+    }
+    if valid_to is .Some(vt) && !vt.is_empty() && as_of > vt {
+        return false
+    }
+    true
+}
