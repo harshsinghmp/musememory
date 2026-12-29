@@ -1,0 +1,6 @@
+Package {
+    name: "muse_spike"
+    version: "0.1.0"
+    entry: "muse_spike.main"
+    deps: [Dep { name: "mcp", source: .Blood }, Dep { name: "html", source: .Blood }, Dep { name: "msgpack", source: .Blood }, Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }, Dep { name: "kv", source: .Blood, caps: [.Fs] }]
+}

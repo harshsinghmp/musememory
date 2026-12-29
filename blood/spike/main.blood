@@ -1,0 +1,141 @@
+namespace muse_spike
+
+/// Phase 0 Go/No-Go Spike — Pure Blood (Track 3)
+/// Verifies bsqlite (FTS5 + BM25 + WAL + user_version + read-only safety),
+/// msgpack (binary record encoding replacing eager YAML mirrors),
+/// html (Pure Blood SSG replacing Astro), and mcp (12 lean read/write-separated tools).
+pub fn render_site_banner(version: str, tool_count: u64, profile_count: u64) -> str
+    fails { html.Error }
+{
+    let href = html.Url.parse("/musememory/docs")?
+    let attrs = html.Attrs.new().class("muse-cta").url("href", href)
+    let page = html.strict"""
+        <!DOCTYPE html><html lang="en"><body><a $attrs>musememory v$version ($tool_count tools, $profile_count profiles)</a></body></html>
+        """?
+    page.into_str()
+}
+
+pub fn build_lean_12_catalog() -> mcp.Catalog fails { mcp.Error } {
+    let schema_json = "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\"}},\"required\":[\"action\"]}"
+    let names: [str; 12] = [
+        "memory_context",
+        "memory_code_read",
+        "memory_knowledge_read",
+        "memory_state_read",
+        "memory_provenance_read",
+        "memory_verify",
+        "memory_sync_read",
+        "memory_capture",
+        "memory_lifecycle_write",
+        "memory_state_write",
+        "memory_ops_write",
+        "memory_destructive",
+    ]
+    let descs: [str; 12] = [
+        "Read-only context, search, recall, read, query, and recovery.",
+        "Read-only code intelligence, anchors, drift, rationale, and preflight.",
+        "Read-only wiki, entities, PageIndex, ADRs, and playbooks.",
+        "Read-only CURRENT, compaction check, USER, CORE, and settings.",
+        "Read-only sources, claims, freezes, prompts, and loop status.",
+        "Read-only audit, validate, health, ROI, describe, and profiles.",
+        "Read-only sync broadcast/status, mesh queries, and export.",
+        "Write entries, negative lessons, observations, harvests, and verify.",
+        "Write lifecycle transitions, consolidation, rollup, and distill.",
+        "Write CURRENT, checkpoints, handoffs, USER, CORE, and settings.",
+        "Write graph/wiki/anchor/ledger/sync/mesh/migrate/connect ops.",
+        "Destructive isolated gate: delete, forget, restore, import, prune.",
+    ]
+    let tools: Vec<mcp.Tool> = []
+    for i in 0..12 {
+        let schema = mcp.Schema.parse(schema_json)?
+        tools.push(mcp.Tool.new(names[i].clone(), descs[i].clone(), move schema))
+    }
+    let spec = mcp.Catalog.Spec { tools: move tools }
+    mcp.Catalog.new(move spec)?
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, html.Error, mcp.Error } {
+    let cat = build_lean_12_catalog()?
+    let banner = render_site_banner("4.0.0", cat.tools().len(), 3)?
+    std.sys.Stdio.write_out("$banner\n")?
+}
+
+priv fn run_rw_checks(mut rw: bsqlite.Database)
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let _ = rw.query("PRAGMA journal_mode = WAL")?
+    let _ = rw.query("PRAGMA busy_timeout = 5000")?
+    let _ = rw.query("PRAGMA user_version = 11")?
+    let _ = rw.exec("CREATE TABLE memories (id TEXT PRIMARY KEY, title TEXT NOT NULL, content TEXT NOT NULL);")?
+    let _ = rw.exec("CREATE VIRTUAL TABLE memories_fts USING fts5(title, content, content='memories', content_rowid='rowid');")?
+    let _ = rw.exec("INSERT INTO memories (id, title, content) VALUES ('m_1', 'SQLite WAL', 'Use WAL mode with busy_timeout=5000ms for concurrent agents');")?
+    let _ = rw.exec("INSERT INTO memories (id, title, content) VALUES ('m_2', 'Theme color', 'Use high-contrast amber accent tokens in the UI');")?
+    let _ = rw.exec("INSERT INTO memories_fts(rowid, title, content) SELECT rowid, title, content FROM memories;")?
+    let rows = rw.query("SELECT rowid, bm25(memories_fts, 2.0, 1.0) FROM memories_fts WHERE memories_fts MATCH 'WAL' ORDER BY bm25(memories_fts, 2.0, 1.0)")?
+    assert rows.len() == 1
+    let uv = rw.query("PRAGMA user_version")?
+    assert uv.len() == 1
+}
+
+priv fn run_bsqlite_roundtrip(db_path: str)
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let rw = bsqlite.Database.open_rw(db_path)?
+    let rw_res = try run_rw_checks(mut rw)
+    rw.close()
+    rw_res?
+
+    let ro = bsqlite.Database.open(db_path)?
+    let ro_ok = (try ro.query("PRAGMA user_version = 99")) is .Err(.Transaction)
+    ro.close()
+    assert ro_ok
+}
+
+test "phase0: bsqlite supports FTS5, weighted bm25, WAL, busy_timeout, user_version, and RO guard" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("muse-p0-bsqlite-")?
+        let db_path = std.path.join(tmp.path(), "memory.db")
+        let res = try run_bsqlite_roundtrip(db_path)
+        tmp.close()?
+        res?
+    }
+}
+
+test "phase0: msgpack encodes and decodes memory record without YAML overhead" {
+    let w = msgpack.Writer.with_capacity(256)
+    w.write_map_len(3)
+    w.write_str("id")?
+    w.write_str("m_1798538519_alpha")?
+    w.write_str("salience")?
+    w.write_f64(0.95)
+    w.write_str("confirmed")?
+    w.write_bool(true)
+
+    let doc = msgpack.Doc.decode(w.view_of())?
+    match doc.get(doc.root(), "id") {
+        .Some(node) => assert doc.as_str(node) == .Some("m_1798538519_alpha"),
+        .None => assert false,
+    }
+    match doc.get(doc.root(), "confirmed") {
+        .Some(node) => assert doc.as_bool(node) == .Some(true),
+        .None => assert false,
+    }
+}
+
+test "phase0: html renders static SSG page with /musememory base path and escaping" {
+    let out = render_site_banner("4.0.0", 12, 3)?
+    assert out.contains("href=\"/musememory/docs\"")
+    assert out.contains("musememory v4.0.0 (12 tools, 3 profiles)")
+    let escaped = render_site_banner("<script>", 12, 3)?
+    assert !escaped.contains("<script>")
+    assert escaped.contains("&lt;script&gt;")
+}
+
+test "phase0: mcp catalog registers exact 12 lean read/write-separated tools" {
+    let cat = build_lean_12_catalog()?
+    assert cat.tools().len() == 12
+    assert cat.tools()[0].name == "memory_context"
+    assert cat.tools()[11].name == "memory_destructive"
+}

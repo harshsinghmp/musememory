@@ -1,0 +1,106 @@
+# Blood Upgrade Watch Checklist & Project Backlog
+
+> **Purpose:** Two living trackers for the Pure Blood port (`feat/blood-port`, PR #668):
+> 1. **Every-Blood-Release Checklist** — run whenever `anomalyco/blood` ships a new pre-`1.0` release until Blood stabilizes.
+> 2. **Later & High-Value Backlog** — prioritized improvements, edge-case hardening, and future upgrades to revisit across Phases 0–5 and post-`v5.0`.
+
+---
+
+## 1. Per-Blood-Release Watch Checklist (Run on Every Compiler Bump)
+
+### A. Compiler, Toolchain & Language Churn
+- [ ] Pin and record the exact version in `workspace.blood` and the Watch Log table below.
+- [ ] Run `blood check` + `blood test` + `blood build` across all workspace packages; note any syntax/stdlib/macro breaking changes.
+- [ ] Verify `@derive` macros (JSON, CLI, HTTP, `sql.Row`) produce identical schemas and wire formats.
+- [ ] Check `blood pkg` / dependency resolution & reproducibility (verify lockfile / tag pinning still works offline or from clean cache).
+- [ ] Confirm `std.Unsafe` / `ffi` opt-in remains denied across Pure Blood packages (zero hidden native leaks).
+- [ ] Check incremental compile times and cold-start / binary size regressions vs prior Blood version.
+
+### B. Database & Storage (`bsqlite`) Safety Check
+- [ ] Open a real legacy **SQLite v11** `musememory` `memory.db` (copied fixture — never live `.memory/`).
+- [ ] Verify **WAL mode** + concurrent multi-agent readers & writers (stress test: 2+ OS processes writing simultaneously; watch for the previously reported WSL x64 concurrent-initial-WAL bug and Linux lock races).
+- [ ] Verify `busy_timeout` behavior under write contention (no spurious `SQLITE_BUSY` drops or corrupt pages).
+- [ ] Verify `PRAGMA user_version` read/write and crash recovery after killing a writer mid-transaction (`SIGKILL` replay test).
+- [ ] Verify **FTS5 BM25** support (or verify Pure Blood inverted-index fallback stays bit-for-bit deterministic and fast on 10k entries).
+- [ ] Verify read-only SQL safety (`PRAGMA query_only = ON` / `setAuthorizer` / defensive mode equivalent) for `memory_context(action="query")`.
+- [ ] Verify `-wal` and `-shm` sidecar files **inherit parent/main DB POSIX ACL masks** and never trigger `chmod 0600` mask collapse (`mask::---`).
+- [ ] Benchmark MessagePack / Protobuf record encode/decode speed and disk size vs legacy YAML mirror.
+- [ ] Verify `bsqlite` handles invalid/non-string/NULL parameter binds safely (no panic/crash — `T-501` regression).
+
+### C. Cryptography, TLS & Vibeguard Security Check
+- [ ] Check `anomalyco/blood` release notes for any **external security audit** of crypto/TLS modules (until audited, `memory doctor` must keep emitting an explicit unaudited-crypto warning for enclave vaults and signed sync packets).
+- [ ] Verify **SHA-256** output matches Node/Rust/OpenSSL test vectors byte-for-byte (critical for `content_hash`, `originals/` handles, and `audit.jsonl` hash-chain continuity across TS → Blood `memory upgrade`).
+- [ ] Verify **Ed25519** signing/verification matches existing TS-signed `SyncPacket`s and attestation fixtures.
+- [ ] Verify **AEAD** (AES-GCM / ChaCha20-Poly1305) decrypts existing TS-created encrypted enclave vaults without loss or truncation.
+- [ ] Verify **CSPRNG** source (`getrandom` / OS entropy) and constant-time comparison helper for HTTP bearer tokens.
+- [ ] Verify **TLS** certificate validation rejects expired/self-signed/mismatched hosts on opt-in LLM calls and `memory upgrade` downloads.
+- [ ] Re-run the full Vibeguard secret-scanning corpus (8 rule families + false-positive checks) and prompt-fencing injection tests.
+
+### D. Platform, CI & Wasm Target Check
+- [ ] Linux `x86_64` build + test + binary execution.
+- [ ] Linux `arm64` build/cross-compile check (when CI runner/target available).
+- [ ] macOS `arm64` (+ `x86_64` if supported) build + test.
+- [ ] **Windows status:** check if native Windows moved past experimental (MSVC/SDK) vs WSL-only requirement.
+- [ ] **Wasm target:** compile playground spike to `.wasm`, record raw + gzipped size, verify browser load + memory growth bounds.
+
+### E. Permissions, Concurrency & MCP/HTTP Contract Check
+- [ ] Run POSIX ACL preservation suite (`user:<peer>:rwx`, `mask::rwx`, `default:mask::rwx`, unreadable store `EACCES` diagnosis + safe `setfacl` remediation).
+- [ ] Verify `memory` store lock (`.lock` / `.lock.reap` nonce + PID stale reap) survives crash/race tests without breaking a live holder.
+- [ ] Verify MCP stdio handshake (`initialize`, `tools/list` = exact **12** lean tools, `tools/call`) and Streamable HTTP (`Origin` deny-by-default, `Host` allowlist, bearer auth, `403` preflight).
+- [ ] Verify all **7 `RO` tools** still refuse to compile if given `FsWrite` / `DbWrite` / `Process` effects.
+- [ ] Verify `memory upgrade --dry-run`, `MUSE_UPGRADE_REEXEC=1`, backup-first migration, checksum/signature check, and zero-loss count + `content_hash` parity.
+
+### F. Website SSG (`blood/packages/site`) Check
+- [ ] Build all 7 routes (`index`, `docs`, `compare`, `benchmarks`, `agents`, `playground`, `404`) + `llms.txt` + `llms-full.txt` from `claims.json`.
+- [ ] Verify all `/musememory` base-path links resolve (zero broken links or root-relative leaks).
+- [ ] Verify visual/accessibility parity (axe-core zero critical/serious, keyboard focus, contrast, mobile breakpoints).
+
+---
+
+## 2. Blood Release Watch Log
+
+| Blood Version | Date Checked | Platform | `bsqlite` Status | Crypto Audit | Windows | Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `0.0.26` | 2026-12-29 | `linux-x86_64` | Has FTS5 + weighted `bm25()` + external-content + Porter stemmer + WAL + `busy_timeout` + `user_version` + RO guard; typechecked clean, awaiting `clang 16+` for native execution | Unaudited | Experimental | `msgpack` + 12-tool `mcp` catalog PASSED on `--engine vm` (`mcp` supports `2025-11-25` & `2026-07-28`); `kv` is a full LSM-tree engine |
+
+---
+
+## 3. Prioritized Later & High-Value Tasks Backlog
+
+### P0 — Critical Before Any Dogfooding / Production Cutover
+- [ ] **Atomic `memory upgrade` E2E test harness:** real TS `v3.7.1` `.memory/` fixture → Blood binary swap → backup verification → zero-loss count + `content_hash` parity → simulated failure rollback.
+- [ ] **Multi-process WAL stress test:** 4+ concurrent agent processes writing/reading via `bsqlite` for 1,000+ ops without lost writes, corruption, or hung locks.
+- [ ] **Signed release pipeline:** GitHub Actions building `linux-x64`, `linux-arm64`, `darwin-arm64`, `darwin-x64` (+ `windows-x64` once stable) with CycloneDX SBOM, `SHA256SUMS`, and keyless Cosign bundles.
+- [ ] **Thin npm launcher (`optionalDependencies`):** keeps `npx musememory@latest` and `npm i -g musememory` working seamlessly while executing the native Blood binary (zero Node/Bun runtime work).
+- [ ] **Decision gate on crypto:** if Blood crypto remains unaudited at Phase 3, decide whether to keep enclave/signing marked `experimental/unaudited` with a clear `doctor` notice or introduce a single optional audited OS/C crypto backend.
+- [ ] **Decision gate on `bsqlite` fallback:** if Phase 0 finds a data-safety or concurrency blocker in `bsqlite`, re-evaluate Track 1 (`Turso` MVCC + Tantivy FTS + native vectors) vs waiting for `bsqlite` fixes.
+
+### P1 — High-Value Engine & Upgrade Improvements
+- [ ] **Pure-Blood inverted BM25 index** with code-aware tokenization (camelCase, snake_case, dotted paths, `C#`/`F#` preservation, plural normalization) if `bsqlite` lacks full FTS5 parity.
+- [ ] **Pure-Blood quantized vector KNN** (`i8` / `1-bit` binary Hamming prefilter + exact float32 rerank) so semantic search stays fast and tiny without `sqlite-vec`.
+- [ ] **Content-addressed compressed `originals/` store** (SHA-256-16 handle + compression + automatic TTL/size sweep + fail-closed secret rejection).
+- [ ] **Lock-free / conflict-free `CURRENT` state:** evaluate a small Blood-native CRDT/op-log (inspired by Loro semantics) to replace fragile line-merging for concurrent agent constraints and handoffs.
+- [ ] **Formal `pkg/verify` model checking** of the 7-state memory lifecycle graph (`candidate`, `confirmed`, `superseded`, `stale`, `rejected`, `conflicted`, `archived`/tombstone) and `memory upgrade` state machine.
+- [ ] **`std.Tape` property-based tests:** normalized scorer always in `[0, 1]`, secret scanner never leaks generated tokens, compression always `<=` original or passes through cleanly, bi-temporal `--as-of` monotonicity.
+- [ ] **Incremental `memory export --md` / `--okf`:** fast on-demand human/Git-readable dump replacing eager dual-write YAML mirrors.
+- [ ] **Auto-migrate legacy `MUSE_MCP_PROFILE` values** in agent configs during `memory upgrade` (`coding`/`debugging`/`review`/`architecture`/`maintenance` → `core` or `readonly`, printing exact diff before applying).
+- [ ] **Zero-downtime `memory doctor --json`** machine-readable health report including Blood compiler/engine version, crypto audit flag, ACL mask status, and migration receipt.
+
+### P2 — Website, Playground & Developer Experience
+- [ ] **Pure Blood SSG (`blood/packages/site`)** replacing Astro across all 7 routes + `llms.txt` / `llms-full.txt` + SVG figures directly from `claims.json`.
+- [ ] **Browser Blood Wasm Playground:** compile real Vibeguard secret scanner + BM25/trigram retrieval + explain breakdown to `.wasm` so visitors test the real engine locally in the browser with zero server calls.
+- [ ] **Interactive benchmark dashboard page** comparing TS/Bun `v3.7.x` vs Pure Blood (cold start, recall p50/p95, RSS, binary size, Wasm gzipped size, 10k hybrid search).
+- [ ] **Remove Astro/Node website build deps from CI** once Blood SSG passes visual/a11y parity (`site:qa`) and GitHub Pages deploys cleanly.
+- [ ] **Update `test/marketing_claims.test.ts` (or Blood equivalent)** to validate `blood/packages/site` templates instead of `.astro` files.
+- [ ] **Fuzz testing harness** for MCP JSON-RPC parser, SQL `memory_query` read-only guard, YAML/OKF v0.2 importer, and legacy SQLite v11 upgrade importer (protecting against malformed/hostile input).
+- [ ] **Single-command `memory upgrade --rollback`** helper restoring `.memory/.backup-pre-blood-<ts>/` cleanly if a user wants to revert after upgrading.
+- [ ] **Pre-upgrade disk-space check** in `memory upgrade` (ensure free space >= 2× `.memory/` size before snapshotting backup).
+
+### P3 — Nice-to-Have / Future Opportunities (Post-Cutover)
+- [ ] **Eval harness in Blood** reusing the frozen golden corpus + adversarial exposure metrics (`stale_exposure`, `poison_exposure`, `foreign_exposure`, paired bootstrap CIs).
+- [ ] **Studio desktop widget (`apps/widget`)** follow-up: confirm Tauri 2 tray app launches Blood `musememory studio --dir ... --port 0` identically; optionally explore Blood's native GPU UI library long-term.
+- [ ] **Differential shadow mode CLI (`memory bench-parity`)** comparing TS vs Blood outputs/rankings/receipts on the same `.memory/` fixture during pre-release soak testing.
+- [ ] **External `muse-skills` sync check** once any CLI flag or `MUSE_*` env var changes during Blood port (keep `memory_context`, `memory_capture`, `memory_lifecycle_write` contract stable).
+- [ ] **Revisit post-1.0 Blood ecosystem packages:** central package registry migration (replacing git-tag pinning), audited TLS/crypto release, native Windows CI runner.
+- [ ] **Cleanup retired TS/Bun artifacts** (`src/`, `bin/`, `crates/muse-core`, `bun.lock`, `apps/website/*.astro`) ONLY after `v5.0` cutover + dogfood soak period pass 100%.
+- [ ] **Separate repo housekeeping:** decide whether to push or discard local `dev` commit `fbd5f8b` (`Readme update`) and pull local `/home/harsh/projects/github/muse-skills` (`53adc13` → `origin/dev`).
