@@ -190,7 +190,7 @@ priv fn handle_context_ro(action: str, args_raw: str, project_dir: str) -> mcp.T
         let .Some(db_path) = resolve_read_db_path(project_dir) else {
             return make_structured_result(
                 muse.retrieval.INSUFFICIENT_EVIDENCE_MESSAGE,
-                "{\"hits\":[],\"abstained\":true,\"reason\":\"no_database\"}",
+                "{\"hits\":[],\"count\":0,\"abstained\":true,\"reason\":\"no_database\"}",
             )
         }
         let db = match try muse.storage.open_ro_db(db_path) {
@@ -205,7 +205,7 @@ priv fn handle_context_ro(action: str, args_raw: str, project_dir: str) -> mcp.T
                 let kept_json: Vec<str> = []
                 let lines: Vec<str> = []
                 for h in hits {
-                    if !muse.retrieval.has_content_similarity_signal(h.title, h.title, [], [], q_tokens, .None) {
+                    if !muse.retrieval.has_content_similarity_signal(h.title, h.content, [], [], q_tokens, .None) {
                         continue
                     }
                     let id_j = std.json.encode(h.id)
@@ -217,7 +217,7 @@ priv fn handle_context_ro(action: str, args_raw: str, project_dir: str) -> mcp.T
                 if kept_json.is_empty() {
                     return make_structured_result(
                         muse.retrieval.INSUFFICIENT_EVIDENCE_MESSAGE,
-                        "{\"hits\":[],\"abstained\":true,\"reason\":\"${muse.retrieval.INSUFFICIENT_EVIDENCE_REASON}\"}",
+                        "{\"hits\":[],\"count\":0,\"abstained\":true,\"reason\":\"${muse.retrieval.INSUFFICIENT_EVIDENCE_REASON}\"}",
                     )
                 }
                 let text = muse.context.select_budgeted_view(std.text.join(lines, "\n"), .McpText, .None).text

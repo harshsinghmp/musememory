@@ -13,9 +13,9 @@ memory upgrade
 ```
 
 That single command:
-1. Detects the current install kind (npm/bun global, project-local `node_modules`, or standalone binary).
-2. Downloads the platform-matched native Blood release binary (`musememory-<os>-<arch>`), verifies its **SHA-256 checksum** and **Sigstore/Cosign signature** (same release signing model already used by `release-assets`).
-3. Atomically replaces the executable (on npm/bun global installs, ships the Blood binary via `optionalDependencies` + a tiny cross-platform `bin` launcher so `npx musememory` and global `memory` both invoke the native Blood binary without requiring Bun or Node runtime execution).
+1. Detects the current install kind (standalone native binary or legacy TS/Bun install).
+2. Downloads the platform-matched native Blood release binary (`musememory-<os>-<arch>`) straight from GitHub Releases, verifies its **SHA-256 checksum** and **Sigstore/Cosign signature** (same release signing model already used by `release-assets`).
+3. Atomically replaces the executable (**Option A: 100% dependency-free native distribution** — no npm launcher, no `optionalDependencies`, no Node or Bun runtime anywhere).
 4. Re-execs the newly installed Blood binary with `MUSE_UPGRADE_REEXEC=1` (recursion-guarded, identical pattern to `src/cli/upgrade.ts`).
 5. Runs a **backup-first, one-way, non-destructive migration** across `~/.memory/` and every registered/discovered project `.memory/` store.
 6. Verifies imported counts, hashes, and POSIX ACL masks before marking the store migrated.
@@ -79,11 +79,12 @@ No manual export/import, no lost memories, no second daemon.
 | macOS `x86_64` | `musememory-darwin-x64` | None (native) | Intel Mac (optional if toolchain supports) |
 | Windows `x86_64` | `musememory-windows-x64.exe` (or WSL note) | None (native) | Verify in Phase 0; Blood Windows support is currently experimental |
 
-### Transition from npm (`v3.7.x` / `v4.x`)
-- Keep the npm package name **`musememory`** with `optionalDependencies` (`@musememory/linux-x64`, etc.) and a tiny ~50-line JS `bin/memory` launcher that `execFileSync`s the native Blood binary (exact pattern used by `esbuild`/`swc`/`biome`).
-- Keep `memory` and `musememory` binary names frozen.
+### Option A: 100% Dependency-Free Native Distribution (Locked)
+- **No npm launcher and no `optionalDependencies` bridge.** End users install directly via GitHub Releases or `blood/install.sh` (`~/.local/bin/musememory` + `memory` symlink) with zero Node, Bun, or npm dependency.
+- **Release cadence:** held strictly for a **major release** (no minor/patch release) once all porting, visual/a11y QA, and bug fixes are complete.
+- Keep the `memory` and `musememory` binary names frozen.
 - Keep `MUSE_*` environment variables that still apply to the lean engine (e.g., `MUSE_MCP_PROFILE=readonly|core|full`, `MUSE_TOOL_DESCRIPTIONS=full|compact|lazy`, `MUSE_UPGRADE_REEXEC=1`, `MUSE_AUTO_SAVE=0`).
-- Update `memory connect` / agent MCP configs **in place** during `memory upgrade` only if a config referenced an old profile literal (e.g., `coding` → `core`, `review` → `readonly`), printing the exact diff.
+- Existing TS/Bun `v3.x` users run `blood/install.sh` (or the final TS `memory upgrade` fetching directly from GitHub Releases) and then `musememory upgrade --dry-run` / `musememory upgrade` to migrate `.memory/` with zero memory loss.
 
 ---
 

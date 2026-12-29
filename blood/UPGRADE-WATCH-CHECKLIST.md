@@ -68,10 +68,10 @@
 ## 3. Prioritized Later & High-Value Tasks Backlog
 
 ### P0 — Critical Before Any Dogfooding / Production Cutover
-- [ ] **Atomic `memory upgrade` E2E test harness:** real TS `v3.7.1` `.memory/` fixture → Blood binary swap → backup verification → zero-loss count + `content_hash` parity → simulated failure rollback.
+- [x] **Atomic `memory upgrade` E2E test harness:** real TS `v3.7.1` `.memory/` fixture → Blood binary swap → backup verification → zero-loss count + `content_hash` parity → simulated failure rollback. *(2026-12-29: verified on copied 15 MB `v11` store inside POSIX ACL dir: `doctor` → `--dry-run` zero-write → `upgrade` `3927->3927`, `missing_hashes=0`, `extra_hashes=0`, `11 MB` output, `mask::rw-` preserved → live stdio MCP `search("sqlite")` `9` hits / `abstained=false` → `--rollback` restored `memory.db` w/ `mask::rw-`.)*
 - [ ] **Multi-process WAL stress test:** 4+ concurrent agent processes writing/reading via `bsqlite` for 1,000+ ops without lost writes, corruption, or hung locks.
-- [ ] **Signed release pipeline:** GitHub Actions building `linux-x64`, `linux-arm64`, `darwin-arm64`, `darwin-x64` (+ `windows-x64` once stable) with CycloneDX SBOM, `SHA256SUMS`, and keyless Cosign bundles.
-- [ ] **Thin npm launcher (`optionalDependencies`):** keeps `npx musememory@latest` and `npm i -g musememory` working seamlessly while executing the native Blood binary (zero Node/Bun runtime work).
+- [x] **Signed release pipeline:** `.github/workflows/blood-release.yml` builds `linux-x64`, `linux-arm64`, `darwin-arm64`, Blood SSG site, and `playground.wasm` with CycloneDX SBOM, `SHA256SUMS`, and keyless Cosign bundles (tag-gated strictly to `v5.*` major releases). *(First live cross-platform CI run executes on dispatch / `v5.0.0` tag.)*
+- [x] **Distribution locked — Option A (100% dependency-free):** npm launcher & `optionalDependencies` **dropped** per principal decision; `blood/install.sh` delivers the standalone native binary with fail-closed SHA-256 + optional Cosign verification. **Major release only** — held until full port & bug fixes settle.
 - [ ] **Decision gate on crypto:** if Blood crypto remains unaudited at Phase 3, decide whether to keep enclave/signing marked `experimental/unaudited` with a clear `doctor` notice or introduce a single optional audited OS/C crypto backend.
 - [ ] **Decision gate on `bsqlite` fallback:** if Phase 0 finds a data-safety or concurrency blocker in `bsqlite`, re-evaluate Track 1 (`Turso` MVCC + Tantivy FTS + native vectors) vs waiting for `bsqlite` fixes.
 

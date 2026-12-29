@@ -1,6 +1,6 @@
 # musememory — Blood Language Port (`blood/`)
 
-> **Status:** Active port branch (`feat/blood-port`) — **Pure Blood (Track 3)** locked; **Phases 0, 1, 2, 3, 3b, and 4 (`muse.site` SSG + `blood/wasm/` playground + upgraded Pure Blood Studio Dashboard UI) COMPLETE — `34/34` native tests passing; release binary = `6.1 MB`, SSG build = `4 ms`, Wasm = `1,646 B` gz.**
+> **Status:** Active port branch (`feat/blood-port`) — **Pure Blood (Track 3) + Option A (100% dependency-free native distribution, major release only) locked; Phases 0–5 implemented — `34/34` native tests passing; release binary = `6.1 MB`, SSG build = `4 ms`, Wasm = `1,646 B` gz.**
 > **Target language:** **Blood** ([blood-lang.org](https://blood-lang.org/), [`anomalyco/blood`](https://github.com/anomalyco/blood)) — pre-alpha (`v0.0.26`, Dec 2026).
 > **Baseline:** `musememory` `origin/dev` (`371dd31`) — **12 lean read/write-separated MCP tools**, **3 profiles** (`readonly`, `core`, `full`).
 
@@ -52,7 +52,7 @@ Executed on `linux-x86_64` with Blood `0.0.26 (#9278c48e)` + `clang 19.1.7` + `l
 | **Phase 3** | `muse.mcp` (12 lean tools, `7/11/12` profiles, `full|compact|lazy`, annotations, `describe`, HTTP origin/host/bearer guards, stdio loop + real DB/Vibeguard/lifecycle handlers), `muse.cli` (`doctor` w/ ACL + `--json`, `upgrade` w/ `--dry-run`, `--rollback`, `MUSE_UPGRADE_REEXEC=1`, `connect` for 52 agents) | **DONE** (`29/29` workspace tests pass; release binary `5.6 MB`, cold start `2 ms`, live stdio E2E + damaged-ACL `doctor` exit `1` verified; Studio HTTP `server` deferred to Phase 3b/4) |
 | **Phase 3b** | `muse.server` (embedded Pure Blood Studio HTTP/SSE API + Streamable HTTP `/mcp` route, `Content-Length` TCP framing, constant-time bearer auth, Origin deny-by-default, loopback default bind) + all specialized MCP handlers + MessagePack export wiring + lint cleanup | **DONE** (`30/30` tests pass, `0` lint warnings; release binary `5.9 MB`; live TCP E2E verified all 7 routes incl. `403` origin guard, `201` propose, `200` search, `200` msgpack export, `200` SSE, `12`-tool `POST /mcp`) |
 | **Phase 4** | `muse.site` (Pure Blood SSG replacing Astro across all 7 routes + `styles.css` + `llms.txt`/`llms-full.txt` + `blood/wasm/` playground) + **upgraded Pure Blood Studio Dashboard UI** (`muse-design` + `muse-webdev`: shared tokens, BEM, 7 UI states, anti-FOUC, zero-CLS fallback, SSE status, capture drawer, CSP) | **DONE** (`34/34` tests pass; `6.1 MB` binary; SSG builds 10 files / 57.9 KB in **`4 ms`**; Wasm **`2,934 B` raw / `1,646 B` gz**, `0` lint; live TCP `GET /` & `/studio.css` verified; visual browser QA `NOT RUN`) |
-| **Phase 5** | Per-platform binary packaging, npm thin launcher, signed releases, `memory upgrade` E2E | Clean TS → Blood cutover on real dogfood stores |
+| **Phase 5** | **Option A** dependency-free packaging: `blood/install.sh` (SHA-256 fail-closed + optional Cosign), tag-gated `.github/workflows/blood-release.yml` (`v5.*` major release only — no npm launcher), full copied 15 MB `v11` → Blood `upgrade` + ACL + live MCP + `rollback` E2E | **COMPLETE** (E2E verified `3927->3927`, `search` `9` hits, `mask::rw-`, rollback clean; **`0` lint warnings**; held for future `v5.*` major release after remaining polish/browser QA) |
 
 ## Installing Blood (Requires Manual Approval)
 

@@ -214,6 +214,7 @@ pub fn rebuild_fts(mut db: bsqlite.Database) -> u64
 pub struct FtsHit {
     pub id: str
     pub title: str
+    pub content: str
     pub project: str
     pub score: f64
 }
@@ -230,7 +231,7 @@ pub fn search_fts(mut db: bsqlite.Database, query: str, limit: u64) -> Vec<FtsHi
     ]
     let rows = db.query_params(
         """
-        SELECT m.id, m.title, m.project, bm25(memories_fts, 4.0, 2.0, 1.0) AS score
+        SELECT m.id, m.title, m.content, m.project, bm25(memories_fts, 4.0, 2.0, 1.0) AS score
         FROM memories_fts
         JOIN memories m ON m.rowid = memories_fts.rowid
         WHERE memories_fts MATCH ?1
@@ -243,12 +244,13 @@ pub fn search_fts(mut db: bsqlite.Database, query: str, limit: u64) -> Vec<FtsHi
     for i in 0..rows.len() {
         let id = row_str(rows, i, 0)
         let title = row_str(rows, i, 1)
-        let project = row_str(rows, i, 2)
-        let score = match rows.cell(i, 3) {
+        let content = row_str(rows, i, 2)
+        let project = row_str(rows, i, 3)
+        let score = match rows.cell(i, 4) {
             .Some(v) => v.as_f64() ?? 0.0,
             .None => 0.0,
         }
-        out.push(FtsHit { id, title, project, score })
+        out.push(FtsHit { id, title, content, project, score })
     }
     out
 }

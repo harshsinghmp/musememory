@@ -26,8 +26,8 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
       <h1 class="hero__title">Memory that stays on your machine.</h1>
       <p class="hero__lead">Persistent, secret-scanned, read/write-separated memory for ${claims.agent_platforms} AI coding agents. One ${claims.blood_binary_mb} native binary, ${claims.blood_cold_start_ms} cold start, ${claims.mcp_tools} lean MCP tools, and ${claims.mcp_profiles} safe profiles.</p>
       <div class="hero__install">
-        <code>npx -y musememory@latest connect opencode</code>
-        <button class="btn btn--sm no-print" type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText('npx -y musememory@latest connect opencode')">Copy</button>
+        <code>curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh | sh</code>
+        <button class="btn btn--sm no-print" type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText('curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh | sh')">Copy</button>
       </div>
       <div class="hero__actions">
         <a class="btn btn--primary" href="$docs_url">Read the Docs</a>
