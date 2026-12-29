@@ -21,18 +21,14 @@ test "cognition: bi-temporal validity checks inclusive bounds" {
 
 test "cognition: detect_contradiction catches shared-term negation polarity flips" {
     let hit = detect_contradiction(
-        "m_1",
-        "Always enable WAL mode for shared sqlite stores",
-        "m_2",
-        "Never enable WAL mode for shared sqlite stores",
+        ClaimSnippet { id: "m_1", text: "Always enable WAL mode for shared sqlite stores" },
+        ClaimSnippet { id: "m_2", text: "Never enable WAL mode for shared sqlite stores" },
         3,
     )
     assert hit is .Some(_)
     let ok = detect_contradiction(
-        "m_1",
-        "Always enable WAL mode for shared sqlite stores",
-        "m_3",
-        "Prefer WAL mode with busy_timeout for sqlite stores",
+        ClaimSnippet { id: "m_1", text: "Always enable WAL mode for shared sqlite stores" },
+        ClaimSnippet { id: "m_3", text: "Prefer WAL mode with busy_timeout for sqlite stores" },
         3,
     )
     assert ok is .None

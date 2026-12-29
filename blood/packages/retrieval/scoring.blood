@@ -38,7 +38,7 @@ pub fn tokenize(text: str) -> Vec<str> {
         if is_keep {
             buf.push_byte(if is_upper { b + 32 } else { b })
         } else if !buf.is_empty() {
-            let tok = buf.to_str() catch { _ => "" }
+            let tok = buf.clone().into_str_lossy()
             if !tok.is_empty() {
                 out.push(move tok)
             }
@@ -46,7 +46,7 @@ pub fn tokenize(text: str) -> Vec<str> {
         }
     }
     if !buf.is_empty() {
-        let tok = buf.to_str() catch { _ => "" }
+        let tok = buf.into_str_lossy()
         if !tok.is_empty() {
             out.push(move tok)
         }

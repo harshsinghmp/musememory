@@ -18,9 +18,18 @@ pub fn ensure_shared_dir(path: str) needs { std.sys.Fs } fails { std.sys.IoError
         }
     }
     if !std.sys.Fs.exists(path)? {
-        let _ = try std.sys.Fs.create_dir_mode(path, SHARED_DIR_MODE)
-        if !std.sys.Fs.exists(path)? {
-            std.sys.Fs.make_dir_all(path)?
+        match try std.sys.Fs.create_dir_mode(path, SHARED_DIR_MODE) {
+            .Ok(_) => {},
+            .Err(e) => {
+                // Fall back to make_dir_all if create_dir_mode races with a sibling creator
+                // or is unsupported on a virtual FS; propagate if the dir still does not exist.
+                if !std.sys.Fs.exists(path)? {
+                    let fb = try std.sys.Fs.make_dir_all(path)
+                    if fb is .Err(_) {
+                        fail e
+                    }
+                }
+            }
         }
     }
 }

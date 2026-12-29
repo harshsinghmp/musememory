@@ -38,7 +38,7 @@ priv fn ascii_lower_str(s: str) -> str {
             out.push_byte(b)
         }
     }
-    out.to_str() catch { _ => s.clone() }
+    out.into_str_lossy()
 }
 
 /// Sanitizes leading `#` filter tokens from `query`.

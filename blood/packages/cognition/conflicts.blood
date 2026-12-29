@@ -16,7 +16,7 @@ priv fn ascii_lower(s: str) -> str {
         let b = s.byte(i)
         out.push_byte(if b >= 'A' && b <= 'Z' { b + 32 } else { b })
     }
-    out.to_str() catch { _ => s.clone() }
+    out.into_str_lossy()
 }
 
 priv fn content_words(text: str) -> Set<str> {
@@ -28,7 +28,7 @@ priv fn content_words(text: str) -> Set<str> {
         if keep {
             buf.push_byte(if b >= 'A' && b <= 'Z' { b + 32 } else { b })
         } else if !buf.is_empty() {
-            let w = buf.to_str() catch { _ => "" }
+            let w = buf.clone().into_str_lossy()
             if w.len() >= 4 {
                 let _ = set.insert(move w)
             }
@@ -36,7 +36,7 @@ priv fn content_words(text: str) -> Set<str> {
         }
     }
     if !buf.is_empty() {
-        let w = buf.to_str() catch { _ => "" }
+        let w = buf.into_str_lossy()
         if w.len() >= 4 {
             let _ = set.insert(move w)
         }
@@ -51,28 +51,33 @@ priv fn has_negation(text: str) -> bool {
         || l.contains(" forbidden ") || l.starts_with("never ") || l.starts_with("do not ")
 }
 
+/// A memory snippet paired with its ID for contradiction checks.
+@derive(Eq, Show)
+pub struct ClaimSnippet {
+    pub id: str
+    pub text: str
+}
+
 /// Detects likely contradiction when two records share >= `min_shared` terms (>= 4 chars)
 /// and exhibit opposite negation polarity.
 pub fn detect_contradiction(
-    id_a: str,
-    text_a: str,
-    id_b: str,
-    text_b: str,
+    left: ClaimSnippet,
+    right: ClaimSnippet,
     min_shared: u64,
 ) -> Option<ContradictionFlag> {
-    let wa = content_words(text_a)
-    let wb = content_words(text_b)
+    let wa = content_words(left.text)
+    let wb = content_words(right.text)
     let shared: Vec<str> = []
     for w in wa.items_view() {
         if wb.contains(w) {
             shared.push(w.clone())
         }
     }
-    let neg_diff = has_negation(text_a) != has_negation(text_b)
+    let neg_diff = has_negation(left.text) != has_negation(right.text)
     if shared.len() >= min_shared && neg_diff {
         .Some(ContradictionFlag {
-            id_a: id_a.clone(),
-            id_b: id_b.clone(),
+            id_a: left.id.clone(),
+            id_b: right.id.clone(),
             shared_terms: move shared,
             negation_differs: true,
             reason: "shared terms with opposite negation polarity",

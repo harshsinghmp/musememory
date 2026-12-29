@@ -1,0 +1,124 @@
+namespace muse.cli
+
+pub const VERSION_LINE: str = "musememory v4.0.0-blood (blood 0.0.26, schema v1/1001, 12 lean tools, 3 profiles)"
+
+priv fn env_opt(name: str) -> Option<str> needs { std.sys.Env } {
+    match try std.os.env(name) {
+        .Ok(v) => if v.is_empty() { .None } else { .Some(v) },
+        .Err(_) => .None,
+    }
+}
+
+priv fn flag_value(args: [str], flag: str) -> Option<str> {
+    for i in 0..args.len() {
+        if args[i] == flag && i + 1 < args.len() {
+            return .Some(args[i + 1].clone())
+        }
+    }
+    .None
+}
+
+priv fn has_flag(args: [str], flag: str) -> bool {
+    for a in args {
+        if a == flag { return true }
+    }
+    false
+}
+
+priv fn usage_text() -> str {
+    """
+    $VERSION_LINE
+
+    Usage:
+      musememory mcp [--dir <path>] [--profile readonly|core|full] [--descriptions full|compact|lazy]
+      musememory doctor [<dir>] [--dir <path>] [--json]
+      musememory upgrade [--store <dir>] [--dry-run] [--rollback] [--stamp <stamp>]
+      musememory connect --list | <agent-id> [--profile readonly|core|full]
+      musememory --version
+    """
+}
+
+pub fn main()
+    needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process }
+    fails { std.sys.IoError, mcp.Error }
+{
+    let args = std.os.args()
+    if args.len() == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
+        std.sys.Stdio.write_out("${usage_text()}\n")?
+        return
+    }
+    let cmd = args[0]
+    if cmd == "--version" || cmd == "-v" || cmd == "version" {
+        std.sys.Stdio.write_out("$VERSION_LINE\n")?
+        return
+    }
+
+    let env_prof = env_opt("MUSE_MCP_PROFILE")
+    let raw_prof = flag_value(args, "--profile") ?? (env_prof.clone() ?? "core")
+    let profile = muse.core.Profile.parse(raw_prof) ?? .Core
+
+    if cmd == "mcp" {
+        let project_dir = flag_value(args, "--dir") ?? "."
+        let raw_desc = flag_value(args, "--descriptions") ?? (env_opt("MUSE_TOOL_DESCRIPTIONS") ?? "full")
+        let desc_mode = muse.mcp.DescriptionMode.parse(raw_desc)
+        let ctx = muse.mcp.ServerContext {
+            project_dir,
+            profile,
+            description_mode: desc_mode,
+        }
+        muse.mcp.run_stdio_server(ctx)?
+        return
+    }
+
+    if cmd == "doctor" {
+        let dir = flag_value(args, "--dir") ?? (if args.len() >= 2 && !args[1].starts_with("-") { args[1].clone() } else { "." })
+        let report = run_doctor(dir, env_prof)
+        let out = if has_flag(args, "--json") {
+            format_doctor_json(report)
+        } else {
+            format_doctor_text(report)
+        }
+        std.sys.Stdio.write_out("$out\n")?
+        if !report.healthy {
+            std.sys.Process.exit(1)
+        }
+        return
+    }
+
+    if cmd == "upgrade" {
+        let reexec = env_opt(UPGRADE_REEXEC_ENV)
+        if is_reexec_guarded(reexec) && has_flag(args, "--self-update") {
+            std.sys.Stdio.write_out("upgrade: re-exec guard active ($UPGRADE_REEXEC_ENV=1), skipping binary download\n")?
+            return
+        }
+        let dir = flag_value(args, "--store") ?? (flag_value(args, "--dir") ?? ".")
+        let dry_run = has_flag(args, "--dry-run")
+        let rollback = has_flag(args, "--rollback")
+        let stamp = flag_value(args, "--stamp") ?? "${std.sys.Clock.wall().ns / 1_000_000_000}"
+        let (code, msg) = run_upgrade(dir, dry_run, rollback, stamp, env_prof)
+        std.sys.Stdio.write_out("$msg\n")?
+        if code != 0 {
+            std.sys.Process.exit(code)
+        }
+        return
+    }
+
+    if cmd == "connect" {
+        if has_flag(args, "--list") || args.len() < 2 {
+            let ids = supported_agent_ids()
+            std.sys.Stdio.write_out("${std.text.join(ids, "\n")}\n")?
+            return
+        }
+        match format_connect_snippet(args[1], profile) {
+            .Some(snippet) => std.sys.Stdio.write_out("$snippet\n")?,
+            .None => {
+                std.sys.Stdio.write_out("Unknown agent id '${args[1]}'. Run `musememory connect --list` for all 52 supported platforms.\n")?
+                std.sys.Process.exit(1)
+            }
+        }
+        return
+    }
+
+    std.sys.Stdio.write_out("Unknown command '$cmd'.\n${usage_text()}\n")?
+    std.sys.Process.exit(1)
+}
