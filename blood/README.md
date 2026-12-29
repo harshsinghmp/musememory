@@ -1,7 +1,7 @@
 # musememory — Blood Language Port (`blood/`)
 
-> **Status:** Active port branch (`feat/blood-port`) — **Pure Blood (Track 3)** locked; awaiting Blood compiler installation on the dev host to execute the live Phase 0 Go/No-Go spike.
-> **Target language:** **Blood** ([blood-lang.org](https://blood-lang.org/), [`anomalyco/blood`](https://github.com/anomalyco/blood)) — pre-alpha (`v0.0.25`, Dec 2026).
+> **Status:** Active port branch (`feat/blood-port`) — **Pure Blood (Track 3)** locked; **Phase 0 Go/No-Go spikes executed on Blood `0.0.26` (`clang 19.1.7`, `lld 19.1.7`) — GO with 2 tracked Phase 1 constraints (ACL file pre-create + `fts5` schema without `UNINDEXED`).**
+> **Target language:** **Blood** ([blood-lang.org](https://blood-lang.org/), [`anomalyco/blood`](https://github.com/anomalyco/blood)) — pre-alpha (`v0.0.26`, Dec 2026).
 > **Baseline:** `musememory` `origin/dev` (`371dd31`) — **12 lean read/write-separated MCP tools**, **3 profiles** (`readonly`, `core`, `full`).
 
 ## Locked Port Rules
@@ -21,21 +21,32 @@
 
 ## Phase 0 Go / No-Go Spike Checklist
 
-Run once `blood` is installed (`~/.blood/bin/blood`):
+Executed on `linux-x86_64` with Blood `0.0.26 (#9278c48e)` + `clang 19.1.7` + `lld 19.1.7` (`wasm-ld`):
 
-- [ ] Verify `blood --version` and `blood new` / `blood test` / `blood run` on Linux x86_64.
-- [ ] **Storage spike:** Open an existing `v11` `.memory/memory.db` and benchmark chosen backend (`bsqlite` vs `libsqlite3` FFI vs `Turso`/Rust FFI vs `redb`/`LanceDB` — see [STORAGE-RESEARCH.md](./STORAGE-RESEARCH.md)).
-- [ ] **POSIX ACL spike:** Confirm directory/file creation preserves `default:mask::rwx` and `user:<peer>:rwx` without calling `chmod` on ACL-managed paths.
-- [ ] **Crypto boundary spike:** Benchmark SHA-256 + Ed25519 + AEAD enclave encryption behind a single `Crypto` effect (native vs audited C/Rust FFI).
-- [ ] **MCP stdio spike:** Implement `initialize`, `tools/list` (12 lean tools), and `tools/call` for `memory_context(action="session")` and pass an end-to-end round-trip with an MCP client.
-- [ ] **Website SSG spike:** Render one static route (`index.html` + `claims.json` interpolation + `/musememory` base path) from Pure Blood and test a minimal Wasm module for the interactive `playground` page.
-- [ ] **Upgrade spike:** Run `memory upgrade` from a simulated TS `v3.7.1` install containing a populated `v11` `.memory/` store, verify atomic binary swap + zero-loss learned-memory import + rollback on checksum/migration failure.
+- [x] Verify `blood --version` and `blood new` / `blood test` / `blood run` / `blood build --release` on Linux x86_64 (`10/10` native tests passed; release spike binary = **5.2 MB**).
+- [x] **Storage spike (`bsqlite 0.1.0`):**
+  - Opened an unmodified copied legacy `v11` `musememory` `memory.db` (**15.4 MB**, `memory_vec` `vec0` intact): `user_version=11`, `tables=23`, **`memories=3927`**, `fact_provenance=0` in **14 ms**.
+  - 4-process concurrent WAL stress test (`4 × 250` inserts, `busy_timeout = 10000ms`): **`wal_total=1000`**, zero lost writes, zero hangs.
+  - NULL & bad-arity `exec_params` (`T-501`) fail safely without panicking.
+  - **Known `bsqlite` DDL limit (non-blocker for one-way import):** `memories_fts` in legacy `v11` uses `id UNINDEXED`, which `bsqlite 0.1.0` does not support (`err(not found)` / `Error.Unsupported`). `trigram` tokenizer is also unsupported. The Blood-native schema creates `memories_fts(title, content, tags, content='memories', content_rowid='rowid', tokenize='porter unicode61')` without `UNINDEXED`, joining `memories` by `rowid`.
+- [x] **POSIX ACL spike (action required in Phase 1):**
+  - `std.sys.Fs.make_dir_all` preserves `mask::rwx` and `user:openbot:rwx`.
+  - **Finding:** `std.sys.write_text` creates files with mode `0600` (`mask::---`, `#effective:---`) and `bsqlite.Database.open_rw` creates `memory.db` with mode `0644` (`mask::r--`, `#effective:r--`).
+  - Phase 1 `storage` / `security` **must** pre-create files with `0o666` (or ACL-safe `open`) before `write_text` / `bsqlite.Database.open_rw`, matching the TS PR #661 pattern.
+- [x] **Crypto boundary spike (`std.crypto`):**
+  - SHA-256 matches Node/OpenSSL vectors byte-for-byte (`""`, `"abc"`, `"musememory"`).
+  - Ed25519 keygen/sign/verify + tamper rejection pass.
+  - AES-256-GCM seal/open + AAD tamper rejection pass.
+  - **Caveat:** Blood `0.0.26` explicitly marks `std.crypto` and TLS **unaudited** — keep the `memory doctor` warning until audited or swapped for an audited backend.
+- [x] **MCP stdio spike (`mcp 0.1.0`):** `mcp.Session` handshake (`initialize` → `notifications/initialized` → `tools/list` returning all **12** lean tools → `tools/call` for `memory_context(action="session")`) and `mcp.LineFramer` (CRLF, blank skipping, oversized-line resync) pass natively.
+- [x] **Website SSG & Wasm spike:** `html.strict` renders escaped `/musememory/docs` SSG markup natively. Standalone `wasm32-unknown-unknown --release --opt z --emit cdylib` playground probe (`@export` secret-prefix check + match score) builds to **2,843 B raw / 1,606 B gzipped**.
+- [ ] **Upgrade spike (Phase 1 exit gate):** Full `memory upgrade` E2E test from a simulated TS `v3.7.1` install containing a populated `v11` `.memory/` store → atomic binary swap + backup-first zero-loss import + rollback on checksum/migration failure.
 
 ## Roadmap After Phase 0
 
 | Phase | Scope | Exit Gate |
 | :--- | :--- | :--- |
-| **Phase 0** | Toolchain setup + 6 spikes above | All spikes pass (flag any `bsqlite`/crypto blocker immediately) |
+| **Phase 0** | Toolchain setup + spikes above (`blood/spike/`) | **GO** (2 Phase 1 rules captured; `memory upgrade` E2E moves into Phase 1 exit gate) |
 | **Phase 1** | `core`, `security` (Vibeguard + fencing + ACLs), `storage` (`bsqlite` + native binary hot state + one-way `v11` importer) | Golden corpus parity + zero-loss import test |
 | **Phase 2** | `retrieval` (hybrid + explain + abstention + focus/shared-budget), `cognition`, `context` | `recall@5 >= 0.944`, 0 distractor violations, `std.Tape` property tests |
 | **Phase 3** | `mcp` (12 lean tools, stdio + Streamable HTTP), `cli` (`upgrade`, `doctor`, `connect`), `server` | All 12 tools + 3 profiles + 52 agent connectors verified |

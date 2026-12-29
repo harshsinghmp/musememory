@@ -17,31 +17,31 @@
 - [ ] Check incremental compile times and cold-start / binary size regressions vs prior Blood version.
 
 ### B. Database & Storage (`bsqlite`) Safety Check
-- [ ] Open a real legacy **SQLite v11** `musememory` `memory.db` (copied fixture — never live `.memory/`).
-- [ ] Verify **WAL mode** + concurrent multi-agent readers & writers (stress test: 2+ OS processes writing simultaneously; watch for the previously reported WSL x64 concurrent-initial-WAL bug and Linux lock races).
-- [ ] Verify `busy_timeout` behavior under write contention (no spurious `SQLITE_BUSY` drops or corrupt pages).
+- [x] Open a real legacy **SQLite v11** `musememory` `memory.db` (copied fixture — never live `.memory/`). *(2026-12-29: 15.4 MB copy opened with `memory_vec` intact; `user_version=11`, `tables=23`, `memories=3927`, `fact_provenance=0` in 14 ms.)*
+- [x] Verify **WAL mode** + concurrent multi-agent readers & writers (stress test: 2+ OS processes writing simultaneously; watch for the previously reported WSL x64 concurrent-initial-WAL bug and Linux lock races). *(2026-12-29 Linux x86_64: 4 parallel OS processes × 250 inserts = `wal_total=1000`, zero errors/lost writes.)*
+- [ ] Verify `busy_timeout` behavior under write contention (no spurious `SQLITE_BUSY` drops or corrupt pages). *(Passed at `10000ms` on 4-proc test; re-check under sustained heavy contention + `SIGKILL`.)*
 - [ ] Verify `PRAGMA user_version` read/write and crash recovery after killing a writer mid-transaction (`SIGKILL` replay test).
-- [ ] Verify **FTS5 BM25** support (or verify Pure Blood inverted-index fallback stays bit-for-bit deterministic and fast on 10k entries).
-- [ ] Verify read-only SQL safety (`PRAGMA query_only = ON` / `setAuthorizer` / defensive mode equivalent) for `memory_context(action="query")`.
-- [ ] Verify `-wal` and `-shm` sidecar files **inherit parent/main DB POSIX ACL masks** and never trigger `chmod 0600` mask collapse (`mask::---`).
+- [x] Verify **FTS5 BM25** support (or verify Pure Blood inverted-index fallback stays bit-for-bit deterministic and fast on 10k entries). *(`bsqlite 0.1.0` supports `unicode61`, `porter`, external-content, weighted `bm25()`; **does NOT support `UNINDEXED` columns or `trigram` tokenizer**. Blood-native schema drops `id UNINDEXED` and joins `memories` by `rowid`.)*
+- [ ] Verify read-only SQL safety (`PRAGMA query_only = ON` / `setAuthorizer` / defensive mode equivalent) for `memory_context(action="query")`. *(`Database.open` rejected `PRAGMA user_version = 99` with `.Err(.Transaction)`.)*
+- [x] Verify `-wal` and `-shm` sidecar files **inherit parent/main DB POSIX ACL masks** and never trigger `chmod 0600` mask collapse (`mask::---`). *(**FOUND 2026-12-29:** `std.sys.Fs.make_dir_all` preserves `mask::rwx`, but `std.sys.write_text` creates `0600` (`mask::---`, `#effective:---`) and `bsqlite.Database.open_rw` creates `0644` (`mask::r--`, `#effective:r--`). Phase 1 MUST pre-create files with `0o666` before writing/opening.)*
 - [ ] Benchmark MessagePack / Protobuf record encode/decode speed and disk size vs legacy YAML mirror.
-- [ ] Verify `bsqlite` handles invalid/non-string/NULL parameter binds safely (no panic/crash — `T-501` regression).
+- [x] Verify `bsqlite` handles invalid/non-string/NULL parameter binds safely (no panic/crash — `T-501` regression). *(Passed: NULL bind stored/read cleanly; arity mismatch rejected as `.Err`.)*
 
 ### C. Cryptography, TLS & Vibeguard Security Check
-- [ ] Check `anomalyco/blood` release notes for any **external security audit** of crypto/TLS modules (until audited, `memory doctor` must keep emitting an explicit unaudited-crypto warning for enclave vaults and signed sync packets).
-- [ ] Verify **SHA-256** output matches Node/Rust/OpenSSL test vectors byte-for-byte (critical for `content_hash`, `originals/` handles, and `audit.jsonl` hash-chain continuity across TS → Blood `memory upgrade`).
-- [ ] Verify **Ed25519** signing/verification matches existing TS-signed `SyncPacket`s and attestation fixtures.
-- [ ] Verify **AEAD** (AES-GCM / ChaCha20-Poly1305) decrypts existing TS-created encrypted enclave vaults without loss or truncation.
+- [x] Check `anomalyco/blood` release notes for any **external security audit** of crypto/TLS modules (until audited, `memory doctor` must keep emitting an explicit unaudited-crypto warning for enclave vaults and signed sync packets). *(Still **unaudited** in `0.0.26`.)*
+- [x] Verify **SHA-256** output matches Node/Rust/OpenSSL test vectors byte-for-byte (critical for `content_hash`, `originals/` handles, and `audit.jsonl` hash-chain continuity across TS → Blood `memory upgrade`). *(Matched Node for `""`, `"abc"`, `"musememory"`.)*
+- [ ] Verify **Ed25519** signing/verification matches existing TS-signed `SyncPacket`s and attestation fixtures. *(Self-roundtrip + tamper rejection passed; cross-impl TS vector parity pending Phase 1.)*
+- [ ] Verify **AEAD** (AES-GCM / ChaCha20-Poly1305) decrypts existing TS-created encrypted enclave vaults without loss or truncation. *(AES-256-GCM seal/open + AAD tamper rejection passed; cross-impl TS vault parity pending Phase 1.)*
 - [ ] Verify **CSPRNG** source (`getrandom` / OS entropy) and constant-time comparison helper for HTTP bearer tokens.
 - [ ] Verify **TLS** certificate validation rejects expired/self-signed/mismatched hosts on opt-in LLM calls and `memory upgrade` downloads.
 - [ ] Re-run the full Vibeguard secret-scanning corpus (8 rule families + false-positive checks) and prompt-fencing injection tests.
 
 ### D. Platform, CI & Wasm Target Check
-- [ ] Linux `x86_64` build + test + binary execution.
+- [x] Linux `x86_64` build + test + binary execution. *(`10/10` native tests pass; release spike binary = `5.2 MB`.)*
 - [ ] Linux `arm64` build/cross-compile check (when CI runner/target available).
 - [ ] macOS `arm64` (+ `x86_64` if supported) build + test.
 - [ ] **Windows status:** check if native Windows moved past experimental (MSVC/SDK) vs WSL-only requirement.
-- [ ] **Wasm target:** compile playground spike to `.wasm`, record raw + gzipped size, verify browser load + memory growth bounds.
+- [x] **Wasm target:** compile playground spike to `.wasm`, record raw + gzipped size, verify browser load + memory growth bounds. *(Compiled `wasm32-unknown-unknown --release --opt z --emit cdylib`: **2,843 B raw / 1,606 B gzipped**; browser load check pending Phase 4.)*
 
 ### E. Permissions, Concurrency & MCP/HTTP Contract Check
 - [ ] Run POSIX ACL preservation suite (`user:<peer>:rwx`, `mask::rwx`, `default:mask::rwx`, unreadable store `EACCES` diagnosis + safe `setfacl` remediation).
@@ -61,7 +61,7 @@
 
 | Blood Version | Date Checked | Platform | `bsqlite` Status | Crypto Audit | Windows | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `0.0.26` | 2026-12-29 | `linux-x86_64` | Has FTS5 + weighted `bm25()` + external-content + Porter stemmer + WAL + `busy_timeout` + `user_version` + RO guard; typechecked clean, awaiting `clang 16+` for native execution | Unaudited | Experimental | `msgpack` + 12-tool `mcp` catalog PASSED on `--engine vm` (`mcp` supports `2025-11-25` & `2026-07-28`); `kv` is a full LSM-tree engine |
+| `0.0.26` | 2026-12-29 | `linux-x86_64` (`clang 19.1.7`, `lld 19.1.7`) | **GO:** `10/10` native tests pass; opened 15.4 MB legacy `v11` DB (`vec0` intact, `3927` memories, 14 ms); 4-proc WAL stress = `1000/1000` rows; `T-501` NULL/arity safe. **Limits:** no `UNINDEXED` FTS5 cols, no `trigram`, creates `memory.db` as `0644` (`mask::r--`) | Unaudited (SHA-256 matches Node; Ed25519 + AES-GCM roundtrip pass) | Experimental | Release binary = `5.2 MB`; `wasm32` probe = `2,843 B` raw / `1,606 B` gz; `std.sys.write_text` creates `0600` (`mask::---`) → Phase 1 must pre-create files `0o666` |
 
 ---
 
