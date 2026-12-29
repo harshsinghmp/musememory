@@ -8,7 +8,7 @@ import {
   DEFAULT_FOCUS_KEEP,
 } from "../src/context/focus.ts";
 import { formatPromptContext } from "../src/retrieval.ts";
-import { MCP_TOOL_CATALOG } from "../src/mcp/catalog.ts";
+import { ACTION_CATALOG } from "../src/mcp/action-catalog.ts";
 import { dispatchToolCall } from "../src/mcp/dispatch.ts";
 import { openStore, save, type Store } from "../src/store.ts";
 import { makeTempRoot } from "./helpers.ts";
@@ -190,7 +190,7 @@ describe("T-610: focus-aware passage selection", () => {
 describe("T-610: recall and context wiring", () => {
   test("memory_recall and get_context expose keep and focus in the catalog", () => {
     for (const name of ["memory_recall", "search", "get_context"]) {
-      const tool = MCP_TOOL_CATALOG.find((t) => t.name === name);
+      const tool = ACTION_CATALOG.find((t) => t.name === name);
       expect(tool?.inputSchema.properties?.keep).toBeDefined();
       expect(tool?.inputSchema.properties?.focus).toBeDefined();
     }
@@ -221,9 +221,9 @@ describe("T-610: recall and context wiring", () => {
     const { root, memoryDir, store } = tempStore();
     storeAuthEntry(store);
     const res = await dispatchToolCall(
-      { query: "why did auth expire", keep: 0.3 },
+      { action: "recall", query: "why did auth expire", keep: 0.3 },
       {
-        name: "memory_recall",
+        name: "memory_context",
         activeStore: store,
         activeMemoryDir: memoryDir,
         activeRoot: root,
@@ -242,9 +242,9 @@ describe("T-610: recall and context wiring", () => {
     const { root, memoryDir, store } = tempStore();
     storeAuthEntry(store);
     const res = await dispatchToolCall(
-      { query: "why did auth expire", keep: 0.3 },
+      { action: "session", query: "why did auth expire", keep: 0.3 },
       {
-        name: "get_context",
+        name: "memory_context",
         activeStore: store,
         activeMemoryDir: memoryDir,
         activeRoot: root,

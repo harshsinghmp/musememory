@@ -172,20 +172,20 @@ describe("T-501: SQLite parameter bind safety across store, CLI, and MCP", () =>
     const ctxRes = queryContext(store, "sqlite parameter binding", { limit: 5, recordAccess: true });
     expect(ctxRes.results.length).toBeGreaterThan(0);
 
-    // MCP dispatch: get_context succeeds, and memory_read with non-string id returns a clean toolError
+    // MCP dispatch: memory_context(session) succeeds, and memory_context(read) with non-string id returns a clean toolError
     const dispatchCtx: DispatchContext = {
-      name: "get_context",
+      name: "memory_context",
       activeStore: store,
       activeMemoryDir: memoryDir,
       activeRoot: root,
       activeProfile: "full",
       enqueueWrites: () => {},
     };
-    const getContextRes = await dispatchToolCall({ query: "sqlite parameter binding" }, dispatchCtx);
+    const getContextRes = await dispatchToolCall({ action: "session", query: "sqlite parameter binding" }, dispatchCtx);
     expect(getContextRes.isError).toBeFalsy();
 
     for (const bad of [undefined, null, "", { bad: 1 }, ["arr"], 42]) {
-      const readRes = await dispatchToolCall({ id: bad }, { ...dispatchCtx, name: "memory_read" });
+      const readRes = await dispatchToolCall({ action: "read", id: bad }, dispatchCtx);
       expect(readRes.isError).toBe(true);
       expect(readRes.content[0]?.text).toContain("Invalid 'id'");
     }
@@ -215,13 +215,13 @@ describe("T-501: SQLite parameter bind safety across store, CLI, and MCP", () =>
             jsonrpc: "2.0",
             id: 1,
             method: "tools/call",
-            params: { name: "get_context", arguments: { query: "sqlite" } },
+            params: { name: "memory_context", arguments: { action: "session", query: "sqlite" } },
           },
           {
             jsonrpc: "2.0",
             id: 2,
             method: "tools/call",
-            params: { name: "memory_read", arguments: { id: { bad: 1 } } },
+            params: { name: "memory_context", arguments: { action: "read", id: { bad: 1 } } },
           },
         ],
         memoryDir,
@@ -310,7 +310,7 @@ describe("T-501: SQLite parameter bind safety across store, CLI, and MCP", () =>
           jsonrpc: "2.0",
           id: 1,
           method: "tools/call",
-          params: { name: "get_context", arguments: { query: "musememory" } },
+          params: { name: "memory_context", arguments: { action: "session", query: "musememory" } },
         },
       ],
       copiedMemoryDir,

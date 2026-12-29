@@ -25,7 +25,7 @@ import { calculateMultiFactorScore } from "../src/retrieval/ranking.ts";
 import { RetrievalEngine } from "../src/retrieval/engine.ts";
 import { hybridSearch, rebuildIndex, saveIndex } from "../src/vector.ts";
 import { setVecLoaderMode } from "../src/vector/vec-index.ts";
-import { MCP_TOOL_CATALOG } from "../src/mcp/catalog.ts";
+import { ACTION_CATALOG } from "../src/mcp/action-catalog.ts";
 import { setupFixtureRoot, makeTempRoot, cleanup } from "./helpers.ts";
 
 describe("unified context & retrieval engine", () => {
@@ -868,7 +868,7 @@ describe("issue #502: SQL filter pushdown + opt-in candidate prefilter", () => {
 
   test("prefilter: exposed on the MCP search and memory_recall schemas, optional and boolean", () => {
     for (const name of ["search", "memory_recall"]) {
-      const tool = MCP_TOOL_CATALOG.find((t) => t.name === name);
+      const tool = ACTION_CATALOG.find((t) => t.name === name);
       expect(tool).toBeDefined();
       const schema = (tool as any).inputSchema;
       expect(schema.properties.prefilter?.type).toBe("boolean");

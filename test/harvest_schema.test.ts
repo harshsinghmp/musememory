@@ -15,14 +15,20 @@ describe("T-398: memory_harvest schema and handler alignment", () => {
     rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  test("declares all and auto boolean properties in memory_harvest inputSchema", async () => {
+  test("declares all and auto boolean properties in memory_capture(harvest) schema via describe", async () => {
     const server = createServer(tmpDir, "full");
-    const listHandler = (server as any)._requestHandlers.get("tools/list");
-    expect(listHandler).toBeDefined();
+    const callHandler = (server as any)._requestHandlers.get("tools/call");
+    expect(callHandler).toBeDefined();
 
-    const result = await listHandler({ method: "tools/list", params: {} });
-    const harvestTool = result.tools.find((t: any) => t.name === "memory_harvest");
-    expect(harvestTool).toBeDefined();
+    const described = await callHandler({
+      method: "tools/call",
+      params: {
+        name: "memory_verify",
+        arguments: { action: "describe", tool: "memory_capture", sub_action: "harvest" },
+      },
+    });
+    expect(described.isError).toBeFalsy();
+    const harvestTool = JSON.parse(described.content[0].text);
 
     const props = harvestTool.inputSchema.properties;
     expect(props.all).toBeDefined();
@@ -42,8 +48,8 @@ describe("T-398: memory_harvest schema and handler alignment", () => {
     const resNoArgs = await callHandler({
       method: "tools/call",
       params: {
-        name: "memory_harvest",
-        arguments: {},
+        name: "memory_capture",
+        arguments: { action: "harvest" },
       },
     });
 
@@ -54,8 +60,8 @@ describe("T-398: memory_harvest schema and handler alignment", () => {
     const resEmpty = await callHandler({
       method: "tools/call",
       params: {
-        name: "memory_harvest",
-        arguments: { text: "   " },
+        name: "memory_capture",
+        arguments: { action: "harvest", text: "   " },
       },
     });
 
@@ -75,8 +81,8 @@ The refresh token expiration was not properly checked.
     const res = await callHandler({
       method: "tools/call",
       params: {
-        name: "memory_harvest",
-        arguments: { text: sampleText, project: "test" },
+        name: "memory_capture",
+        arguments: { action: "harvest", text: sampleText, project: "test" },
       },
     });
 
@@ -93,8 +99,8 @@ The refresh token expiration was not properly checked.
     const res = await callHandler({
       method: "tools/call",
       params: {
-        name: "memory_harvest",
-        arguments: { all: true, project: "test" },
+        name: "memory_capture",
+        arguments: { action: "harvest", all: true, project: "test" },
       },
     });
 
@@ -110,8 +116,8 @@ The refresh token expiration was not properly checked.
     const res = await callHandler({
       method: "tools/call",
       params: {
-        name: "memory_harvest",
-        arguments: { auto: true, project: "test" },
+        name: "memory_capture",
+        arguments: { action: "harvest", auto: true, project: "test" },
       },
     });
 

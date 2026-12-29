@@ -92,6 +92,36 @@ describe("Phase 1: 12-tool read/write-separated lean MCP surface", () => {
 
     const writeCoreBad = resolveLeanAction("memory_state_write", { action: "core" });
     expect(writeCoreBad.ok).toBe(false);
+
+    const meshLink = resolveLeanAction("memory_ops_write", { action: "mesh_link", path: "/tmp/peer", confirm: true });
+    expect(meshLink.ok).toBe(true);
+    if (meshLink.ok) expect(meshLink.handlerArgs.action).toBe("link");
+
+    const meshUnlink = resolveLeanAction("memory_ops_write", {
+      action: "mesh_link",
+      operation: "unlink",
+      path: "/tmp/peer",
+      confirm: true,
+    });
+    expect(meshUnlink.ok).toBe(true);
+    if (meshUnlink.ok) expect(meshUnlink.handlerArgs.action).toBe("unlink");
+
+    const meshUnlinkFlag = resolveLeanAction("memory_ops_write", {
+      action: "mesh_link",
+      unlink: true,
+      path: "/tmp/peer",
+      confirm: true,
+    });
+    expect(meshUnlinkFlag.ok).toBe(true);
+    if (meshUnlinkFlag.ok) expect(meshUnlinkFlag.handlerArgs.action).toBe("unlink");
+
+    const meshBadOp = resolveLeanAction("memory_ops_write", {
+      action: "mesh_link",
+      operation: "bogus",
+      path: "/tmp/peer",
+      confirm: true,
+    });
+    expect(meshBadOp.ok).toBe(false);
   });
 
   test("end-to-end dispatch: capture, search, describe, confirm (with require_status+resolution), and delete", async () => {

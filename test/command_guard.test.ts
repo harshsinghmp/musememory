@@ -129,7 +129,7 @@ describe("T-621: pre-run command guard", () => {
 
   test("memory_preflight MCP tool is annotated read-only and returns structured result", async () => {
     const { root, memoryDir, store } = setupStore();
-    expect(TOOL_ANNOTATIONS.memory_preflight?.readOnlyHint).toBe(true);
+    expect(TOOL_ANNOTATIONS.memory_code_read?.readOnlyHint).toBe(true);
     propose(store, {
       title: "avoid force push",
       content: "Never run `git push --force`",
@@ -138,9 +138,9 @@ describe("T-621: pre-run command guard", () => {
       confirmed: true,
     });
     const res = await dispatchToolCall(
-      { command: "git push --force origin dev" },
+      { action: "preflight_command", command: "git push --force origin dev" },
       {
-        name: "memory_preflight",
+        name: "memory_code_read",
         activeStore: store,
         activeMemoryDir: memoryDir,
         activeRoot: root,

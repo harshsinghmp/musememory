@@ -26,7 +26,7 @@ describe("W26-3: pre-flight hook and MCP surface", () => {
       const call = (server as any)._requestHandlers.get("tools/call");
       const result = await call({
         method: "tools/call",
-        params: { name: "muse_preflight", arguments: { dir: root, files: ["src/auth.ts"], project: "p" } },
+        params: { name: "memory_code_read", arguments: { action: "preflight_files", dir: root, files: ["src/auth.ts"], project: "p" } },
       });
       expect(result.isError).toBeFalsy();
       const payload = JSON.parse(result.content[0].text);

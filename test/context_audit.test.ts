@@ -321,14 +321,14 @@ describe("T-605: compression contract audit", () => {
     const handle = storeLevel1(store, LEVEL1_TEXT);
     const { dispatchToolCall } = await import("../src/mcp/dispatch.ts");
     const ctx = {
-      name: "memory_audit",
+      name: "memory_verify",
       activeStore: store,
       activeMemoryDir: memoryDir,
       activeRoot: root,
       activeProfile: "full" as const,
       enqueueWrites: () => {},
     };
-    const res = await dispatchToolCall({ mode: "compression" }, ctx);
+    const res = await dispatchToolCall({ action: "audit", mode: "compression" }, ctx);
     expect(res.isError).toBeFalsy();
     const payload = JSON.parse(res.content[0]!.text);
     expect(payload.pass).toBe(1);

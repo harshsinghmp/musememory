@@ -53,7 +53,7 @@ describe("T-428: briefing surfaces recent episodes", () => {
       const call = (server as any)._requestHandlers.get("tools/call");
       const result = await call({
         method: "tools/call",
-        params: { name: "muse_episodes", arguments: { dir: root, limit: 5 } },
+        params: { name: "memory_context", arguments: { action: "episodes", dir: root, limit: 5 } },
       });
       expect(result.isError).toBeFalsy();
       expect(result.content[0].text).toContain("Goal: fix login");

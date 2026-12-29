@@ -32,7 +32,8 @@ describe("T-440/T-441: MCP test-feedback and regression-sentry surfaces", () => 
         reproduction_command: "bun test src/parse.test.ts",
       });
 
-      const result = await invoke("memory_test_feedback", {
+      const result = await invoke("memory_capture", {
+        action: "test_feedback",
         command: "bun test src/parse.test.ts",
         exit_code: 1,
         stdout: ["(fail) parse payload [1ms]", "error: SyntaxError", "", " 0 pass", " 1 fail"].join("\n"),
@@ -66,7 +67,8 @@ describe("T-440/T-441: MCP test-feedback and regression-sentry surfaces", () => 
         reproduction_command: "bun test src/api.test.ts",
       });
 
-      const result = await invoke("muse_regression_sentry", {
+      const result = await invoke("memory_verify", {
+        action: "sentry",
         command: "bun test src/api.test.ts",
         failures: [{ name: "times out", message: "no AbortSignal in src/api.test.ts" }],
         project: "p",
@@ -84,9 +86,9 @@ describe("T-440/T-441: MCP test-feedback and regression-sentry surfaces", () => 
   test("memory_test_feedback validates required arguments", async () => {
     const { root, invoke } = fixture();
     try {
-      const missingCommand = await invoke("memory_test_feedback", { exit_code: 0 });
+      const missingCommand = await invoke("memory_capture", { action: "test_feedback", exit_code: 0 });
       expect(missingCommand.isError).toBe(true);
-      const missingCode = await invoke("memory_test_feedback", { command: "bun test" });
+      const missingCode = await invoke("memory_capture", { action: "test_feedback", command: "bun test" });
       expect(missingCode.isError).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -110,13 +112,13 @@ describe("T-440/T-441: MCP test-feedback and regression-sentry surfaces", () => 
       record(true, []);
       record(false, ["divides"]);
 
-      const flaky = await invoke("muse_flaky_tests", { project: "p" });
+      const flaky = await invoke("memory_verify", { action: "flaky", project: "p" });
       expect(flaky.isError).toBeFalsy();
       const flakyReport = JSON.parse(flaky.content[0].text);
       expect(flakyReport.runs).toBe(3);
       expect(flakyReport.flaky[0].name).toBe("divides");
 
-      const remediation = await invoke("muse_remediation_playbooks", { project: "p" });
+      const remediation = await invoke("memory_knowledge_read", { action: "remediation_playbooks", project: "p" });
       expect(remediation.isError).toBeFalsy();
       const remediationReport = JSON.parse(remediation.content[0].text);
       expect(remediationReport.candidates.length).toBeGreaterThan(0);

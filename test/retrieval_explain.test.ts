@@ -452,7 +452,7 @@ describe("T-615: retrieval explain mode", () => {
     });
 
     const ctx = {
-      name: "search",
+      name: "memory_context",
       activeStore: store,
       activeMemoryDir: memoryDir,
       activeRoot: root,
@@ -472,11 +472,11 @@ describe("T-615: retrieval explain mode", () => {
     expect(explainedRes.results.map((r) => r.entry.id)).toEqual(plainRes.results.map((r) => r.entry.id));
     expect(explainedRes.results.map((r) => r.score)).toEqual(plainRes.results.map((r) => r.score));
 
-    const plain = await dispatchToolCall({ query: "retry backoff" }, ctx);
-    const explained = await dispatchToolCall({ query: "retry backoff", explain: true }, ctx);
+    const plain = await dispatchToolCall({ action: "search", query: "retry backoff" }, ctx);
+    const explained = await dispatchToolCall({ action: "search", query: "retry backoff", explain: true }, ctx);
     const recalled = await dispatchToolCall(
-      { query: "retry backoff", explain: true, shared_budget: true, keep: 0.4 },
-      { ...ctx, name: "memory_recall" },
+      { action: "recall", query: "retry backoff", explain: true, shared_budget: true, keep: 0.4 },
+      ctx,
     );
 
     expect(plain.isError).toBeFalsy();

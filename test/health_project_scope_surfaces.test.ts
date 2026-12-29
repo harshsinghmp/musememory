@@ -126,8 +126,8 @@ describe("T-321 follow-up: project scope on the remaining audit surfaces", () =>
       const scopedRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "memory_anchor_audit",
-          arguments: { dir: tmpDir, project: "alpha" },
+          name: "memory_code_read",
+          arguments: { action: "anchor_audit", dir: tmpDir, project: "alpha" },
         },
       });
 
@@ -144,8 +144,8 @@ describe("T-321 follow-up: project scope on the remaining audit surfaces", () =>
       const allRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "memory_anchor_audit",
-          arguments: { dir: tmpDir },
+          name: "memory_code_read",
+          arguments: { action: "anchor_audit", dir: tmpDir },
         },
       });
 
@@ -167,8 +167,8 @@ describe("T-321 follow-up: project scope on the remaining audit surfaces", () =>
       const scopedRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "memory_drift_audit",
-          arguments: { dir: tmpDir, project: "alpha" },
+          name: "memory_code_read",
+          arguments: { action: "drift_audit", dir: tmpDir, project: "alpha" },
         },
       });
 
@@ -182,8 +182,8 @@ describe("T-321 follow-up: project scope on the remaining audit surfaces", () =>
       const allRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "memory_drift_audit",
-          arguments: { dir: tmpDir },
+          name: "memory_code_read",
+          arguments: { action: "drift_audit", dir: tmpDir },
         },
       });
 
@@ -195,23 +195,24 @@ describe("T-321 follow-up: project scope on the remaining audit surfaces", () =>
       expect(allItemIds.some((id: string) => id.includes("m_beta_anchored"))).toBe(true);
     });
 
-    it("exposes a `project` property on both audit tool schemas", async () => {
-      const server = createServer(tmpDir, "full");
-      const listHandler = (server as any)._requestHandlers.get("tools/list");
+    it("exposes a `project` property on both audit action schemas via describe", async () => {
+      const callHandler = mcpCallHandler(tmpDir);
 
-      const response = await listHandler({ method: "tools/list", params: {} });
-      const tools = response.tools as Array<{
-        name: string;
-        inputSchema: { properties?: Record<string, { type?: string; description?: string }> };
-      }>;
-
-      for (const name of ["memory_anchor_audit", "memory_drift_audit"]) {
-        const tool = tools.find((t) => t.name === name);
-        expect(tool).toBeDefined();
-        const project = tool!.inputSchema.properties?.project;
+      for (const subAction of ["anchor_audit", "drift_audit"]) {
+        const res = await callHandler({
+          method: "tools/call",
+          params: {
+            name: "memory_verify",
+            arguments: { action: "describe", tool: "memory_code_read", sub_action: subAction },
+          },
+        });
+        expect(res.isError).toBeFalsy();
+        const tool = JSON.parse(res.content[0].text) as {
+          inputSchema: { properties?: Record<string, { type?: string; description?: string }> };
+        };
+        const project = tool.inputSchema.properties?.project;
         expect(project).toBeDefined();
         expect(project!.type).toBe("string");
-        // Same wording as muse_health / muse_tech_debt / muse_bug_clusters.
         expect(project!.description).toBe("Optional memory project scope filter");
       }
     });

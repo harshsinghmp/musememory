@@ -70,29 +70,27 @@ describe("T-613: tool description modes", () => {
   });
 
   test("compact shortens descriptions and strips nested schema descriptions", () => {
-    const search = ANNOTATED_TOOL_CATALOG.find((t) => t.name === "search")!;
-    const compact = projectToolForMode(search, "compact");
-    expect(compact.description).toBe(shortDescription(search.description));
+    const ctxTool = ANNOTATED_TOOL_CATALOG.find((t) => t.name === "memory_context")!;
+    const compact = projectToolForMode(ctxTool, "compact");
+    expect(compact.description).toBe(shortDescription(ctxTool.description));
     expect(compact.description!.length).toBeLessThanOrEqual(90);
     expect(compact.inputSchema).toBeDefined();
     expect(hasDescriptionKey(compact.inputSchema)).toBe(false);
-    expect(compact.outputSchema).toBeDefined();
-    expect(hasDescriptionKey(compact.outputSchema)).toBe(false);
     // Structure survives: keys and required lists are still present.
-    const fullProps = Object.keys((search.inputSchema as any).properties ?? {});
+    const fullProps = Object.keys((ctxTool.inputSchema as any).properties ?? {});
     const compactProps = Object.keys((compact.inputSchema as any).properties ?? {});
     expect(compactProps).toEqual(fullProps);
-    expect(compact.name).toBe(search.name);
+    expect(compact.name).toBe(ctxTool.name);
   });
 
   test("lazy keeps a short description, a generic input schema and no output schema", () => {
-    const search = ANNOTATED_TOOL_CATALOG.find((t) => t.name === "search")!;
-    const lazy = projectToolForMode(search, "lazy");
-    expect(lazy.description).toBe(shortDescription(search.description));
+    const ctxTool = ANNOTATED_TOOL_CATALOG.find((t) => t.name === "memory_context")!;
+    const lazy = projectToolForMode(ctxTool, "lazy");
+    expect(lazy.description).toBe(shortDescription(ctxTool.description));
     expect(lazy.inputSchema).toEqual({ type: "object", properties: {} });
     expect("outputSchema" in lazy).toBe(false);
-    expect(lazy.name).toBe(search.name);
-    expect(projectToolForMode(search, "full")).toBe(search);
+    expect(lazy.name).toBe(ctxTool.name);
+    expect(projectToolForMode(ctxTool, "full")).toBe(ctxTool);
   });
 
   test("stripSchemaDescriptions is pure and removes only description keys", () => {
@@ -124,7 +122,7 @@ describe("T-613: tool description modes", () => {
     try {
       for (const mode of ["full", "compact", "lazy"] as const) {
         const { tools } = await withDescriptionMode(mode, () => client.listTools());
-        expect(tools.length).toBe(130);
+        expect(tools.length).toBe(12);
         expect(tools.map((t) => t.name).sort()).toEqual(MCP_TOOL_CATALOG.map((t) => t.name).sort());
         if (mode === "lazy") {
           for (const tool of tools) {
@@ -138,35 +136,47 @@ describe("T-613: tool description modes", () => {
             expect(hasDescriptionKey(tool.outputSchema)).toBe(false);
           }
         } else {
-          const original = ANNOTATED_TOOL_CATALOG.find((t) => t.name === "search")!;
-          const served = tools.find((t) => t.name === "search")!;
+          const original = ANNOTATED_TOOL_CATALOG.find((t) => t.name === "memory_context")!;
+          const served = tools.find((t) => t.name === "memory_context")!;
           expect(served.description).toBe(original.description);
-          expect(served.outputSchema).toBeDefined();
         }
       }
 
-      // memory_describe is present and returns the full entry even under lazy.
+      // memory_verify(action="describe") returns the full lean tool entry and per-action schemas even under lazy.
       const lazyTools = await withDescriptionMode("lazy", () => client.listTools());
-      expect(lazyTools.tools.some((t) => t.name === "memory_describe")).toBe(true);
+      expect(lazyTools.tools.some((t) => t.name === "memory_verify")).toBe(true);
       const described = await withDescriptionMode("lazy", () =>
-        client.callTool({ name: "memory_describe", arguments: { tool: "search" } }),
+        client.callTool({ name: "memory_verify", arguments: { action: "describe", tool: "memory_context" } }),
       );
       expect(described.isError).toBeUndefined();
       const payload = JSON.parse((described.content as Array<{ text: string }>)[0]!.text);
-      expect(payload).toEqual(ANNOTATED_TOOL_CATALOG.find((t) => t.name === "search")!);
+      expect(payload.name).toBe("memory_context");
+      expect(payload.safety).toBe("RO");
+      expect(payload.actions).toContain("search");
+
+      const describedAction = await withDescriptionMode("lazy", () =>
+        client.callTool({
+          name: "memory_verify",
+          arguments: { action: "describe", tool: "memory_context", sub_action: "search" },
+        }),
+      );
+      expect(describedAction.isError).toBeUndefined();
+      const actionPayload = JSON.parse((describedAction.content as Array<{ text: string }>)[0]!.text);
+      expect(actionPayload.internalHandler).toBe("search");
+      expect(actionPayload.outputSchema).toBeDefined();
 
       // An invalid env value falls back to full.
       const bogus = await withDescriptionMode("bogus", () => client.listTools());
-      const bogusSearch = bogus.tools.find((t) => t.name === "search")!;
-      expect(bogusSearch.description).toBe(
-        ANNOTATED_TOOL_CATALOG.find((t) => t.name === "search")!.description,
+      const bogusCtx = bogus.tools.find((t) => t.name === "memory_context")!;
+      expect(bogusCtx.description).toBe(
+        ANNOTATED_TOOL_CATALOG.find((t) => t.name === "memory_context")!.description,
       );
     } finally {
       await close();
     }
   });
 
-  test("memory_describe returns the same text as full mode for every tool", async () => {
+  test("memory_verify(action=describe) returns metadata for every lean tool", async () => {
     const root = makeTempRoot();
     cleanups.push(root);
     const memoryDir = join(root, ".memory");
@@ -174,7 +184,7 @@ describe("T-613: tool description modes", () => {
     const store = openStore(memoryDir);
     const { dispatchToolCall } = await import("../src/mcp/dispatch.ts");
     const ctx = {
-      name: "memory_describe",
+      name: "memory_verify",
       activeStore: store,
       activeMemoryDir: memoryDir,
       activeRoot: root,
@@ -183,12 +193,16 @@ describe("T-613: tool description modes", () => {
     };
     for (const tool of ANNOTATED_TOOL_CATALOG) {
       const res = await withDescriptionMode("lazy", () =>
-        dispatchToolCall({ tool: tool.name }, ctx),
+        dispatchToolCall({ action: "describe", tool: tool.name }, ctx),
       );
       expect(res.isError).toBeFalsy();
-      expect(JSON.parse(res.content[0]!.text)).toEqual(tool);
+      const payload = JSON.parse(res.content[0]!.text);
+      expect(payload.name).toBe(tool.name);
+      expect(payload.description).toBe(tool.description);
+      expect(payload.annotations).toEqual(tool.annotations);
+      expect(Array.isArray(payload.actions)).toBe(true);
     }
-    const unknown = await dispatchToolCall({ tool: "not_a_tool" }, ctx);
+    const unknown = await dispatchToolCall({ action: "describe", tool: "not_a_tool" }, ctx);
     expect(unknown.isError).toBe(true);
     expect(unknown.content[0]!.text).toContain("unknown tool not_a_tool");
   });
@@ -196,13 +210,9 @@ describe("T-613: tool description modes", () => {
   test("snapshot: token cost per profile in full description mode", async () => {
     const full = await toolSurfaceByProfile("full");
     expect(full).toEqual({
-      core: { count: 5, tokens: 5589 },
-      coding: { count: 9, tokens: 2744 },
-      debugging: { count: 10, tokens: 2215 },
-      review: { count: 12, tokens: 3310 },
-      architecture: { count: 27, tokens: 6038 },
-      maintenance: { count: 16, tokens: 3960 },
-      full: { count: 130, tokens: 29591 },
+      readonly: { count: 7, tokens: 1625 },
+      core: { count: 11, tokens: 2638 },
+      full: { count: 12, tokens: 2878 },
     });
     const compact = await toolSurfaceByProfile("compact");
     const lazy = await toolSurfaceByProfile("lazy");
@@ -219,8 +229,8 @@ describe("T-613: tool description modes", () => {
     cleanups.push(root);
     const report = await runDoctor(root);
     expect(report.tools?.mode).toBe("full");
-    expect(report.tools?.profiles.full).toEqual({ count: 130, tokens: 29591 });
-    expect(report.tools?.profiles.core).toEqual({ count: 5, tokens: 5589 });
+    expect(report.tools?.profiles.full).toEqual({ count: 12, tokens: 2878 });
+    expect(report.tools?.profiles.core).toEqual({ count: 11, tokens: 2638 });
     const logs: string[] = [];
     const originalLog = console.log;
     console.log = (...args: unknown[]) => {
@@ -235,6 +245,6 @@ describe("T-613: tool description modes", () => {
     expect(printed).toContain("[TOOLS] MCP Tool Surface (descriptions: full)");
     expect(printed).toContain("MUSE_TOOL_DESCRIPTIONS=compact|lazy");
     expect(printed).toContain("full");
-    expect(printed).toContain("29591 tokens");
+    expect(printed).toContain("2878 tokens");
   });
 });

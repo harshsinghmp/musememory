@@ -17,10 +17,11 @@ Ensure the fix or decision has been verified with real build outputs, test runs,
 - **Verification Level**: Tag with `observed`, `reproducible`, `user-confirmed`, or `independently-verified`.
 
 ### Step 2: Propose Atomic Memory Unit
-Call the `memory_capture` MCP tool:
+Call the `memory_capture` MCP tool (`action: "entry"` is the default):
 
 ```json
 {
+  "action": "entry",
   "title": "Fix SQLite Connection Pool Exhaustion under Bun Microtasks",
   "content": "SQLite WAL mode with busy_timeout=5000ms prevents disk lock errors during concurrent microtask flushes. Use PRAGMA busy_timeout = 5000 in openDatabase.",
   "project": "my-project",
@@ -37,10 +38,11 @@ Call the `memory_capture` MCP tool:
 ### Step 3: Handle Knowledge Supersession (When Deprecating Old Knowledge)
 If the new fix or architecture replaces an outdated pattern:
 1. Identify the existing memory ID (e.g. `m_1700000001000_old_pool`).
-2. Call `memory_supersede` to atomically update bidirectional links:
+2. Call `memory_lifecycle_write` with `action: "supersede"` to atomically update bidirectional links:
 
 ```json
 {
+  "action": "supersede",
   "old_id": "m_1700000001000_old_pool",
   "new_id": "m_1700000002000_new_pool"
 }

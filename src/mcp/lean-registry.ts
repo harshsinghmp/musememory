@@ -311,7 +311,19 @@ export const LEAN_TOOL_DEFINITIONS: readonly LeanToolDefinition[] = [
       loop_record: direct("memory_loop_record"),
       sync_ingest: direct("muse_sync_ingest"),
       sync_pool: direct("muse_sync_pool"),
-      mesh_link: direct("muse_mesh_link"),
+      mesh_link: {
+        internalName: "muse_mesh_link",
+        transformArgs: (args) => {
+          const next = { ...args };
+          const op = next.operation !== undefined ? String(next.operation) : next.unlink === true ? "unlink" : "link";
+          if (op !== "link" && op !== "unlink") {
+            return { ok: false, error: `Invalid mesh_link operation '${op}' (expected 'link' or 'unlink')` };
+          }
+          delete next.operation;
+          delete next.unlink;
+          return { ok: true, args: { ...next, action: op } };
+        },
+      },
       migrate: direct("memory_migrate"),
       connect: direct("memory_connect"),
     },

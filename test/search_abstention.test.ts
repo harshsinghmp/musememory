@@ -291,14 +291,14 @@ describe("T-616: zero-content search abstention", () => {
     );
 
     const ctx = {
-      name: "search",
+      name: "memory_context",
       activeStore: store,
       activeMemoryDir: memoryDir,
       activeRoot: root,
       activeProfile: "full" as const,
       enqueueWrites: () => {},
     };
-    const mcpSearch = await dispatchToolCall({ query: "quantum flux capacitor" }, ctx);
+    const mcpSearch = await dispatchToolCall({ action: "search", query: "quantum flux capacitor" }, ctx);
     expect(mcpSearch.isError).toBeFalsy();
     const sPayload = mcpSearch.structuredContent as Record<string, unknown>;
     expect(sPayload.results).toEqual([]);
@@ -306,7 +306,7 @@ describe("T-616: zero-content search abstention", () => {
     expect(sPayload.message).toBe(INSUFFICIENT_EVIDENCE_TEXT);
     expect(Object.keys(sPayload).every((k) => k in (SEARCH_OUTPUT_SCHEMA.properties as Record<string, unknown>))).toBe(true);
 
-    const mcpRecall = await dispatchToolCall({ query: "quantum flux capacitor" }, { ...ctx, name: "memory_recall" });
+    const mcpRecall = await dispatchToolCall({ action: "recall", query: "quantum flux capacitor" }, ctx);
     expect(mcpRecall.isError).toBeFalsy();
     expect((mcpRecall.structuredContent as any).abstention_reason).toBe(INSUFFICIENT_EVIDENCE_REASON);
 

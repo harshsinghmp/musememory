@@ -21,7 +21,8 @@ import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MCP_TOOL_CATALOG } from "../src/mcp/catalog.ts";
+import { ACTION_CATALOG } from "../src/mcp/action-catalog.ts";
+import { LEAN_TOOL_DEFINITIONS } from "../src/mcp/lean-registry.ts";
 import { dispatchToolCall } from "../src/mcp/dispatch.ts";
 import { handleRetrievalTool, RETRIEVAL_TOOL_NAMES } from "../src/mcp/handlers/retrieval.ts";
 import type { DispatchContext } from "../src/mcp/handlers/context.ts";
@@ -32,8 +33,6 @@ const CLAIMED = [
   "get_context",
   "memory_checkpoint",
   "memory_current",
-  "memory_get_constraints",
-  "memory_set_constraints",
   "memory_recall",
   "search",
   "graph_status",
@@ -95,20 +94,24 @@ describe("dispatch domain split: retrieval / context / knowledge-read tools", ()
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("RETRIEVAL_TOOL_NAMES equals the catalog's entries for exactly these twenty-nine names", () => {
-    const catalogRetrieval: string[] = MCP_TOOL_CATALOG.map((tool) => tool.name)
+  it("RETRIEVAL_TOOL_NAMES equals ACTION_CATALOG's entries with constraint aliases removed", () => {
+    const catalogRetrieval: string[] = ACTION_CATALOG.map((tool) => tool.name)
       .filter((name) => CLAIMED.includes(name))
       .sort();
-    // Every claimed name is a catalog tool and the catalog carries no retrieval
-    // name this module does not claim (that would fall through to
-    // `unknown tool` at runtime). `search` is a catalog entry in its own right,
-    // not an alias.
     expect(catalogRetrieval).toEqual([...CLAIMED].sort());
     expect([...RETRIEVAL_TOOL_NAMES].sort()).toEqual([...CLAIMED].sort());
     expect(RETRIEVAL_TOOL_NAMES.size).toBe(CLAIMED.length);
+    expect(RETRIEVAL_TOOL_NAMES.has("memory_get_constraints")).toBe(false);
+    expect(RETRIEVAL_TOOL_NAMES.has("memory_set_constraints")).toBe(false);
   });
 
-  it("claims every one of the twenty-nine names, in the module and through the dispatcher", async () => {
+  it("claims every one of the twenty-nine names in the module and through the lean dispatcher", async () => {
+    const byInternal = new Map<string, { tool: string; action: string }>();
+    for (const def of LEAN_TOOL_DEFINITIONS) {
+      for (const [action, binding] of Object.entries(def.actions)) {
+        byInternal.set(binding.internalName, { tool: def.name, action });
+      }
+    }
     const unclaimedByModule: string[] = [];
     const unrouted: string[] = [];
     for (const name of RETRIEVAL_TOOL_NAMES) {
@@ -117,22 +120,22 @@ describe("dispatch domain split: retrieval / context / knowledge-read tools", ()
         const direct = await handleRetrievalTool(name, args, ctx);
         if (direct.content[0]?.text === `unknown tool ${name}`) unclaimedByModule.push(name);
       } catch {
-        // A handler that rejects on missing arguments has still been reached:
-        // the module's `default` never throws.
+        // Reaching the handler is what this probe verifies.
       }
+      const route = byInternal.get(name);
+      if (!route) { unrouted.push(name); continue; }
       try {
-        const text = (await dispatchToolCall(args, { ...ctx, name })).content[0]?.text;
-        if (text === `unknown tool ${name}`) unrouted.push(name);
+        const text = (await dispatchToolCall({ action: route.action, ...args }, { ...ctx, name: route.tool })).content[0]?.text;
+        if (text === `unknown tool ${name}` || text?.startsWith("unknown action")) unrouted.push(name);
       } catch {
-        // Same reasoning: a reached case may throw on its own argument
-        // validation, which the tool's own suite owns.
+        // Reaching the handler is what this probe verifies.
       }
     }
     expect(unclaimedByModule).toEqual([]);
     expect(unrouted).toEqual([]);
   });
 
-  it("an unknown name in the module is the same unknown-tool error as the dispatcher's", async () => {
+  it("an unknown name is rejected by both module and lean dispatcher", async () => {
     const name = "memory_retrieval_does_not_exist";
     const direct = await handleRetrievalTool(name, {}, ctx);
     expect(direct.isError).toBe(true);
@@ -140,16 +143,16 @@ describe("dispatch domain split: retrieval / context / knowledge-read tools", ()
 
     const viaDispatch = await dispatchToolCall({}, { ...ctx, name });
     expect(viaDispatch.isError).toBe(true);
-    expect(viaDispatch.content[0].text).toBe(`unknown tool ${name}`);
+    expect(viaDispatch.content[0].text).toContain(`unknown tool ${name}`);
   });
 
-  it("memory_current append → read round-trips through dispatchToolCall, and the fall-through names share one body", async () => {
+  it("memory_state_write/read current round-trips through lean dispatchToolCall", async () => {
     const constraint = "retrieval split leaves CURRENT.md behaviour untouched";
     const project = "retrieval-split";
 
     const appended = await dispatchToolCall(
-      { action: "append", constraint, project },
-      { ...ctx, name: "memory_current" },
+      { action: "current", constraint, project },
+      { ...ctx, name: "memory_state_write" },
     );
     expect(appended.isError).toBeFalsy();
     const appendPayload = JSON.parse(appended.content[0].text);
@@ -157,29 +160,21 @@ describe("dispatch domain split: retrieval / context / knowledge-read tools", ()
     expect(appendPayload.updated_constraints).toHaveLength(1);
     expect(appendPayload.updated_constraints[0]).toContain(constraint);
 
-    // `memory_current` and `memory_get_constraints` are two labels on the same
-    // get body: identical args must produce identical output through both.
-    const viaCurrent = await dispatchToolCall({ action: "get" }, { ...ctx, name: "memory_current" });
-    const viaGetConstraints = await dispatchToolCall({}, { ...ctx, name: "memory_get_constraints" });
+    const viaCurrent = await dispatchToolCall({ action: "current" }, { ...ctx, name: "memory_state_read" });
     expect(viaCurrent.isError).toBeFalsy();
-    expect(viaGetConstraints.isError).toBeFalsy();
-    expect(viaGetConstraints.content[0].text).toBe(viaCurrent.content[0].text);
     expect(JSON.parse(viaCurrent.content[0].text).constraints[0]).toContain(constraint);
 
-    // `memory_set_constraints` defaults to `append` when no action is given, so
-    // a bare `constraint` argument writes rather than reads.
-    const viaSet = await dispatchToolCall(
-      { constraint: "and the append default still applies" },
-      { ...ctx, name: "memory_set_constraints" },
-    );
-    expect(viaSet.isError).toBeFalsy();
-    expect(JSON.parse(viaSet.content[0].text).updated_constraints).toHaveLength(2);
+    // Removed aliases are rejected directly.
+    const removedGet = await dispatchToolCall({}, { ...ctx, name: "memory_get_constraints" });
+    const removedSet = await dispatchToolCall({ constraint: "nope" }, { ...ctx, name: "memory_set_constraints" });
+    expect(removedGet.isError).toBe(true);
+    expect(removedSet.isError).toBe(true);
   });
 
-  it("memory_recall and search are two labels on one body", async () => {
+  it("memory_context recall and search share one body", async () => {
     const query = "nothing has been captured yet";
-    const viaRecall = await dispatchToolCall({ query }, { ...ctx, name: "memory_recall" });
-    const viaSearch = await dispatchToolCall({ query }, { ...ctx, name: "search" });
+    const viaRecall = await dispatchToolCall({ action: "recall", query }, { ...ctx, name: "memory_context" });
+    const viaSearch = await dispatchToolCall({ action: "search", query }, { ...ctx, name: "memory_context" });
     expect(viaRecall.isError).toBeFalsy();
     expect(viaSearch.isError).toBeFalsy();
     expect(JSON.parse(viaSearch.content[0].text).results).toEqual(
