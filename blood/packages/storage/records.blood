@@ -104,3 +104,58 @@ pub fn decode_record_msgpack(bytes: [u8]) -> muse.core.MemoryRecord fails { msgp
         content_hash,
     }
 }
+
+/// Serializes all rows from `memories` into a length-prefixed MessagePack stream
+/// (used by `memory_sync_read(action="export", format="msgpack")` and Studio `GET /api/export?format=msgpack`).
+pub fn export_memories_msgpack(mut db: bsqlite.Database) -> (u64, std.bytes.Bytes)
+    needs { std.sys.Fs }
+    fails { bsqlite.Error, msgpack.Error }
+{
+    let rows = db.query(
+        """
+        SELECT id, title, content, project, type, status, tags,
+               decay_score, data, created_at, updated_at, content_hash
+        FROM memories
+        ORDER BY rowid
+        """,
+    )?
+    let out = std.bytes.Bytes.with_capacity(rows.len() * 128 + 16)
+    let count: u64 = 0
+    for i in 0..rows.len() {
+        let ch: Option<str> = match rows.cell(i, 11) {
+            .Some(v) => match v.as_str() {
+                .Some(s) => .Some(s.clone()),
+                .None => .None,
+            },
+            .None => .None,
+        }
+        let rec = muse.core.MemoryRecord {
+            id: row_str(rows, i, 0),
+            title: row_str(rows, i, 1),
+            content: row_str(rows, i, 2),
+            project: row_str(rows, i, 3),
+            mem_type: row_str(rows, i, 4),
+            status: row_str(rows, i, 5),
+            tags: row_str(rows, i, 6),
+            decay_score: match rows.cell(i, 7) {
+                .Some(v) => v.as_f64() ?? 1.0,
+                .None => 1.0,
+            },
+            data_json: row_str(rows, i, 8),
+            created_at: row_str(rows, i, 9),
+            updated_at: row_str(rows, i, 10),
+            content_hash: ch,
+        }
+        let encoded = encode_record_msgpack(rec)?
+        let len = encoded.len().to_u32()
+        out.push_byte(((len >> 24) & 0xff).to_u8())
+        out.push_byte(((len >> 16) & 0xff).to_u8())
+        out.push_byte(((len >> 8) & 0xff).to_u8())
+        out.push_byte((len & 0xff).to_u8())
+        out.push_bytes(encoded.view_of())
+        // Verify each emitted frame round-trips cleanly.
+        let _ = decode_record_msgpack(encoded.view_of())?
+        count += 1
+    }
+    (count, move out)
+}

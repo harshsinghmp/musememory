@@ -57,16 +57,23 @@ pub fn rollback_latest_backup(project_dir: str) -> str
     "ROLLBACK OK: restored from $backup_dir"
 }
 
+/// Exclusive operating mode for `musememory upgrade` (makes invalid flag combos unrepresentable).
+@derive(Copy, Eq, Show)
+pub enum UpgradeMode {
+    DryRun
+    Apply
+    Rollback
+}
+
 /// Runs `musememory upgrade` (dry-run inspection, ACL preflight, backup-first zero-loss migration,
-/// or `--rollback`).
+/// or rollback).
 pub fn run_upgrade(
     project_dir: str,
-    dry_run: bool,
-    rollback: bool,
+    mode: UpgradeMode,
     stamp: str,
     env_profile: Option<str>,
 ) -> (u8, str) needs { std.sys.Fs, std.sys.Process } {
-    if rollback {
+    if mode is .Rollback {
         return match try rollback_latest_backup(project_dir) {
             .Ok(msg) => {
                 let code: u8 = if msg.starts_with("ERROR:") { 1 } else { 0 }
@@ -80,7 +87,7 @@ pub fn run_upgrade(
     if doc.acl_damaged {
         return (1, "ABORTED: ACL mask damage detected on '${doc.store_dir}'.\n${format_doctor_text(doc)}")
     }
-    if dry_run {
+    if mode is .DryRun {
         let src_ver = match doc.schema_version {
             .Some(v) => "$v",
             .None => "none",

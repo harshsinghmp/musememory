@@ -1,0 +1,329 @@
+namespace muse.server
+
+/// Runtime configuration for the embedded Pure Blood Studio HTTP/SSE & Streamable HTTP `/mcp` server.
+@derive(Eq, Show)
+pub struct ServerConfig {
+    pub project_dir: str
+    pub bind_host: str = "127.0.0.1"
+    pub port: u16 = 7777
+    pub profile: muse.core.Profile = .Core
+    pub allowed_origins: Vec<str> = []
+    pub allowed_hosts: Vec<str> = []
+    pub bearer_tokens: Vec<muse.mcp.PeerToken> = []
+    pub auth_policy: muse.mcp.BindAuthPolicy = muse.mcp.BindAuthPolicy {}
+}
+
+/// Pure structured reply produced by `route_request` (easy to test without opening sockets).
+@derive(Eq, Show)
+pub struct ApiReply {
+    pub status: u16
+    pub content_type: str
+    pub allow_origin: Option<str> = .None
+    pub body: str
+}
+
+/// Binary reply variant used for MessagePack export streams.
+pub struct ApiBytesReply {
+    pub status: u16
+    pub content_type: str
+    pub allow_origin: Option<str> = .None
+    pub bytes: Vec<u8>
+}
+
+priv fn json_reply(status: u16, allow_origin: Option<str>, body: str) -> ApiReply {
+    ApiReply {
+        status,
+        content_type: "application/json; charset=utf-8",
+        allow_origin: allow_origin.clone(),
+        body: body.clone(),
+    }
+}
+
+priv fn split_target(raw_target: str) -> (str, str) {
+    let q_idx = for i in 0..raw_target.len() {
+        if raw_target.byte(i) == '?' { break i }
+    } else {
+        raw_target.len()
+    }
+    if q_idx >= raw_target.len() {
+        (raw_target.clone(), "")
+    } else {
+        (raw_target[0..q_idx].clone(), raw_target[q_idx + 1..raw_target.len()].clone())
+    }
+}
+
+/// Extracts a single query parameter value from `query` (e.g. `format=msgpack&limit=10`).
+pub fn query_param(query: str, key: str) -> Option<str> {
+    if query.is_empty() { return .None }
+    let prefix = "$key="
+    for part in query.split("&") {
+        if part.starts_with(prefix) {
+            return .Some(part[prefix.len()..part.len()].clone())
+        }
+    }
+    .None
+}
+
+priv fn call_mcp_json(cfg: ServerConfig, tool_name: str, args_json: str) -> (bool, str)
+    needs { std.sys.Fs, std.sys.Clock }
+{
+    let ctx = muse.mcp.ServerContext {
+        project_dir: cfg.project_dir.clone(),
+        profile: cfg.profile,
+        description_mode: .Full,
+    }
+    let result = muse.mcp.dispatch_tool_call(ctx, tool_name, args_json)
+    let is_err = result.is_error()
+    if result.structured is .Some(obj) {
+        let buf = std.bytes.Bytes.with_capacity(obj.as_bytes().len())
+        buf.push_bytes(obj.as_bytes())
+        return (is_err, buf.into_str_lossy())
+    }
+    let text = match result.content.get_view(0) {
+        .Some(mcp.Content.Text { text }) => text.clone(),
+        _ => "",
+    }
+    (is_err, "{\"ok\":${!is_err},\"message\":${std.json.encode(text)}}")
+}
+
+priv fn run_streamable_mcp(cfg: ServerConfig, body: str) -> (u16, str)
+    needs { std.sys.Fs, std.sys.Clock }
+{
+    let ctx = muse.mcp.ServerContext {
+        project_dir: cfg.project_dir.clone(),
+        profile: cfg.profile,
+        description_mode: .Full,
+    }
+    let session = muse.mcp.create_session(ctx) catch {
+        me => return (500, "{\"error\":${std.json.encode(me.message)}}"),
+    }
+    // Pre-initialize for stateless HTTP calls when body is a direct tools/list or tools/call
+    let is_init = body.contains("\"method\":\"initialize\"") || body.contains("\"method\": \"initialize\"")
+    if !is_init {
+        let init_msg = "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"streamable-http\",\"version\":\"1.0\"}}}"
+        let _ = muse.mcp.handle_message(mut session, ctx, std.bytes.of_str(init_msg)) catch {
+            std.Malformed { .. } => [],
+        }
+        let _ = muse.mcp.handle_message(mut session, ctx, std.bytes.of_str("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}")) catch {
+            std.Malformed { .. } => [],
+        }
+    }
+    let lines = muse.mcp.handle_message(mut session, ctx, std.bytes.of_str(body)) catch {
+        std.Malformed { .. } => return (400, "{\"error\":\"invalid UTF-8 JSON-RPC body\"}"),
+    }
+    if lines.is_empty() {
+        (202, "")
+    } else {
+        (200, lines[0].clone())
+    }
+}
+
+priv fn format_studio_placeholder_html(cfg: ServerConfig) -> str {
+    """
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="utf-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1" />
+      <title>musememory Studio (Pure Blood API)</title>
+    </head>
+    <body>
+      <main>
+        <h1>musememory Studio API (Pure Blood)</h1>
+        <p>Engine: Blood 0.0.26 | Profile: ${muse.core.Profile.as_str(cfg.profile)} | Schema: v1 (${muse.core.BLOOD_SCHEMA_VERSION})</p>
+        <p>Endpoints: <a href="/api/health">/api/health</a>, <a href="/api/stats">/api/stats</a>, <a href="/api/memories">/api/memories</a>, <a href="/api/profiles">/api/profiles</a>, <a href="/api/events">/api/events</a>, <code>POST /mcp</code></p>
+        <p>Note: Full responsive Studio Dashboard UI redesign (using <code>muse-design</code> &amp; <code>muse-webdev</code>) is scheduled for Phase 4.</p>
+      </main>
+    </body>
+    </html>
+    """
+}
+
+/// Pure security + route handler for Studio `/api/*`, SSE `/api/events`, and Streamable HTTP `/mcp`.
+pub fn route_request(
+    cfg: ServerConfig,
+    method: str,
+    raw_target: str,
+    origin: Option<str>,
+    host: Option<str>,
+    auth_header: Option<str>,
+    body: str,
+) -> ApiReply needs { std.sys.Fs, std.sys.Clock } {
+    // 1. Origin deny-by-default (#511)
+    let orig_dec = muse.mcp.validate_origin(origin, cfg.allowed_origins)
+    if !orig_dec.allowed {
+        return json_reply(orig_dec.status, .None, "{\"error\":${std.json.encode(orig_dec.message)}}")
+    }
+    let allow_orig = orig_dec.allow_origin
+
+    // 2. DNS rebinding Host allowlist (T-151)
+    if !muse.mcp.validate_host(host, cfg.allowed_hosts) {
+        return json_reply(403, allow_orig, "{\"error\":\"Forbidden: Host header is not allowlisted\"}")
+    }
+
+    // 3. CORS preflight (never echoes wildcard `*`)
+    if method == "OPTIONS" {
+        return ApiReply {
+            status: 204,
+            content_type: "text/plain; charset=utf-8",
+            allow_origin: allow_orig,
+            body: "",
+        }
+    }
+
+    // 4. Constant-time Bearer auth (#453 & #513)
+    let auth_dec = muse.mcp.validate_bearer_auth(auth_header, cfg.bearer_tokens, cfg.bind_host, cfg.auth_policy)
+    if !auth_dec.authenticated {
+        return json_reply(auth_dec.status, allow_orig, "{\"error\":${std.json.encode(auth_dec.message)}}")
+    }
+
+    let (path, query) = split_target(raw_target)
+
+    if method == "GET" && (path == "/" || path == "/studio") {
+        return ApiReply {
+            status: 200,
+            content_type: "text/html; charset=utf-8",
+            allow_origin: allow_orig,
+            body: format_studio_placeholder_html(cfg),
+        }
+    }
+
+    if method == "GET" && path == "/api/health" {
+        let (_, json) = call_mcp_json(cfg, "memory_verify", "{\"action\":\"health\"}")
+        return json_reply(200, allow_orig, json)
+    }
+
+    if method == "GET" && path == "/api/stats" {
+        let (_, json) = call_mcp_json(cfg, "memory_context", "{\"action\":\"lifecycle_status\"}")
+        return json_reply(200, allow_orig, json)
+    }
+
+    if method == "GET" && path == "/api/profiles" {
+        let (_, json) = call_mcp_json(cfg, "memory_verify", "{\"action\":\"profiles\"}")
+        return json_reply(200, allow_orig, json)
+    }
+
+    if method == "GET" && path == "/api/audit" {
+        let (_, json) = call_mcp_json(cfg, "memory_verify", "{\"action\":\"audit\"}")
+        return json_reply(200, allow_orig, json)
+    }
+
+    if method == "GET" && path == "/api/adrs" {
+        let (_, json) = call_mcp_json(cfg, "memory_knowledge_read", "{\"action\":\"adr_list\"}")
+        return json_reply(200, allow_orig, json)
+    }
+
+    if method == "GET" && path == "/api/drift" {
+        let (_, json) = call_mcp_json(cfg, "memory_code_read", "{\"action\":\"drift_audit\"}")
+        return json_reply(200, allow_orig, json)
+    }
+
+    if method == "GET" && path == "/api/conflicts" {
+        let (_, json) = call_mcp_json(cfg, "memory_provenance_read", "{\"action\":\"loop_status\"}")
+        return json_reply(200, allow_orig, json)
+    }
+
+    if method == "GET" && path == "/api/provenance" {
+        let (_, json) = call_mcp_json(cfg, "memory_provenance_read", "{\"action\":\"source_list\"}")
+        return json_reply(200, allow_orig, json)
+    }
+
+    if method == "GET" && path == "/api/sync/status" {
+        let (_, json) = call_mcp_json(cfg, "memory_sync_read", "{\"action\":\"status\"}")
+        return json_reply(200, allow_orig, json)
+    }
+
+    if method == "GET" && path == "/api/export" {
+        let fmt = query_param(query, "format") ?? "json"
+        let (is_err, json) = call_mcp_json(cfg, "memory_sync_read", "{\"action\":\"export\",\"format\":${std.json.encode(fmt)}}")
+        let st: u16 = if is_err { 404 } else { 200 }
+        return json_reply(st, allow_orig, json)
+    }
+
+    if method == "GET" && path == "/api/memories" {
+        let q = query_param(query, "q") ?? ""
+        if !q.is_empty() {
+            let (is_err, json) = call_mcp_json(cfg, "memory_context", "{\"action\":\"search\",\"query\":${std.json.encode(q)}}")
+            return json_reply(if is_err { 400 } else { 200 }, allow_orig, json)
+        }
+        let (_, json) = call_mcp_json(cfg, "memory_context", "{\"action\":\"lifecycle_status\"}")
+        return json_reply(200, allow_orig, json)
+    }
+
+    if method == "POST" && path == "/api/search" {
+        let (is_err, json) = call_mcp_json(cfg, "memory_context", "{\"action\":\"search\",${strip_outer_braces(body)}}")
+        return json_reply(if is_err { 400 } else { 200 }, allow_orig, json)
+    }
+
+    if method == "POST" && (path == "/api/propose" || path == "/api/memories") {
+        let (is_err, json) = call_mcp_json(cfg, "memory_capture", "{\"action\":\"entry\",${strip_outer_braces(body)}}")
+        return json_reply(if is_err { 400 } else { 201 }, allow_orig, json)
+    }
+
+    if method == "POST" && path == "/api/confirm" {
+        let (is_err, json) = call_mcp_json(cfg, "memory_lifecycle_write", "{\"action\":\"confirm\",${strip_outer_braces(body)}}")
+        return json_reply(if is_err { 400 } else { 200 }, allow_orig, json)
+    }
+
+    if method == "POST" && path == "/api/mark-stale" {
+        let (is_err, json) = call_mcp_json(cfg, "memory_lifecycle_write", "{\"action\":\"stale\",${strip_outer_braces(body)}}")
+        return json_reply(if is_err { 400 } else { 200 }, allow_orig, json)
+    }
+
+    if method == "POST" && path == "/api/supersede" {
+        let (is_err, json) = call_mcp_json(cfg, "memory_lifecycle_write", "{\"action\":\"supersede\",${strip_outer_braces(body)}}")
+        return json_reply(if is_err { 400 } else { 200 }, allow_orig, json)
+    }
+
+    if method == "POST" && path == "/api/delete" {
+        let (is_err, json) = call_mcp_json(cfg, "memory_destructive", "{\"action\":\"delete\",${strip_outer_braces(body)}}")
+        return json_reply(if is_err { 400 } else { 200 }, allow_orig, json)
+    }
+
+    if method == "GET" && path == "/api/current" {
+        let (_, json) = call_mcp_json(cfg, "memory_state_read", "{\"action\":\"current\"}")
+        return json_reply(200, allow_orig, json)
+    }
+
+    if method == "POST" && path == "/api/current" {
+        let (is_err, json) = call_mcp_json(cfg, "memory_state_write", "{\"action\":\"current\",${strip_outer_braces(body)}}")
+        return json_reply(if is_err { 400 } else { 200 }, allow_orig, json)
+    }
+
+    if method == "GET" && path == "/api/user-profile" {
+        let (_, json) = call_mcp_json(cfg, "memory_state_read", "{\"action\":\"user\"}")
+        return json_reply(200, allow_orig, json)
+    }
+
+    if method == "POST" && path == "/api/user-profile" {
+        let (is_err, json) = call_mcp_json(cfg, "memory_state_write", "{\"action\":\"user\",${strip_outer_braces(body)}}")
+        return json_reply(if is_err { 400 } else { 200 }, allow_orig, json)
+    }
+
+    if method == "GET" && path == "/api/events" {
+        let sse = std.bytes.Bytes.with_capacity(256)
+        http.write_sse_event(mut sse, .Some("studio-ready"), .Some("1"), "{\"engine\":\"blood\",\"schemaVersion\":${muse.core.BLOOD_SCHEMA_VERSION}}", .Some(5000))
+        return ApiReply {
+            status: 200,
+            content_type: "text/event-stream; charset=utf-8",
+            allow_origin: allow_orig,
+            body: sse.into_str_lossy(),
+        }
+    }
+
+    if method == "POST" && path == "/mcp" {
+        let (st, resp_json) = run_streamable_mcp(cfg, body)
+        return json_reply(st, allow_orig, resp_json)
+    }
+
+    json_reply(404, allow_orig, "{\"error\":\"not_found\",\"path\":${std.json.encode(path)}}")
+}
+
+priv fn strip_outer_braces(body: str) -> str {
+    let t = body.trim()
+    if t.starts_with("{") && t.ends_with("}") && t.len() >= 2 {
+        t[1..t.len() - 1].trim().clone()
+    } else {
+        t.clone()
+    }
+}

@@ -19,7 +19,7 @@ blood/
 │   ├── cognition/               # 7-state lifecycle, conflicts, contradiction flags, distillation, playbooks, cases, knowledge packs, OKF v0.2
 │   ├── mcp/                     # JSON-RPC 2.0 stdio + Streamable HTTP, 12 lean tools, annotations, resources, prompts
 │   ├── cli/                     # CLI surface, `upgrade` (binary swap + zero-loss migration + re-exec), `doctor`, `connect` (52 agents)
-│   ├── server/                  # Embedded Studio HTTP/SSE API (41 /api/* routes)
+│   ├── server/                  # Embedded Studio HTTP/SSE API (/api/* routes) + Streamable HTTP /mcp + upgraded Pure Blood Studio UI (muse-design + muse-webdev)
 │   └── site/                    # Pure-Blood SSG replacing Astro (7 routes, SVG diagrams, llms.txt/llms-full.txt, optional Wasm playground)
 └── README.md / UPGRADE-CONTRACT.md / STORAGE-RESEARCH.md / ARCHITECTURE.md
 ```

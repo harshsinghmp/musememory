@@ -81,14 +81,29 @@ priv fn now_stamp() -> str needs { std.sys.Clock } {
     "ts_${secs}"
 }
 
-priv fn read_text_if_exists(path: str) -> str needs { std.sys.Fs } {
+priv enum TextReadResult {
+    Ok { text: str }
+    Missing
+    Error { message: str }
+}
+
+priv fn read_text_outcome(path: str) -> TextReadResult needs { std.sys.Fs } {
     if (try std.sys.Fs.exists(path)) is .Ok(true) {
-        std.sys.Fs.read_text(path) catch {
-            std.sys.IoError { .. } => "",
-            std.Malformed { .. } => "",
+        let text = std.sys.Fs.read_text(path) catch {
+            std.sys.IoError { path: p, kind } => return .Error { message: "IO error at $p: $kind" },
+            std.Malformed { .. } => return .Error { message: "invalid UTF-8 at $path" },
         }
+        .Ok { text }
     } else {
-        ""
+        .Missing
+    }
+}
+
+priv fn read_text_if_exists(path: str) -> str needs { std.sys.Fs } {
+    match read_text_outcome(path) {
+        .Ok { text } => text,
+        .Missing => "",
+        .Error { .. } => "",
     }
 }
 
@@ -379,8 +394,9 @@ priv fn handle_verify_ro(action: str, args_raw: str, project_dir: str) -> mcp.To
     }
 }
 
-priv fn handle_sync_ro(action: str, project_dir: str) -> mcp.Tool.Result needs { std.sys.Fs } {
+priv fn handle_sync_ro(action: str, args_raw: str, project_dir: str) -> mcp.Tool.Result needs { std.sys.Fs } {
     if action == "export" {
+        let format = opt_arg_str(args_raw, "format") ?? "json"
         let .Some(db_path) = resolve_read_db_path(project_dir) else {
             return mcp.Tool.Result.error("No database found for export")
         }
@@ -388,17 +404,79 @@ priv fn handle_sync_ro(action: str, project_dir: str) -> mcp.Tool.Result needs {
             .Ok(d) => d,
             .Err(e) => return mcp.Tool.Result.error("Export failed: ${bsqlite.error_text(e)}"),
         }
+        if format == "msgpack" {
+            let (count, bytes) = muse.storage.export_memories_msgpack(mut db) catch {
+                msgpack.Error { at, .. } => {
+                    db.close()
+                    return mcp.Tool.Result.error("MessagePack export failed: codec error at byte $at")
+                }
+                be => {
+                    db.close()
+                    return mcp.Tool.Result.error("MessagePack export failed: ${bsqlite.error_text(be)}")
+                }
+            }
+            db.close()
+            let digest = muse.security.sha256_hex(bytes.view_of()) catch {
+                std.Malformed { .. } => "invalid",
+            }
+            let struct_j = "{\"format\":\"msgpack\",\"records\":$count,\"bytes\":${bytes.len()},\"sha256\":${std.json.encode(digest)}}"
+            return make_structured_result("MessagePack export ready: records=$count bytes=${bytes.len()} sha256=$digest", struct_j)
+        }
         let counts_res = try muse.storage.read_table_counts(mut db)
         db.close()
         match counts_res {
             .Ok(c) => {
-                let struct_j = "{\"memories\":${c.memories},\"cases\":${c.cases},\"conflicts\":${c.conflicts},\"factProvenance\":${c.fact_provenance},\"knowledgeStatements\":${c.knowledge_statements}}"
+                let struct_j = "{\"format\":\"json\",\"memories\":${c.memories},\"cases\":${c.cases},\"conflicts\":${c.conflicts},\"factProvenance\":${c.fact_provenance},\"knowledgeStatements\":${c.knowledge_statements}}"
                 make_structured_result("Export snapshot ready: memories=${c.memories} cases=${c.cases}", struct_j)
             }
             .Err(e) => mcp.Tool.Result.error("Export count failed: ${bsqlite.error_text(e)}"),
         }
+    } else if action == "broadcast" {
+        let .Some(db_path) = resolve_read_db_path(project_dir) else {
+            return make_structured_result("No database found for SyncPacket broadcast", "{\"memories\":0,\"digest\":\"\"}")
+        }
+        let db = match try muse.storage.open_ro_db(db_path) {
+            .Ok(d) => d,
+            .Err(e) => return mcp.Tool.Result.error("broadcast failed: ${bsqlite.error_text(e)}"),
+        }
+        let counts_res = try muse.storage.read_table_counts(mut db)
+        db.close()
+        match counts_res {
+            .Ok(c) => {
+                let payload = "musememory:sync:v1:memories=${c.memories}:cases=${c.cases}:provenance=${c.fact_provenance}"
+                let digest = muse.security.sha256_text_hex(payload) catch {
+                    std.Malformed { .. } => "invalid",
+                }
+                let struct_j = "{\"memories\":${c.memories},\"digest\":${std.json.encode(digest)},\"cryptoAudit\":${std.json.encode(muse.security.CRYPTO_AUDIT_STATUS)}}"
+                make_structured_result("SyncPacket digest: $digest (memories=${c.memories})", struct_j)
+            }
+            .Err(e) => mcp.Tool.Result.error("broadcast failed: ${bsqlite.error_text(e)}"),
+        }
+    } else if action == "mesh_status" || action == "mesh_query" || action == "mesh_audit" {
+        let mesh_path = std.path.join(memory_dir_for(project_dir), "mesh_links.json")
+        let raw = read_text_if_exists(mesh_path)
+        let configured = !raw.trim().is_empty()
+        make_structured_result(
+            "$action: mesh_links configured=$configured",
+            "{\"action\":${std.json.encode(action)},\"configured\":$configured}",
+        )
     } else {
-        mcp.Tool.Result.text("memory_sync_read(action='$action'): read-only sync view ready")
+        let .Some(db_path) = resolve_read_db_path(project_dir) else {
+            return make_structured_result("sync status: no database found", "{\"memories\":0,\"outbox\":0}")
+        }
+        let db = match try muse.storage.open_ro_db(db_path) {
+            .Ok(d) => d,
+            .Err(e) => return mcp.Tool.Result.error("status failed: ${bsqlite.error_text(e)}"),
+        }
+        let counts_res = try muse.storage.read_table_counts(mut db)
+        db.close()
+        match counts_res {
+            .Ok(c) => make_structured_result(
+                "sync status: memories=${c.memories} outbox=${c.outbox} conflicts=${c.conflicts}",
+                "{\"memories\":${c.memories},\"outbox\":${c.outbox},\"conflicts\":${c.conflicts}}",
+            ),
+            .Err(e) => mcp.Tool.Result.error("status failed: ${bsqlite.error_text(e)}"),
+        }
     }
 }
 
@@ -687,14 +765,18 @@ pub fn dispatch_tool_call(
 
     if tool_name == "memory_context" {
         handle_context_ro(action, arguments_raw, dir_override)
+    } else if tool_name == "memory_code_read" {
+        handle_code_ro(action, arguments_raw, dir_override)
+    } else if tool_name == "memory_knowledge_read" {
+        handle_knowledge_ro(action, arguments_raw, dir_override)
     } else if tool_name == "memory_state_read" {
         handle_state_ro(action, dir_override)
+    } else if tool_name == "memory_provenance_read" {
+        handle_provenance_ro(action, arguments_raw, dir_override)
     } else if tool_name == "memory_verify" {
         handle_verify_ro(action, arguments_raw, dir_override)
     } else if tool_name == "memory_sync_read" {
-        handle_sync_ro(action, dir_override)
-    } else if tool_name == "memory_code_read" || tool_name == "memory_knowledge_read" || tool_name == "memory_provenance_read" {
-        mcp.Tool.Result.text("$tool_name(action='$action'): read-only handler ready for '$dir_override'")
+        handle_sync_ro(action, arguments_raw, dir_override)
     } else if tool_name == "memory_capture" {
         handle_capture_write(action, arguments_raw, dir_override)
     } else if tool_name == "memory_lifecycle_write" {
@@ -702,7 +784,7 @@ pub fn dispatch_tool_call(
     } else if tool_name == "memory_state_write" {
         handle_state_write(action, arguments_raw, dir_override)
     } else if tool_name == "memory_ops_write" {
-        mcp.Tool.Result.text("memory_ops_write(action='$action'): write handler ready for '$dir_override'")
+        handle_ops_write(action, arguments_raw, dir_override)
     } else if tool_name == "memory_destructive" {
         handle_destructive(action, arguments_raw, dir_override)
     } else {

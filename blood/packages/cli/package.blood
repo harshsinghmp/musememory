@@ -2,12 +2,13 @@ Package {
     name: "muse.cli"
     version: "0.1.0"
     entry: "muse.cli.main"
-    caps: [.Clock, .Fs, .Stdio, .Random, .Env, .Process]
+    caps: [.Clock, .Fs, .Stdio, .Random, .Env, .Process, .Net, .Scheduler]
     deps: [
         Dep { name: "muse.core", source: .Path { path: "../core" }, caps: [] }
         Dep { name: "muse.security", source: .Path { path: "../security" }, caps: [.Fs, .Random, .Process, .Env] }
         Dep { name: "muse.storage", source: .Path { path: "../storage" }, caps: [.Clock, .Fs, .Stdio, .Random, .Env, .Process] }
         Dep { name: "muse.mcp", source: .Path { path: "../mcp" }, caps: [.Clock, .Fs, .Stdio, .Random, .Env, .Process] }
+        Dep { name: "muse.server", source: .Path { path: "../server" }, caps: [.Clock, .Fs, .Stdio, .Random, .Env, .Process, .Net, .Scheduler] }
         Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
         Dep { name: "mcp", source: .Blood, caps: [] }
     ]

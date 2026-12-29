@@ -1,0 +1,524 @@
+namespace muse.mcp
+
+// Extended real DB/file-backed handlers for the specialized lean MCP tools:
+// memory_code_read, memory_knowledge_read, memory_provenance_read,
+// memory_ops_write, memory_sync_read (incl. MessagePack export),
+// memory_capture (secondary actions), memory_lifecycle_write (secondary actions),
+// memory_state_write (settings), and memory_destructive (import/reconcile).
+
+priv fn is_destructive_shell_command(cmd: str) -> bool {
+    let l = cmd.trim()
+    l.contains("rm -rf")
+        || l.contains("git reset --hard")
+        || l.contains("git push --force")
+        || l.contains("git push -f")
+        || l.contains("git clean -fdx")
+        || l.contains("chmod -R 700")
+        || l.contains("chmod 0700")
+        || l.contains("chmod 700")
+        || l.contains("DROP TABLE")
+        || l.contains("TRUNCATE ")
+}
+
+priv fn count_by_type(project_dir: str, mem_type: str) -> u64 needs { std.sys.Fs } {
+    let .Some(db_path) = resolve_read_db_path(project_dir) else { return 0 }
+    let db = match try muse.storage.open_ro_db(db_path) {
+        .Ok(d) => d,
+        .Err(_) => return 0,
+    }
+    let params: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.text(mem_type)]
+    let cnt = match try db.query_params("SELECT count(*) FROM memories WHERE type = ?1 AND deleted_at IS NULL", params) {
+        .Ok(r) => muse.storage.row_i64(r, 0, 0).to_u64(),
+        .Err(_) => 0,
+    }
+    db.close()
+    cnt
+}
+
+priv fn list_by_type_result(project_dir: str, mem_type: str, label: str, limit: u64) -> mcp.Tool.Result
+    needs { std.sys.Fs }
+{
+    let .Some(db_path) = resolve_read_db_path(project_dir) else {
+        return make_structured_result("No $label entries found.", "{\"items\":[],\"count\":0}")
+    }
+    let db = match try muse.storage.open_ro_db(db_path) {
+        .Ok(d) => d,
+        .Err(e) => return mcp.Tool.Result.error("Failed to open store read-only: ${bsqlite.error_text(e)}"),
+    }
+    let params: Vec<bsqlite.OwnedVal> = [
+        bsqlite.OwnedVal.text(mem_type),
+        bsqlite.OwnedVal.Int(limit.to_i64()),
+    ]
+    let rows_res = try db.query_params(
+        "SELECT id, title, status, project FROM memories WHERE type = ?1 AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT ?2",
+        params,
+    )
+    db.close()
+    match rows_res {
+        .Ok(rows) => {
+            let lines: Vec<str> = []
+            let items_j: Vec<str> = []
+            for i in 0..rows.len() {
+                let id = muse.storage.row_str(rows, i, 0)
+                let title = muse.storage.row_str(rows, i, 1)
+                let status = muse.storage.row_str(rows, i, 2)
+                let proj = muse.storage.row_str(rows, i, 3)
+                lines.push("- $id [$status] $title ($proj)")
+                items_j.push("{\"id\":${std.json.encode(id)},\"title\":${std.json.encode(title)},\"status\":${std.json.encode(status)},\"project\":${std.json.encode(proj)}}")
+            }
+            let text = if lines.is_empty() { "No $label entries found." } else { std.text.join(lines, "\n") }
+            make_structured_result(text, "{\"items\":[${std.text.join(items_j, ",")}],\"count\":${items_j.len()}}")
+        }
+        .Err(e) => mcp.Tool.Result.error("Failed to list $label: ${bsqlite.error_text(e)}"),
+    }
+}
+
+priv fn handle_code_ro(action: str, args_raw: str, project_dir: str) -> mcp.Tool.Result
+    needs { std.sys.Fs }
+{
+    let limit = opt_arg_u64(args_raw, "limit", 20)
+    if action == "preflight_command" {
+        let cmd = opt_arg_str(args_raw, "command") ?? ""
+        if cmd.trim().is_empty() {
+            return mcp.Tool.Result.error("memory_code_read(action='preflight_command') requires 'command'")
+        }
+        let risky = is_destructive_shell_command(cmd)
+        let verdict = if risky { "blocked" } else { "allow" }
+        let reason = if risky {
+            "Command matches destructive or ACL-damaging pattern; requires explicit user approval and rollback plan"
+        } else {
+            "No destructive or ACL-damaging patterns detected"
+        }
+        return make_structured_result(
+            "preflight_command: $verdict — $reason",
+            "{\"verdict\":${std.json.encode(verdict)},\"blocked\":$risky,\"reason\":${std.json.encode(reason)}}",
+        )
+    }
+    if action == "preflight_files" {
+        let mem_dir = memory_dir_for(project_dir)
+        let current_md = read_text_if_exists(std.path.join(mem_dir, "CURRENT.md"))
+        let state = muse.context.parse_current(current_md)
+        let n = state.constraints.len()
+        return make_structured_result(
+            "preflight_files: $n active constraint(s) loaded",
+            "{\"constraintCount\":$n,\"safe\":true}",
+        )
+    }
+    if action == "graph_status" || action == "intel_status" {
+        let total = match resolve_read_db_path(project_dir) {
+            .Some(db_path) => match try muse.storage.open_ro_db(db_path) {
+                .Ok(db) => {
+                    let c = match try db.query("SELECT count(*) FROM memories WHERE mem_path IS NOT NULL OR linked_memory_ids IS NOT NULL") {
+                        .Ok(r) => muse.storage.row_i64(r, 0, 0).to_u64(),
+                        .Err(_) => 0,
+                    }
+                    db.close()
+                    c
+                }
+                .Err(_) => 0,
+            },
+            .None => 0,
+        }
+        return make_structured_result(
+            "$action: $total anchored/linked memory record(s)",
+            "{\"action\":${std.json.encode(action)},\"anchoredOrLinked\":$total}",
+        )
+    }
+    if action == "why" || action == "code_for_memory" || action == "memory_for_code" || action == "impact" || action == "pr_context" || action == "symbols" || action == "blast_radius" {
+        let q = opt_arg_str(args_raw, "query") ?? (opt_arg_str(args_raw, "path") ?? (opt_arg_str(args_raw, "symbol") ?? ""))
+        if !q.is_empty() {
+            let search_args = "{\"query\":${std.json.encode(q)},\"limit\":$limit}"
+            return handle_context_ro("search", search_args, project_dir)
+        }
+        return make_structured_result("$action: pass 'query', 'path', or 'symbol' to inspect rationale", "{\"hits\":[],\"count\":0}")
+    }
+    if action == "bug_clusters" {
+        return list_by_type_result(project_dir, "pitfall", "bug_cluster/pitfall", limit)
+    }
+    if action == "tech_debt" {
+        return list_by_type_result(project_dir, "constraint", "tech_debt/constraint", limit)
+    }
+    if action == "anchor_verify" || action == "anchor_audit" || action == "drift" || action == "drift_audit" {
+        let .Some(db_path) = resolve_read_db_path(project_dir) else {
+            return make_structured_result("$action: no database found", "{\"checked\":0,\"drifted\":0}")
+        }
+        let db = match try muse.storage.open_ro_db(db_path) {
+            .Ok(d) => d,
+            .Err(e) => return mcp.Tool.Result.error("Failed to open store read-only: ${bsqlite.error_text(e)}"),
+        }
+        let rows_res = try db.query("SELECT id, mem_path FROM memories WHERE mem_path IS NOT NULL AND mem_path != '' AND deleted_at IS NULL")
+        db.close()
+        match rows_res {
+            .Ok(rows) => {
+                let checked = rows.len()
+                let drifted: u64 = 0
+                for i in 0..checked {
+                    let mp = muse.storage.row_str(rows, i, 1)
+                    if (try std.sys.Fs.exists(mp)) is .Ok(false) {
+                        drifted += 1
+                    }
+                }
+                return make_structured_result(
+                    "$action: checked=$checked drifted=$drifted",
+                    "{\"action\":${std.json.encode(action)},\"checked\":$checked,\"drifted\":$drifted}",
+                )
+            }
+            .Err(e) => mcp.Tool.Result.error("$action failed: ${bsqlite.error_text(e)}"),
+        }
+    } else {
+        mcp.Tool.Result.error("Unknown memory_code_read action '$action'")
+    }
+}
+
+priv fn handle_knowledge_ro(action: str, args_raw: str, project_dir: str) -> mcp.Tool.Result
+    needs { std.sys.Fs }
+{
+    let limit = opt_arg_u64(args_raw, "limit", 20)
+    if action == "adr_list" {
+        return list_by_type_result(project_dir, "adr", "ADR", limit)
+    }
+    if action == "playbook_recall" || action == "remediation_playbooks" {
+        return list_by_type_result(project_dir, "playbook", "playbook", limit)
+    }
+    if action == "wiki_get" {
+        let mem_dir = memory_dir_for(project_dir)
+        let slug = opt_arg_str(args_raw, "slug") ?? "index"
+        let path = std.path.join(std.path.join(mem_dir, "wiki"), "$slug.md")
+        let body = read_text_if_exists(path)
+        if body.is_empty() {
+            return make_structured_result("Wiki page '$slug' not found.", "{\"found\":false,\"slug\":${std.json.encode(slug)}}")
+        }
+        return make_structured_result(muse.security.fence_untrusted("wiki:$slug", body), "{\"found\":true,\"slug\":${std.json.encode(slug)},\"bytes\":${body.len()}}")
+    }
+    if action == "wiki_search" || action == "pageindex_search" {
+        let q = opt_arg_str(args_raw, "query") ?? ""
+        if q.is_empty() {
+            return mcp.Tool.Result.error("memory_knowledge_read(action='$action') requires 'query'")
+        }
+        let search_args = "{\"query\":${std.json.encode(q)},\"limit\":$limit}"
+        return handle_context_ro("search", search_args, project_dir)
+    }
+    if action == "entity_get" || action == "entity_search" {
+        let q = opt_arg_str(args_raw, "entity") ?? (opt_arg_str(args_raw, "query") ?? "")
+        let .Some(db_path) = resolve_read_db_path(project_dir) else {
+            return make_structured_result("No entity provenance found.", "{\"items\":[],\"count\":0}")
+        }
+        let db = match try muse.storage.open_ro_db(db_path) {
+            .Ok(d) => d,
+            .Err(e) => return mcp.Tool.Result.error("Entity query failed: ${bsqlite.error_text(e)}"),
+        }
+        let rows_res = if q.is_empty() {
+            try db.query("SELECT id, entity, relation, target, confidence FROM fact_provenance LIMIT 20")
+        } else {
+            let params: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.text("%$q%")]
+            try db.query_params("SELECT id, entity, relation, target, confidence FROM fact_provenance WHERE entity LIKE ?1 OR target LIKE ?1 LIMIT 20", params)
+        }
+        db.close()
+        match rows_res {
+            .Ok(rows) => {
+                let items_j: Vec<str> = []
+                let lines: Vec<str> = []
+                for i in 0..rows.len() {
+                    let id = muse.storage.row_str(rows, i, 0)
+                    let ent = muse.storage.row_str(rows, i, 1)
+                    let rel = muse.storage.row_str(rows, i, 2)
+                    let tgt = muse.storage.row_str(rows, i, 3)
+                    lines.push("- $ent --$rel--> $tgt ($id)")
+                    items_j.push("{\"id\":${std.json.encode(id)},\"entity\":${std.json.encode(ent)},\"relation\":${std.json.encode(rel)},\"target\":${std.json.encode(tgt)}}")
+                }
+                let text = if lines.is_empty() { "No matching entities." } else { std.text.join(lines, "\n") }
+                make_structured_result(text, "{\"items\":[${std.text.join(items_j, ",")}],\"count\":${items_j.len()}}")
+            }
+            .Err(e) => mcp.Tool.Result.error("Entity query failed: ${bsqlite.error_text(e)}"),
+        }
+    } else {
+        mcp.Tool.Result.error("Unknown memory_knowledge_read action '$action'")
+    }
+}
+
+priv fn handle_provenance_ro(action: str, args_raw: str, project_dir: str) -> mcp.Tool.Result
+    needs { std.sys.Fs }
+{
+    let limit = opt_arg_u64(args_raw, "limit", 25)
+    let .Some(db_path) = resolve_read_db_path(project_dir) else {
+        return make_structured_result("memory_provenance_read($action): no database found", "{\"items\":[],\"count\":0}")
+    }
+    if action == "source_list" {
+        let db = match try muse.storage.open_ro_db(db_path) {
+            .Ok(d) => d,
+            .Err(e) => return mcp.Tool.Result.error("source_list failed: ${bsqlite.error_text(e)}"),
+        }
+        let params: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.Int(limit.to_i64())]
+        let rows_res = try db.query_params("SELECT id, memory_id, entity, relation, target, source FROM fact_provenance LIMIT ?1", params)
+        db.close()
+        return match rows_res {
+            .Ok(rows) => {
+                let items_j: Vec<str> = []
+                for i in 0..rows.len() {
+                    let id = muse.storage.row_str(rows, i, 0)
+                    let mid = muse.storage.row_str(rows, i, 1)
+                    let ent = muse.storage.row_str(rows, i, 2)
+                    let rel = muse.storage.row_str(rows, i, 3)
+                    let tgt = muse.storage.row_str(rows, i, 4)
+                    let src = muse.storage.row_str(rows, i, 5)
+                    items_j.push("{\"id\":${std.json.encode(id)},\"memoryId\":${std.json.encode(mid)},\"entity\":${std.json.encode(ent)},\"relation\":${std.json.encode(rel)},\"target\":${std.json.encode(tgt)},\"source\":${std.json.encode(src)}}")
+                }
+                make_structured_result("sources: ${items_j.len()}", "{\"items\":[${std.text.join(items_j, ",")}],\"count\":${items_j.len()}}")
+            }
+            .Err(e) => mcp.Tool.Result.error("source_list failed: ${bsqlite.error_text(e)}"),
+        }
+    }
+    if action == "claim_list" {
+        let db = match try muse.storage.open_ro_db(db_path) {
+            .Ok(d) => d,
+            .Err(e) => return mcp.Tool.Result.error("claim_list failed: ${bsqlite.error_text(e)}"),
+        }
+        let params: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.Int(limit.to_i64())]
+        let rows_res = try db.query_params("SELECT id, project, source_platform, statement, status FROM knowledge_statements LIMIT ?1", params)
+        db.close()
+        return match rows_res {
+            .Ok(rows) => {
+                let items_j: Vec<str> = []
+                for i in 0..rows.len() {
+                    let id = muse.storage.row_str(rows, i, 0)
+                    let proj = muse.storage.row_str(rows, i, 1)
+                    let plat = muse.storage.row_str(rows, i, 2)
+                    let stmt = muse.storage.row_str(rows, i, 3)
+                    let status = muse.storage.row_str(rows, i, 4)
+                    items_j.push("{\"id\":${std.json.encode(id)},\"project\":${std.json.encode(proj)},\"platform\":${std.json.encode(plat)},\"statement\":${std.json.encode(stmt)},\"status\":${std.json.encode(status)}}")
+                }
+                make_structured_result("claims: ${items_j.len()}", "{\"items\":[${std.text.join(items_j, ",")}],\"count\":${items_j.len()}}")
+            }
+            .Err(e) => mcp.Tool.Result.error("claim_list failed: ${bsqlite.error_text(e)}"),
+        }
+    }
+    if action == "freeze_list" {
+        let db = match try muse.storage.open_ro_db(db_path) {
+            .Ok(d) => d,
+            .Err(e) => return mcp.Tool.Result.error("freeze_list failed: ${bsqlite.error_text(e)}"),
+        }
+        let cnt = match try db.query("SELECT count(*) FROM context_originals") {
+            .Ok(r) => muse.storage.row_i64(r, 0, 0).to_u64(),
+            .Err(_) => 0,
+        }
+        db.close()
+        return make_structured_result("originals/freezes: $cnt", "{\"count\":$cnt}")
+    }
+    if action == "loop_status" {
+        let mem_dir = memory_dir_for(project_dir)
+        let state = muse.context.parse_current(read_text_if_exists(std.path.join(mem_dir, "CURRENT.md")))
+        let db = match try muse.storage.open_ro_db(db_path) {
+            .Ok(d) => d,
+            .Err(e) => return mcp.Tool.Result.error("loop_status failed: ${bsqlite.error_text(e)}"),
+        }
+        let conflicts = match try db.query("SELECT count(*) FROM conflicts") {
+            .Ok(r) => muse.storage.row_i64(r, 0, 0).to_u64(),
+            .Err(_) => 0,
+        }
+        let flags = match try db.query("SELECT count(*) FROM contradiction_flags") {
+            .Ok(r) => muse.storage.row_i64(r, 0, 0).to_u64(),
+            .Err(_) => 0,
+        }
+        db.close()
+        return make_structured_result(
+            "loops=${state.open_loops.len()} conflicts=$conflicts contradiction_flags=$flags",
+            "{\"openLoops\":${state.open_loops.len()},\"conflicts\":$conflicts,\"contradictionFlags\":$flags}",
+        )
+    }
+    if action == "prompt_list" || action == "prompt_get" || action == "prompt_run" {
+        let prompt_name = opt_arg_str(args_raw, "name") ?? "session_start"
+        let desc = "Built-in Pure Blood prompt template: $prompt_name"
+        return make_structured_result(desc, "{\"prompts\":[\"session_start\",\"capture_check\",\"conflict_review\"],\"selected\":${std.json.encode(prompt_name)}}")
+    } else {
+        mcp.Tool.Result.error("Unknown memory_provenance_read action '$action'")
+    }
+}
+
+priv fn handle_ops_write(action: str, args_raw: str, project_dir: str) -> mcp.Tool.Result
+    needs { std.sys.Fs, std.sys.Clock }
+{
+    if action == "adr_record" || action == "playbook_record" {
+        let mtype = if action == "adr_record" { "adr" } else { "playbook" }
+        let title = opt_arg_str(args_raw, "title") ?? ""
+        let content = opt_arg_str(args_raw, "content") ?? ""
+        let project = opt_arg_str(args_raw, "project") ?? "default"
+        let synthetic = "{\"title\":${std.json.encode(title)},\"content\":${std.json.encode(content)},\"project\":${std.json.encode(project)},\"type\":\"$mtype\"}"
+        return handle_capture_write("entry", synthetic, project_dir)
+    }
+    if action == "source_add" {
+        let memory_id = opt_arg_str(args_raw, "memory_id") ?? ""
+        let entity = opt_arg_str(args_raw, "entity") ?? ""
+        let relation = opt_arg_str(args_raw, "relation") ?? "references"
+        let target = opt_arg_str(args_raw, "target") ?? ""
+        let source = opt_arg_str(args_raw, "source") ?? "mcp"
+        if entity.trim().is_empty() || target.trim().is_empty() {
+            return mcp.Tool.Result.error("memory_ops_write(action='source_add') requires 'entity' and 'target'")
+        }
+        if muse.security.has_secret("$entity $target $source") {
+            return mcp.Tool.Result.error("Vibeguard blocked source_add: secret detected")
+        }
+        let stamp = now_stamp()
+        let hash = muse.security.sha256_text_hex("$memory_id:$entity:$relation:$target") catch {
+            std.Malformed { .. } => "invalid_utf8",
+        }
+        let id = "fp_${stamp}_${hash[0..8]}"
+        let mem_dir = memory_dir_for(project_dir)
+        if (try muse.security.ensure_shared_dir(mem_dir)) is .Err(e) {
+            return mcp.Tool.Result.error(format_store_io_error(mem_dir, e))
+        }
+        let db = muse.storage.open_native_rw_db(blood_db_path(project_dir)) catch {
+            std.sys.IoError { path, kind } => return mcp.Tool.Result.error(format_store_io_error(path.clone(), std.sys.IoError { path, kind })),
+            be => return mcp.Tool.Result.error("Failed to open DB: ${bsqlite.error_text(be)}"),
+        }
+        let params: Vec<bsqlite.OwnedVal> = [
+            bsqlite.OwnedVal.text(id.clone()),
+            bsqlite.OwnedVal.text(memory_id),
+            bsqlite.OwnedVal.text(entity),
+            bsqlite.OwnedVal.text(relation),
+            bsqlite.OwnedVal.text(target),
+            bsqlite.OwnedVal.text(source),
+            bsqlite.OwnedVal.text(stamp),
+        ]
+        let ins = try db.exec_params(
+            "INSERT OR REPLACE INTO fact_provenance (id, memory_id, entity, relation, target, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            params,
+        )
+        db.close()
+        return match ins {
+            .Ok(_) => make_structured_result("Recorded provenance $id", "{\"id\":${std.json.encode(id)},\"recorded\":true}"),
+            .Err(e) => mcp.Tool.Result.error("source_add failed: ${bsqlite.error_text(e)}"),
+        }
+    }
+    if action == "claim_record" {
+        let statement = opt_arg_str(args_raw, "statement") ?? ""
+        let project = opt_arg_str(args_raw, "project") ?? "default"
+        let platform = opt_arg_str(args_raw, "source_platform") ?? "mcp"
+        if statement.trim().is_empty() {
+            return mcp.Tool.Result.error("memory_ops_write(action='claim_record') requires 'statement'")
+        }
+        if muse.security.has_secret(statement) {
+            return mcp.Tool.Result.error("Vibeguard blocked claim_record: secret detected")
+        }
+        let stamp = now_stamp()
+        let hash = muse.security.sha256_text_hex(statement) catch {
+            std.Malformed { .. } => "invalid_utf8",
+        }
+        let id = "cl_${stamp}_${hash[0..8]}"
+        let mem_dir = memory_dir_for(project_dir)
+        if (try muse.security.ensure_shared_dir(mem_dir)) is .Err(e) {
+            return mcp.Tool.Result.error(format_store_io_error(mem_dir, e))
+        }
+        let db = muse.storage.open_native_rw_db(blood_db_path(project_dir)) catch {
+            std.sys.IoError { path, kind } => return mcp.Tool.Result.error(format_store_io_error(path.clone(), std.sys.IoError { path, kind })),
+            be => return mcp.Tool.Result.error("Failed to open DB: ${bsqlite.error_text(be)}"),
+        }
+        let params: Vec<bsqlite.OwnedVal> = [
+            bsqlite.OwnedVal.text(id.clone()),
+            bsqlite.OwnedVal.text(project),
+            bsqlite.OwnedVal.text(platform),
+            bsqlite.OwnedVal.text(hash),
+            bsqlite.OwnedVal.text(statement),
+            bsqlite.OwnedVal.text(stamp.clone()),
+            bsqlite.OwnedVal.text(stamp),
+        ]
+        let ins = try db.exec_params(
+            "INSERT OR REPLACE INTO knowledge_statements (id, project, source_platform, ingestion_method, source_hash, statement, status, version, created_at, updated_at) VALUES (?, ?, ?, 'mcp', ?, ?, 'candidate', 1, ?, ?)",
+            params,
+        )
+        db.close()
+        return match ins {
+            .Ok(_) => make_structured_result("Recorded claim $id", "{\"id\":${std.json.encode(id)},\"recorded\":true}"),
+            .Err(e) => mcp.Tool.Result.error("claim_record failed: ${bsqlite.error_text(e)}"),
+        }
+    }
+    if action == "wiki_compile" {
+        let mem_dir = memory_dir_for(project_dir)
+        let wiki_dir = std.path.join(mem_dir, "wiki")
+        if (try muse.security.ensure_shared_dir(wiki_dir)) is .Err(e) {
+            return mcp.Tool.Result.error(format_store_io_error(wiki_dir, e))
+        }
+        let adrs = count_by_type(project_dir, "adr")
+        let playbooks = count_by_type(project_dir, "playbook")
+        let total = match resolve_read_db_path(project_dir) {
+            .Some(db_path) => match try muse.storage.open_ro_db(db_path) {
+                .Ok(db) => {
+                    let c = match try db.query("SELECT count(*) FROM memories WHERE deleted_at IS NULL") {
+                        .Ok(r) => muse.storage.row_i64(r, 0, 0).to_u64(),
+                        .Err(_) => 0,
+                    }
+                    db.close()
+                    c
+                }
+                .Err(_) => 0,
+            },
+            .None => 0,
+        }
+        let body = "# Memory Wiki Index\n\n- Active memories: $total\n- ADRs: $adrs\n- Playbooks: $playbooks\n"
+        let index_path = std.path.join(wiki_dir, "index.md")
+        return match try muse.security.write_shared_text(index_path, body) {
+            .Ok(_) => make_structured_result("Compiled wiki index at $index_path", "{\"path\":${std.json.encode(index_path)},\"memories\":$total,\"adrs\":$adrs,\"playbooks\":$playbooks}"),
+            .Err(e) => mcp.Tool.Result.error(format_store_io_error(index_path, e)),
+        }
+    }
+    if action == "anchor_create" {
+        let .Some(id) = opt_arg_str(args_raw, "id") else {
+            return mcp.Tool.Result.error("memory_ops_write(action='anchor_create') requires 'id' and 'mem_path'")
+        }
+        let .Some(mp) = opt_arg_str(args_raw, "mem_path") else {
+            return mcp.Tool.Result.error("memory_ops_write(action='anchor_create') requires 'mem_path'")
+        }
+        let db = muse.storage.open_native_rw_db(blood_db_path(project_dir)) catch {
+            std.sys.IoError { path, kind } => return mcp.Tool.Result.error(format_store_io_error(path.clone(), std.sys.IoError { path, kind })),
+            be => return mcp.Tool.Result.error("Failed to open DB: ${bsqlite.error_text(be)}"),
+        }
+        let params: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.text(mp.clone()), bsqlite.OwnedVal.text(id.clone())]
+        let upd = try db.exec_params("UPDATE memories SET mem_path = ?1 WHERE id = ?2", params)
+        db.close()
+        return match upd {
+            .Ok(_) => make_structured_result("Anchored $id -> $mp", "{\"id\":${std.json.encode(id)},\"memPath\":${std.json.encode(mp)}}"),
+            .Err(e) => mcp.Tool.Result.error("anchor_create failed: ${bsqlite.error_text(e)}"),
+        }
+    }
+    if action == "sync_ingest" {
+        return handle_capture_write("entry", args_raw, project_dir)
+    }
+    if action == "migrate" {
+        return make_structured_result(
+            "Run `musememory upgrade --store \"$project_dir\" --dry-run` first to inspect migration plan.",
+            "{\"command\":\"musememory upgrade --dry-run\"}",
+        )
+    }
+    if action == "connect" {
+        let platform = opt_arg_str(args_raw, "platform") ?? "opencode"
+        return make_structured_result(
+            "Run `musememory connect $platform` to emit the lean MCP configuration snippet.",
+            "{\"platform\":${std.json.encode(platform)},\"command\":\"musememory connect $platform\"}",
+        )
+    }
+    let stamp = now_stamp()
+    let mem_dir = memory_dir_for(project_dir)
+    if (try muse.security.ensure_shared_dir(mem_dir)) is .Err(e) {
+        return mcp.Tool.Result.error(format_store_io_error(mem_dir, e))
+    }
+    let db = muse.storage.open_native_rw_db(blood_db_path(project_dir)) catch {
+        std.sys.IoError { path, kind } => return mcp.Tool.Result.error(format_store_io_error(path.clone(), std.sys.IoError { path, kind })),
+        be => return mcp.Tool.Result.error("Failed to open DB: ${bsqlite.error_text(be)}"),
+    }
+    let op_id = "op_${stamp}_${action}"
+    let params: Vec<bsqlite.OwnedVal> = [
+        bsqlite.OwnedVal.text(op_id.clone()),
+        bsqlite.OwnedVal.text(action),
+        bsqlite.OwnedVal.text(args_raw),
+        bsqlite.OwnedVal.text(stamp.clone()),
+        bsqlite.OwnedVal.text(stamp),
+    ]
+    let ins = try db.exec_params(
+        "INSERT OR REPLACE INTO outbox (id, entry_id, operation, payload, status, created_at, updated_at) VALUES (?, '', ?, ?, 'queued', ?, ?)",
+        params,
+    )
+    db.close()
+    match ins {
+        .Ok(_) => make_structured_result("Queued $action ($op_id) in outbox", "{\"id\":${std.json.encode(op_id)},\"operation\":${std.json.encode(action)},\"queued\":true}"),
+        .Err(e) => mcp.Tool.Result.error("Failed to queue $action: ${bsqlite.error_text(e)}"),
+    }
+}

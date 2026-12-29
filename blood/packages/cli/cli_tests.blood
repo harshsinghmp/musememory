@@ -54,20 +54,20 @@ priv fn run_doctor_and_upgrade_tests(root: str)
     assert doc_json.contains("switch to 'core'")
 
     // 2. upgrade --dry-run writes zero backup dirs or blood DB
-    let (dry_code, dry_msg) = run_upgrade(root, true, false, "dry1", .None)
+    let (dry_code, dry_msg) = run_upgrade(root, .DryRun, "dry1", .None)
     assert dry_code == 0
     assert dry_msg.contains("zero writes performed")
     assert !std.sys.Fs.exists(std.path.join(mem_dir, "memory.blood.db"))?
 
     // 3. real upgrade migrates v11 -> Blood v1 with parity + backup snapshot
-    let (up_code, up_msg) = run_upgrade(root, false, false, "20261229", .None)
+    let (up_code, up_msg) = run_upgrade(root, .Apply, "20261229", .None)
     assert up_code == 0
     assert up_msg.contains("UPGRADE PASS")
     assert std.sys.Fs.exists(std.path.join(mem_dir, "memory.blood.db"))?
     assert std.sys.Fs.exists(std.path.join(mem_dir, ".backup-pre-blood-20261229/MANIFEST.sha256"))?
 
     // 4. rollback restores clean pre-upgrade state
-    let (rb_code, rb_msg) = run_upgrade(root, false, true, "20261229", .None)
+    let (rb_code, rb_msg) = run_upgrade(root, .Rollback, "20261229", .None)
     assert rb_code == 0
     assert rb_msg.contains("ROLLBACK OK")
     assert !std.sys.Fs.exists(std.path.join(mem_dir, "memory.blood.db"))?

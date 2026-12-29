@@ -100,17 +100,24 @@ pub struct PeerToken {
     pub token: str
 }
 
+/// Policy controlling whether authentication is forced and whether non-loopback
+/// unauthenticated binds are explicitly opted into.
+@derive(Copy, Eq, Show)
+pub struct BindAuthPolicy {
+    pub require_auth: bool = false
+    pub allow_insecure_bind: bool = false
+}
+
 /// Issue #453 & #513: validates `Authorization: Bearer <token>` in constant time across
 /// ALL configured tokens (no early return). Non-loopback binds always require auth unless
-/// `allow_insecure_bind` is explicitly set.
+/// `policy.allow_insecure_bind` is explicitly set.
 pub fn validate_bearer_auth(
     auth_header: Option<str>,
     configured: [PeerToken],
     bind_host: str,
-    require_auth: bool,
-    allow_insecure_bind: bool,
+    policy: BindAuthPolicy,
 ) -> AuthDecision {
-    let must_auth = require_auth || configured.len() > 0 || (!is_loopback_host(bind_host) && !allow_insecure_bind)
+    let must_auth = policy.require_auth || configured.len() > 0 || (!is_loopback_host(bind_host) && !policy.allow_insecure_bind)
     if !must_auth {
         return AuthDecision {
             authenticated: true,

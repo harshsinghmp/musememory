@@ -1,0 +1,160 @@
+namespace muse.server
+
+priv fn find_header_ci(raw_headers: str, wanted_lower: str) -> Option<str> {
+    for line in raw_headers.lines() {
+        let t = line.trim()
+        let colon = for i in 0..t.len() {
+            if t.byte(i) == ':' { break i }
+        } else {
+            continue
+        }
+        let name = t[0..colon].trim()
+        if name.len() != wanted_lower.len() { continue }
+        let matched = for i in 0..name.len() {
+            let b = name.byte(i)
+            let lb = if b >= 'A' && b <= 'Z' { b + 32 } else { b }
+            if lb != wanted_lower.byte(i) { break false }
+        } else {
+            true
+        }
+        if matched {
+            return .Some(t[colon + 1..t.len()].trim().clone())
+        }
+    }
+    .None
+}
+
+priv fn find_header_end(buf: str) -> Option<u64> {
+    if buf.len() < 4 { return .None }
+    for i in 0..(buf.len() - 3) {
+        if buf.byte(i) == '\r' && buf.byte(i + 1) == '\n' && buf.byte(i + 2) == '\r' && buf.byte(i + 3) == '\n' {
+            return .Some(i + 4)
+        }
+    }
+    .None
+}
+
+/// Parses an IPv4 dotted-quad into host-endian `u32` expected by `http.listen_on`.
+pub fn parse_ipv4_bits(host: str) -> u32 fails { std.Malformed } {
+    let ip = std.sys.Ipv4Addr.parse(host)?
+    ip.bits()
+}
+
+/// Parses a raw HTTP/1.x request buffer into `(method, target, headers, body)`.
+pub fn parse_raw_http_request(raw: str) -> Option<(str, str, str, str)> {
+    let .Some(head_end) = find_header_end(raw) else { return .None }
+    let head = raw[0..head_end]
+    let body = if head_end < raw.len() { raw[head_end..raw.len()].clone() } else { "" }
+    let nl = for i in 0..head.len() {
+        if head.byte(i) == '\n' { break i }
+    } else {
+        return .None
+    }
+    let req_line = head[0..nl].trim()
+    let sp1 = for i in 0..req_line.len() {
+        if req_line.byte(i) == ' ' { break i }
+    } else {
+        return .None
+    }
+    let method = req_line[0..sp1].trim().clone()
+    let rest = req_line[sp1 + 1..req_line.len()].trim()
+    let sp2 = for i in 0..rest.len() {
+        if rest.byte(i) == ' ' { break i }
+    } else {
+        rest.len()
+    }
+    let target = rest[0..sp2].trim().clone()
+    let headers = if nl + 1 < head.len() { head[nl + 1..head.len()].clone() } else { "" }
+    .Some((method, target, headers, body))
+}
+
+priv fn parse_content_length(raw_headers: str) -> u64 {
+    match find_header_ci(raw_headers, "content-length") {
+        .Some(v) => std.num.parse_u64(v.trim()) catch { std.Overflow => 0, std.Malformed { .. } => 0 },
+        .None => 0,
+    }
+}
+
+priv fn recv_full_http_request(conn: std.os.Fd, max_bytes: u64) -> str
+    needs { std.sys.Net }
+{
+    let acc = std.bytes.Bytes.with_capacity(4096)
+    let chunk = std.bytes.Bytes.with_capacity(4096)
+    loop {
+        if acc.len() >= max_bytes { break }
+        chunk.clear()
+        let n = std.sys.Net.recv_upto(conn, mut chunk, max_bytes - acc.len()) catch {
+            std.sys.IoError { .. } => break,
+        }
+        if n == 0 { break }
+        acc.push_bytes(chunk.view_of()[0..n])
+        let cur = acc.clone().into_str_lossy()
+        if find_header_end(cur) is .Some(head_end) {
+            let head = cur[0..head_end]
+            let content_len = parse_content_length(head)
+            let have_body = if cur.len() > head_end { cur.len() - head_end } else { 0 }
+            if have_body >= content_len {
+                return cur
+            }
+        }
+    }
+    acc.into_str_lossy()
+}
+
+priv fn handle_connection(move conn: std.os.Fd, cfg: ServerConfig)
+    needs { std.sys.Net, std.sys.Fs, std.sys.Clock }
+{
+    let raw = recv_full_http_request(conn, 65536)
+    let parsed = parse_raw_http_request(raw)
+    let reply = match parsed {
+        .Some((method, target, headers, body)) => {
+            let origin = find_header_ci(headers, "origin")
+            let host = find_header_ci(headers, "host")
+            let auth = find_header_ci(headers, "authorization")
+            route_request(cfg, method, target, origin, host, auth, body)
+        }
+        .None => json_reply(400, .None, "{\"error\":\"malformed_http_request\"}"),
+    }
+    let resp = http.Response.text(reply.status, reply.body)
+        .with_content_type(reply.content_type)
+        .with_header("X-Content-Type-Options", "nosniff")
+        .with_header("Cache-Control", "no-store")
+    let resp2 = match reply.allow_origin {
+        .Some(o) => resp.with_header("Access-Control-Allow-Origin", o).with_header("Vary", "Origin"),
+        .None => resp,
+    }
+    let tx = std.bytes.Bytes.with_capacity(1024)
+    http.write_response(mut tx, move resp2, std.bytes.of_str(""), true, .Full)
+    let _ = std.sys.Net.send(conn, tx.view_of()) catch {
+        std.sys.IoError { .. } => {},
+    }
+    std.sys.Net.close_quiet(move conn)
+}
+
+priv fn run_accept_loop(listener: std.os.Fd, cfg: ServerConfig, max_requests: u64)
+    needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError }
+{
+    let bound_port = std.sys.Net.local_port(listener)?
+    std.sys.Stdio.write_out("musememory studio listening on http://${cfg.bind_host}:$bound_port (blood 0.0.26, profile=${muse.core.Profile.as_str(cfg.profile)})\n")?
+    let handled: u64 = 0
+    loop {
+        if max_requests > 0 && handled >= max_requests { break }
+        let conn = std.sys.Net.accept(listener)?
+        handle_connection(move conn, cfg)
+        handled += 1
+    }
+}
+
+/// Starts the live Pure Blood Studio HTTP/SSE & Streamable HTTP `/mcp` server
+/// with explicit typed effects (`Net`, `Fs`, `Clock`, `Stdio`) and zero ambient authority.
+pub fn serve_studio(cfg: ServerConfig, max_requests: u64)
+    needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed }
+{
+    let bits = parse_ipv4_bits(cfg.bind_host)?
+    let listener = http.listen_on(bits, cfg.port)?
+    let res = try run_accept_loop(listener, cfg, max_requests)
+    std.sys.Net.close_quiet(move listener)
+    res?
+}

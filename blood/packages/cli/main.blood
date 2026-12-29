@@ -33,14 +33,15 @@ priv fn usage_text() -> str {
       musememory mcp [--dir <path>] [--profile readonly|core|full] [--descriptions full|compact|lazy]
       musememory doctor [<dir>] [--dir <path>] [--json]
       musememory upgrade [--store <dir>] [--dry-run] [--rollback] [--stamp <stamp>]
+      musememory studio [--dir <path>] [--host 127.0.0.1] [--port 7777] [--profile readonly|core|full] [--token <tok>] [--allowed-origins <csv>]
       musememory connect --list | <agent-id> [--profile readonly|core|full]
       musememory --version
     """
 }
 
 pub fn main()
-    needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process }
-    fails { std.sys.IoError, mcp.Error }
+    needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Net }
+    fails { std.sys.IoError, mcp.Error, std.Malformed, std.Overflow }
 {
     let args = std.os.args()
     if args.len() == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
@@ -92,14 +93,57 @@ pub fn main()
             return
         }
         let dir = flag_value(args, "--store") ?? (flag_value(args, "--dir") ?? ".")
-        let dry_run = has_flag(args, "--dry-run")
-        let rollback = has_flag(args, "--rollback")
+        let mode: UpgradeMode = if has_flag(args, "--rollback") {
+            .Rollback
+        } else if has_flag(args, "--dry-run") {
+            .DryRun
+        } else {
+            .Apply
+        }
         let stamp = flag_value(args, "--stamp") ?? "${std.sys.Clock.wall().ns / 1_000_000_000}"
-        let (code, msg) = run_upgrade(dir, dry_run, rollback, stamp, env_prof)
+        let (code, msg) = run_upgrade(dir, mode, stamp, env_prof)
         std.sys.Stdio.write_out("$msg\n")?
         if code != 0 {
             std.sys.Process.exit(code)
         }
+        return
+    }
+
+    if cmd == "studio" {
+        let project_dir = flag_value(args, "--dir") ?? "."
+        let bind_host = flag_value(args, "--host") ?? "127.0.0.1"
+        let port_raw = flag_value(args, "--port") ?? "7777"
+        let port = std.num.parse_u64(port_raw)?.to_u16()
+        let allowed_origins: Vec<str> = match flag_value(args, "--allowed-origins") {
+            .Some(csv) => {
+                let xs: Vec<str> = []
+                for p in csv.split(",") {
+                    let t = p.trim()
+                    if !t.is_empty() { xs.push(t.clone()) }
+                }
+                xs
+            }
+            .None => [],
+        }
+        let tok_opt: Option<str> = match flag_value(args, "--token") {
+            .Some(t) => .Some(t),
+            .None => env_opt("MUSE_BEARER_TOKEN"),
+        }
+        let bearer_tokens: Vec<muse.mcp.PeerToken> = match tok_opt {
+            .Some(tok) => [muse.mcp.PeerToken { peer_id: "default", token: tok }],
+            .None => [],
+        }
+        let srv_cfg = muse.server.ServerConfig {
+            project_dir,
+            bind_host,
+            port,
+            profile,
+            allowed_origins,
+            allowed_hosts: [],
+            bearer_tokens,
+            auth_policy: muse.mcp.BindAuthPolicy {},
+        }
+        muse.server.serve_studio(srv_cfg, 0)?
         return
     }
 

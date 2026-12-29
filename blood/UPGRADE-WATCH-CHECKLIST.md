@@ -46,7 +46,7 @@
 ### E. Permissions, Concurrency & MCP/HTTP Contract Check
 - [x] Run POSIX ACL preservation suite (`user:<peer>:rwx`, `mask::rwx`, `default:mask::rwx`, unreadable store `EACCES` diagnosis + safe `setfacl` remediation). *(2026-12-29: `musememory-blood doctor` verified `aclMask: "rwx"` healthy and `mask::---` → `DAMAGED` + exact `setfacl` fix + exit code `1`.)*
 - [ ] Verify `memory` store lock (`.lock` / `.lock.reap` nonce + PID stale reap) survives crash/race tests without breaking a live holder.
-- [x] Verify MCP stdio handshake (`initialize`, `tools/list` = exact **12** lean tools, `tools/call`) and Streamable HTTP (`Origin` deny-by-default, `Host` allowlist, bearer auth, `403` preflight). *(2026-12-29: live `musememory-blood mcp` stdio pipe passed `readonly`=7 / `core`=11 / `full`=12, `capture`→`search`→`health` with `structuredContent`; HTTP origin/host/constant-time bearer guard tests pass; live HTTP socket server deferred to Phase 3b.)*
+- [x] Verify MCP stdio handshake (`initialize`, `tools/list` = exact **12** lean tools, `tools/call`) and Streamable HTTP (`Origin` deny-by-default, `Host` allowlist, bearer auth, `403` preflight). *(2026-12-29: live `musememory-blood mcp` stdio pipe passed `readonly`=7 / `core`=11 / `full`=12, `capture`→`search`→`health` with `structuredContent`; live `musememory-blood studio` TCP server verified `403` Origin guard, `201` propose, `200` search, `200` MessagePack export, `200` SSE, and `12`-tool Streamable HTTP `POST /mcp`.)*
 - [ ] Verify all **7 `RO` tools** still refuse to compile if given `FsWrite` / `DbWrite` / `Process` effects.
 - [ ] Verify `memory upgrade --dry-run`, `MUSE_UPGRADE_REEXEC=1`, backup-first migration, checksum/signature check, and zero-loss count + `content_hash` parity.
 
@@ -61,7 +61,7 @@
 
 | Blood Version | Date Checked | Platform | `bsqlite` Status | Crypto Audit | Windows | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `0.0.26` | 2026-12-29 | `linux-x86_64` (`clang 19.1.7`, `lld 19.1.7`) | **GO:** `29/29` native tests pass (Phases 0–3); opened 15.4 MB legacy `v11` DB (`vec0` intact, `3927` memories, 14 ms); 4-proc WAL stress = `1000/1000` rows; `T-501` NULL/arity safe. **Limits:** no `UNINDEXED` FTS5 cols, no `trigram`, creates `memory.db` as `0644` (`mask::r--`) | Unaudited (SHA-256 matches Node; Ed25519 + AES-GCM roundtrip pass; surfaced by `doctor`) | Experimental | `musememory-blood` release binary = **`5.6 MB`** stripped, cold start **`2 ms`**, 12 lean tools + 52 agents; `wasm32` probe = `2,843 B` raw / `1,606 B` gz; `std.sys.write_text` creates `0600` (`mask::---`) → ACL-safe `0o666` pre-creation active |
+| `0.0.26` | 2026-12-29 | `linux-x86_64` (`clang 19.1.7`, `lld 19.1.7`) | **GO:** `30/30` native tests pass (Phases 0–3b); `0` lint warnings; opened 15.4 MB legacy `v11` DB (`vec0` intact, `3927` memories, 14 ms); 4-proc WAL stress = `1000/1000` rows; `T-501` NULL/arity safe. **Limits:** no `UNINDEXED` FTS5 cols, no `trigram`, creates `memory.db` as `0644` (`mask::r--`) | Unaudited (SHA-256 matches Node; Ed25519 + AES-GCM roundtrip pass; surfaced by `doctor`) | Experimental | `musememory-blood` release binary = **`5.9 MB`** stripped (incl. Studio HTTP/SSE + `/mcp`), cold start **`2 ms`**, 12 lean tools + 52 agents; live TCP Studio E2E verified; `wasm32` probe = `2,843 B` raw / `1,606 B` gz; ACL-safe `0o666` pre-creation active |
 
 ---
 
@@ -87,6 +87,7 @@
 - [x] **Zero-downtime `memory doctor --json`** machine-readable health report including Blood compiler/engine version, crypto audit flag, ACL mask status, and migration receipt. *(2026-12-29: shipped in `blood/packages/cli/doctor.blood` and verified on healthy + ACL-damaged temp stores.)*
 
 ### P2 — Website, Playground & Developer Experience
+- [ ] **Pure Blood Studio Dashboard UI upgrade (`muse-design` + `muse-webdev`):** redesign and rebuild the embedded Studio web dashboard in Pure Blood (`blood/packages/server`) using the **`muse-design`** and **`muse-webdev`** skills — professional, responsive layout (desktop/tablet/mobile), semantic BEM + OKLCH tokens, WCAG 2.2 AA contrast & keyboard focus, all 7 UI component states (loading, empty, error, populated, disabled, focus, active), live SSE updates, and modern web engineering best practices.
 - [ ] **Pure Blood SSG (`blood/packages/site`)** replacing Astro across all 7 routes + `llms.txt` / `llms-full.txt` + SVG figures directly from `claims.json`.
 - [ ] **Browser Blood Wasm Playground:** compile real Vibeguard secret scanner + BM25/trigram retrieval + explain breakdown to `.wasm` so visitors test the real engine locally in the browser with zero server calls.
 - [ ] **Interactive benchmark dashboard page** comparing TS/Bun `v3.7.x` vs Pure Blood (cold start, recall p50/p95, RSS, binary size, Wasm gzipped size, 10k hybrid search).

@@ -57,13 +57,13 @@ test "mcp: HTTP guards enforce origin deny-by-default, host allowlist, and const
         PeerToken { peer_id: "alice", token: "tok_alpha_secret" },
         PeerToken { peer_id: "bob", token: "tok_bravo_secret" },
     ]
-    let auth_ok = validate_bearer_auth(.Some("Bearer tok_bravo_secret"), tokens, "0.0.0.0", true, false)
+    let auth_ok = validate_bearer_auth(.Some("Bearer tok_bravo_secret"), tokens, "0.0.0.0", BindAuthPolicy { require_auth: true, allow_insecure_bind: false })
     assert auth_ok.authenticated && auth_ok.peer_id == .Some("bob")
-    let auth_bad = validate_bearer_auth(.Some("Bearer wrong"), tokens, "0.0.0.0", true, false)
+    let auth_bad = validate_bearer_auth(.Some("Bearer wrong"), tokens, "0.0.0.0", BindAuthPolicy { require_auth: true, allow_insecure_bind: false })
     assert !auth_bad.authenticated && auth_bad.status == 401
-    let no_tok_public = validate_bearer_auth(.None, [], "0.0.0.0", false, false)
+    let no_tok_public = validate_bearer_auth(.None, [], "0.0.0.0", BindAuthPolicy {})
     assert !no_tok_public.authenticated && no_tok_public.status == 401
-    let loopback_open = validate_bearer_auth(.None, [], "127.0.0.1", false, false)
+    let loopback_open = validate_bearer_auth(.None, [], "127.0.0.1", BindAuthPolicy {})
     assert loopback_open.authenticated
 }
 
@@ -125,7 +125,21 @@ priv fn run_end_to_end(root: str)
     assert health_out[0].contains("unaudited")
     assert health_out[0].contains("\"memoryCount\":1")
 
-    // 7. Read-only profile rejects destructive tool call
+    // 7. Specialized tools: MessagePack export (wires encode/decode), ADR write/list, preflight guard
+    let adr_res = dispatch_tool_call(
+        ctx,
+        "memory_ops_write",
+        "{\"action\":\"adr_record\",\"title\":\"Use Pure Blood\",\"content\":\"Zero FFI target for musememory v5\"}",
+    )
+    assert !adr_res.is_error()
+    let adr_list_res = dispatch_tool_call(ctx, "memory_knowledge_read", "{\"action\":\"adr_list\"}")
+    assert !adr_list_res.is_error()
+    let pf_block = dispatch_tool_call(ctx, "memory_code_read", "{\"action\":\"preflight_command\",\"command\":\"chmod 0700 .memory\"}")
+    assert !pf_block.is_error()
+    let mp_exp = dispatch_tool_call(ctx, "memory_sync_read", "{\"action\":\"export\",\"format\":\"msgpack\"}")
+    assert !mp_exp.is_error()
+
+    // 8. Read-only profile rejects destructive tool call
     let ro_res = dispatch_tool_call(
         ServerContext { project_dir: root.clone(), profile: .ReadOnly, description_mode: .Full },
         "memory_destructive",
