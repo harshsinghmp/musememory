@@ -1,0 +1,23 @@
+Lock {
+  deps: [
+    LockedDep {
+      name: "bsqlite"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.26"
+      commit: "5e39bf1df33b6f948a10ad29dc8060682bf0233d"
+      hash: "blake3:bfa154fc1d93e5fe45e89a6c3e4e7de5e4746764765cc8b4b2e58fea6792392b"
+      path: "pkg/bsqlite"
+      caps: [.Clock, .Fs, .Stdio]
+    }
+    LockedDep {
+      name: "msgpack"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.26"
+      commit: "5e39bf1df33b6f948a10ad29dc8060682bf0233d"
+      hash: "blake3:9f6e9f17aa3279388a93014560fb2f7000bf4523a7beca1deeff22bd23bac7c5"
+      path: "pkg/msgpack"
+    }
+  ]
+}

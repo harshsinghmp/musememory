@@ -1,0 +1,132 @@
+namespace muse.security
+
+/// Phase 0 verified POSIX ACL-safe modes.
+/// NEVER pass `0o700` or `0o600` (and NEVER call `chmod`) on shared `.memory/` stores:
+/// restrictive modes rewrite the POSIX ACL `mask::` entry and lock out peer agents (`#effective:---`).
+pub const SHARED_DIR_MODE: u32 = 0o775
+pub const SHARED_FILE_MODE: u32 = 0o666
+
+/// Creates `path` (and missing parents) with ACL-compatible mode `0o775`.
+pub fn ensure_shared_dir(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(path)? {
+        return
+    }
+    let parent_res = try std.path.parent(path)
+    if parent_res is .Ok(parent) {
+        if !parent.is_empty() && parent != path && parent != "." && parent != "/" {
+            ensure_shared_dir(parent)?
+        }
+    }
+    if !std.sys.Fs.exists(path)? {
+        let _ = try std.sys.Fs.create_dir_mode(path, SHARED_DIR_MODE)
+        if !std.sys.Fs.exists(path)? {
+            std.sys.Fs.make_dir_all(path)?
+        }
+    }
+}
+
+/// Pre-creates `path` (if missing) using mode `0o666` so the POSIX ACL default mask
+/// (rather than `bsqlite`'s `0644` or `write_text`'s `0600`) controls effective permissions.
+pub fn ensure_shared_file(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent_res = try std.path.parent(path)
+    if parent_res is .Ok(parent) {
+        if !parent.is_empty() && parent != path {
+            ensure_shared_dir(parent)?
+        }
+    }
+    let os_path = std.path.OsPath.from_str(path)
+    let fd = std.sys.Fs.open_mode_os(os_path, .ReadWriteCreate, SHARED_FILE_MODE)?
+    std.sys.Fs.close(move fd)?
+}
+
+/// Pre-creates every file in `paths` with ACL-compatible mode `0o666`.
+pub fn ensure_shared_files(paths: [str]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for p in paths {
+        ensure_shared_file(p)?
+    }
+}
+
+/// Atomically writes `bytes` to `path` using mode `0o666` (ACL-safe, no `0600` mask collapse).
+pub fn write_shared_atomic(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent_res = try std.path.parent(path)
+    if parent_res is .Ok(parent) {
+        if !parent.is_empty() && parent != path {
+            ensure_shared_dir(parent)?
+        }
+    }
+    let af = std.sys.AtomicFile.create(path, SHARED_FILE_MODE)?
+    let w_res = try af.write_all(bytes)
+    match w_res {
+        .Ok(_) => af.commit()?,
+        .Err(e) => {
+            af.abort()
+            fail e
+        }
+    }
+}
+
+/// Atomically writes UTF-8 `text` to `path` with ACL-compatible mode `0o666`.
+pub fn write_shared_text(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    write_shared_atomic(path, std.bytes.of_str(text))?
+}
+
+/// Parsed POSIX ACL health summary for a `.memory/` path.
+@derive(Eq, Show)
+pub struct AclReport {
+    pub path: str
+    pub has_named_acl: bool
+    pub mask: Option<str>
+    pub default_mask: Option<str>
+    pub masked_out_users: Vec<str>
+    pub is_damaged: bool
+}
+
+/// Parses `getfacl -p -n` output and flags any named grant masked down to `#effective:---` or missing `w`.
+pub fn parse_getfacl(path: str, raw: str) -> AclReport {
+    let has_named = false
+    let mask: Option<str> = .None
+    let default_mask: Option<str> = .None
+    let masked_out: Vec<str> = []
+
+    for line in raw.lines() {
+        let trimmed = line.trim()
+        if trimmed.is_empty() || trimmed.starts_with("#") {
+            continue
+        }
+        if trimmed.starts_with("mask::") {
+            mask = .Some(trimmed[6..trimmed.len()].clone())
+        } else if trimmed.starts_with("default:mask::") {
+            default_mask = .Some(trimmed[14..trimmed.len()].clone())
+        } else if trimmed.starts_with("user:") && !trimmed.starts_with("user::") {
+            has_named = true
+            if trimmed.contains("#effective:---") || trimmed.contains("#effective:r--") {
+                let parts = trimmed.split(":")
+                if parts.len() >= 2 {
+                    masked_out.push(parts[1].clone())
+                }
+            }
+        }
+    }
+
+    let damaged = has_named && (!masked_out.is_empty() || mask is .Some("---") || mask is .Some("r--"))
+    AclReport {
+        path: path.clone(),
+        has_named_acl: has_named,
+        mask,
+        default_mask,
+        masked_out_users: move masked_out,
+        is_damaged: damaged,
+    }
+}
+
+/// Formats owner-run safe `setfacl` repair instructions (never uses `chmod` or `chown`).
+pub fn format_acl_remediation(store_path: str, peer_user: str) -> str {
+    """
+    Safe POSIX ACL repair (run as store owner; never tighten shared stores with chmod):
+      setfacl -R -m u:$peer_user:rwX "$store_path"
+      find "$store_path" -type d -exec setfacl -d -m u:$peer_user:rwX {} +
+      find "$store_path" -type d -exec setfacl -m m::rwx {} +
+      find "$store_path" -type f -exec setfacl -m m::rw- {} +
+      find "$store_path" -type d -exec setfacl -d -m m::rwx {} +
+    """
+}

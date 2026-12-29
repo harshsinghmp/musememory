@@ -1,0 +1,281 @@
+namespace muse.storage
+
+/// Errors returned by storage and migration operations.
+@derive(Eq, Show)
+pub enum StoreError {
+    Db { message: str }
+    Io { message: str }
+    BadVersion { found: i64, expected: i64 }
+    ParityFailed { reason: str }
+    Utf8
+}
+
+/// Converts an `Option<str>` to a typed `bsqlite.OwnedVal`.
+pub fn opt_text(v: Option<str>) -> bsqlite.OwnedVal {
+    match v {
+        .Some(s) => bsqlite.OwnedVal.text(s),
+        .None => bsqlite.OwnedVal.Null,
+    }
+}
+
+/// Converts an `Option<i64>` to a typed `bsqlite.OwnedVal`.
+pub fn opt_i64(v: Option<i64>) -> bsqlite.OwnedVal {
+    match v {
+        .Some(n) => bsqlite.OwnedVal.Int(n),
+        .None => bsqlite.OwnedVal.Null,
+    }
+}
+
+/// Converts an `Option<f64>` to a typed `bsqlite.OwnedVal`.
+pub fn opt_f64(v: Option<f64>) -> bsqlite.OwnedVal {
+    match v {
+        .Some(n) => bsqlite.OwnedVal.Real(n),
+        .None => bsqlite.OwnedVal.Null,
+    }
+}
+
+/// Clones a `bsqlite.OwnedVal` returned from a `RowSet` cell for parameterized re-insertion.
+pub fn clone_val(v: view bsqlite.OwnedVal) -> bsqlite.OwnedVal {
+    if v.is_null() {
+        return bsqlite.OwnedVal.Null
+    }
+    if v.as_i64() is .Some(n) {
+        return bsqlite.OwnedVal.Int(n)
+    }
+    if v.as_f64() is .Some(f) {
+        return bsqlite.OwnedVal.Real(f)
+    }
+    if v.as_str() is .Some(s) {
+        return bsqlite.OwnedVal.text(s)
+    }
+    if v.as_blob() is .Some(b) {
+        return bsqlite.OwnedVal.blob(b)
+    }
+    if v.as_bool() is .Some(bv) {
+        return bsqlite.OwnedVal.bool(bv)
+    }
+    bsqlite.OwnedVal.Null
+}
+
+/// Reads an `i64` scalar cell from `rows` (defaulting to `0` if missing or NULL).
+pub fn row_i64(rows: bsqlite.RowSet, row: u64, col: u64) -> i64 {
+    match rows.cell(row, col) {
+        .Some(v) => v.as_i64() ?? 0,
+        .None => 0,
+    }
+}
+
+/// Reads a `str` cell from `rows` (defaulting to `""` if missing or NULL).
+pub fn row_str(rows: bsqlite.RowSet, row: u64, col: u64) -> str {
+    match rows.cell(row, col) {
+        .Some(v) => (v.as_str() ?? "").clone(),
+        .None => "",
+    }
+}
+
+/// Pre-creates `db_path` and its `-wal`/`-shm` sidecars with ACL-safe mode `0o666`
+/// before opening with `bsqlite`, preventing `0644` mask collapse on shared stores.
+pub fn prepare_acl_db_files(db_path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let wal_path = "${db_path}-wal"
+    let shm_path = "${db_path}-shm"
+    let paths: [str; 3] = [db_path.clone(), wal_path, shm_path]
+    muse.security.ensure_shared_files(paths)?
+}
+
+/// Opens a writable Blood-native `v1` database with ACL-safe file pre-creation,
+/// WAL mode, `busy_timeout = 5000ms`, foreign keys, and Blood-native `v1` schema.
+pub fn open_native_rw_db(db_path: str) -> bsqlite.Database
+    needs { std.sys.Fs }
+    fails { bsqlite.Error, std.sys.IoError }
+{
+    prepare_acl_db_files(db_path)?
+    let db = bsqlite.Database.open_rw(db_path)?
+    let init_res = try init_native_schema(mut db)
+    match init_res {
+        .Ok(_) => db,
+        .Err(e) => {
+            db.close()
+            fail e
+        }
+    }
+}
+
+/// Opens an existing database read-only (never modifies files or sidecars).
+pub fn open_ro_db(db_path: str) -> bsqlite.Database
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    bsqlite.Database.open(db_path)?
+}
+
+/// Applies WAL, `busy_timeout`, Blood-native `v1` schema DDL, and `user_version = 1001`.
+pub fn init_native_schema(mut db: bsqlite.Database)
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let _ = db.query("PRAGMA journal_mode = WAL")?
+    let _ = db.query("PRAGMA busy_timeout = 5000")?
+    let _ = db.query("PRAGMA foreign_keys = ON")?
+    for stmt in muse.core.native_schema_statements() {
+        let _ = db.exec(stmt)?
+    }
+    let uv = muse.core.BLOOD_SCHEMA_VERSION
+    let _ = db.query("PRAGMA user_version = $uv")?
+}
+
+/// Inserts or replaces a `MemoryRecord` and updates `memories_fts` for `rowid`.
+pub fn upsert_memory(mut db: bsqlite.Database, rec: muse.core.MemoryRecord)
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let params: Vec<bsqlite.OwnedVal> = [
+        bsqlite.OwnedVal.text(rec.id),
+        bsqlite.OwnedVal.text(rec.title),
+        bsqlite.OwnedVal.text(rec.content),
+        bsqlite.OwnedVal.text(rec.project),
+        bsqlite.OwnedVal.text(rec.mem_type),
+        bsqlite.OwnedVal.text(rec.status),
+        bsqlite.OwnedVal.text(rec.tags),
+        opt_f64(rec.salience),
+        opt_i64(rec.reinforcement),
+        opt_text(rec.session_id),
+        opt_text(rec.due_at),
+        opt_text(rec.expires_at),
+        opt_text(rec.valid_from),
+        opt_text(rec.valid_to),
+        bsqlite.OwnedVal.Int(rec.valid_to_exact),
+        opt_text(rec.src_ts),
+        opt_text(rec.linked_memory_ids),
+        opt_text(rec.supersedes_id),
+        opt_text(rec.conflicts_with_id),
+        opt_text(rec.mem_path),
+        opt_text(rec.last_accessed_at),
+        opt_i64(rec.access_count),
+        bsqlite.OwnedVal.Real(rec.decay_score),
+        bsqlite.OwnedVal.text(rec.data_json),
+        bsqlite.OwnedVal.text(rec.created_at),
+        bsqlite.OwnedVal.text(rec.updated_at),
+        opt_text(rec.deleted_at),
+        opt_text(rec.deleted_by),
+        opt_text(rec.idempotency_key),
+        opt_text(rec.content_hash),
+    ]
+    let _ = db.exec_params(
+        """
+        INSERT OR REPLACE INTO memories (
+            id, title, content, project, type, status, tags,
+            salience, reinforcement, session_id, due_at, expires_at,
+            valid_from, valid_to, valid_to_exact, src_ts,
+            linked_memory_ids, supersedes_id, conflicts_with_id,
+            mem_path, last_accessed_at, access_count, decay_score,
+            data, created_at, updated_at, deleted_at, deleted_by,
+            idempotency_key, content_hash
+        ) VALUES (
+            ?, ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?, ?, ?,
+            ?, ?
+        )
+        """,
+        params,
+    )?
+}
+
+/// Rebuilds the Blood-native `memories_fts` index from scratch from `memories`.
+/// Note: `bsqlite 0.1.0` does not implement `DELETE FROM <ext-content>` or
+/// `VALUES('rebuild')`, so we drop & recreate the virtual table cleanly.
+pub fn rebuild_fts(mut db: bsqlite.Database) -> u64
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let _ = db.exec("DROP TABLE IF EXISTS memories_fts")?
+    let _ = db.exec(
+        """
+        CREATE VIRTUAL TABLE memories_fts USING fts5(
+            title,
+            content,
+            tags,
+            content='memories',
+            content_rowid='rowid',
+            tokenize='porter unicode61'
+        )
+        """,
+    )?
+    let _ = db.exec("INSERT INTO memories_fts(rowid, title, content, tags) SELECT rowid, title, content, tags FROM memories")?
+    let rows = db.query("SELECT count(*) FROM memories")?
+    row_i64(rows, 0, 0).to_u64()
+}
+
+/// Single FTS5 BM25 search hit returned from `search_fts`.
+@derive(Eq, Show)
+pub struct FtsHit {
+    pub id: str
+    pub title: str
+    pub project: str
+    pub score: f64
+}
+
+/// Searches `memories_fts` using weighted `bm25()` (title=4, content=2, tags=1)
+/// and joins back to `memories` on `rowid` (no `UNINDEXED` column required).
+pub fn search_fts(mut db: bsqlite.Database, query: str, limit: u64) -> Vec<FtsHit>
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let params: Vec<bsqlite.OwnedVal> = [
+        bsqlite.OwnedVal.text(query),
+        bsqlite.OwnedVal.Int(limit.to_i64()),
+    ]
+    let rows = db.query_params(
+        """
+        SELECT m.id, m.title, m.project, bm25(memories_fts, 4.0, 2.0, 1.0) AS score
+        FROM memories_fts
+        JOIN memories m ON m.rowid = memories_fts.rowid
+        WHERE memories_fts MATCH ?1
+        ORDER BY score
+        LIMIT ?2
+        """,
+        params,
+    )?
+    let out: Vec<FtsHit> = []
+    for i in 0..rows.len() {
+        let id = row_str(rows, i, 0)
+        let title = row_str(rows, i, 1)
+        let project = row_str(rows, i, 2)
+        let score = match rows.cell(i, 3) {
+            .Some(v) => v.as_f64() ?? 0.0,
+            .None => 0.0,
+        }
+        out.push(FtsHit { id, title, project, score })
+    }
+    out
+}
+
+priv fn count_table(mut db: bsqlite.Database, table: str) -> u64
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let rows = db.query("SELECT count(*) FROM $table")?
+    row_i64(rows, 0, 0).to_u64()
+}
+
+/// Counts rows across all 10 learned-memory tables (used for zero-loss migration parity checks).
+pub fn read_table_counts(mut db: bsqlite.Database) -> muse.core.TableCounts
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    muse.core.TableCounts {
+        memories: count_table(mut db, "memories")?,
+        cases: count_table(mut db, "cases")?,
+        conflicts: count_table(mut db, "conflicts")?,
+        context_originals: count_table(mut db, "context_originals")?,
+        contradiction_flags: count_table(mut db, "contradiction_flags")?,
+        embed_pipeline: count_table(mut db, "embed_pipeline")?,
+        fact_provenance: count_table(mut db, "fact_provenance")?,
+        knowledge_statements: count_table(mut db, "knowledge_statements")?,
+        memory_embeddings: count_table(mut db, "memory_embeddings")?,
+        outbox: count_table(mut db, "outbox")?,
+    }
+}

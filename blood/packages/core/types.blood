@@ -1,0 +1,214 @@
+namespace muse.core
+
+/// Forward-only 7-state memory lifecycle matching `musememory` `v4.0+`.
+@derive(Copy, Eq, Hash, Show)
+pub enum MemoryStatus {
+    Candidate
+    Confirmed
+    Superseded
+    Stale
+    Rejected
+    Conflicted
+    Archived
+}
+
+pub fn MemoryStatus.parse(raw: str) -> MemoryStatus {
+    if raw == "confirmed" {
+        .Confirmed
+    } else if raw == "superseded" {
+        .Superseded
+    } else if raw == "stale" {
+        .Stale
+    } else if raw == "rejected" {
+        .Rejected
+    } else if raw == "conflicted" {
+        .Conflicted
+    } else if raw == "archived" || raw == "tombstoned" {
+        .Archived
+    } else {
+        .Candidate
+    }
+}
+
+pub fn MemoryStatus.as_str(s: MemoryStatus) -> str {
+    match s {
+        .Candidate => "candidate",
+        .Confirmed => "confirmed",
+        .Superseded => "superseded",
+        .Stale => "stale",
+        .Rejected => "rejected",
+        .Conflicted => "conflicted",
+        .Archived => "archived",
+    }
+}
+
+/// Core memory record classification.
+@derive(Copy, Eq, Hash, Show)
+pub enum MemoryType {
+    Fact
+    Decision
+    Pattern
+    Pitfall
+    Preference
+    Constraint
+    Observation
+    Adr
+    Playbook
+    Other
+}
+
+pub fn MemoryType.parse(raw: str) -> MemoryType {
+    if raw == "fact" {
+        .Fact
+    } else if raw == "decision" {
+        .Decision
+    } else if raw == "pattern" {
+        .Pattern
+    } else if raw == "pitfall" || raw == "negative" {
+        .Pitfall
+    } else if raw == "preference" {
+        .Preference
+    } else if raw == "constraint" {
+        .Constraint
+    } else if raw == "observation" {
+        .Observation
+    } else if raw == "adr" {
+        .Adr
+    } else if raw == "playbook" {
+        .Playbook
+    } else {
+        .Other
+    }
+}
+
+pub fn MemoryType.as_str(t: MemoryType) -> str {
+    match t {
+        .Fact => "fact",
+        .Decision => "decision",
+        .Pattern => "pattern",
+        .Pitfall => "pitfall",
+        .Preference => "preference",
+        .Constraint => "constraint",
+        .Observation => "observation",
+        .Adr => "adr",
+        .Playbook => "playbook",
+        .Other => "other",
+    }
+}
+
+/// Safety class for the lean 12-tool MCP contract.
+@derive(Copy, Eq, Hash, Show)
+pub enum ToolSafety {
+    ReadOnly
+    Write
+    Destructive
+}
+
+/// The 3 forward-only MCP profiles (`readonly`: 7, `core`: 11, `full`: 12).
+@derive(Copy, Eq, Hash, Show)
+pub enum Profile {
+    ReadOnly
+    Core
+    Full
+}
+
+pub fn Profile.parse(raw: str) -> Option<Profile> {
+    if raw == "readonly" {
+        .Some(.ReadOnly)
+    } else if raw == "core" {
+        .Some(.Core)
+    } else if raw == "full" {
+        .Some(.Full)
+    } else {
+        .None
+    }
+}
+
+pub fn Profile.as_str(p: Profile) -> str {
+    match p {
+        .ReadOnly => "readonly",
+        .Core => "core",
+        .Full => "full",
+    }
+}
+
+/// Metadata descriptor for one lean MCP tool.
+pub struct ToolSpec {
+    pub name: str
+    pub safety: ToolSafety
+    pub summary: str
+}
+
+/// Returns the exact 12 lean read/write-separated tools carried from `dev` (#667).
+pub fn lean_tools() -> Vec<ToolSpec> {
+    [
+        ToolSpec { name: "memory_context", safety: .ReadOnly, summary: "Read-only context, search, recall, read, query, and recovery." },
+        ToolSpec { name: "memory_code_read", safety: .ReadOnly, summary: "Read-only code intelligence, anchors, drift, rationale, and preflight." },
+        ToolSpec { name: "memory_knowledge_read", safety: .ReadOnly, summary: "Read-only wiki, entities, PageIndex, ADRs, and playbooks." },
+        ToolSpec { name: "memory_state_read", safety: .ReadOnly, summary: "Read-only CURRENT, compaction check, USER, CORE, and settings." },
+        ToolSpec { name: "memory_provenance_read", safety: .ReadOnly, summary: "Read-only sources, claims, freezes, prompts, and loop status." },
+        ToolSpec { name: "memory_verify", safety: .ReadOnly, summary: "Read-only audit, validate, health, ROI, describe, and profiles." },
+        ToolSpec { name: "memory_sync_read", safety: .ReadOnly, summary: "Read-only sync broadcast/status, mesh queries, and export." },
+        ToolSpec { name: "memory_capture", safety: .Write, summary: "Write entries, negative lessons, observations, harvests, and verify." },
+        ToolSpec { name: "memory_lifecycle_write", safety: .Write, summary: "Write lifecycle transitions, consolidation, rollup, and distill." },
+        ToolSpec { name: "memory_state_write", safety: .Write, summary: "Write CURRENT, checkpoints, handoffs, USER, CORE, and settings." },
+        ToolSpec { name: "memory_ops_write", safety: .Write, summary: "Write graph/wiki/anchor/ledger/sync/mesh/migrate/connect ops." },
+        ToolSpec { name: "memory_destructive", safety: .Destructive, summary: "Destructive isolated gate: delete, forget, restore, import, prune." },
+    ]
+}
+
+/// Filters the 12 lean tools to those permitted under `profile`.
+pub fn tools_for_profile(profile: Profile) -> Vec<ToolSpec> {
+    let all = lean_tools()
+    let out: Vec<ToolSpec> = []
+    for spec in all {
+        let keep = match profile {
+            .ReadOnly => spec.safety is .ReadOnly,
+            .Core => !(spec.safety is .Destructive),
+            .Full => true,
+        }
+        if keep {
+            out.push(ToolSpec {
+                name: spec.name.clone(),
+                safety: spec.safety,
+                summary: spec.summary.clone(),
+            })
+        }
+    }
+    out
+}
+
+/// Complete memory record preserved across TS `v11` → Blood `v1` migration.
+@derive(Eq, Show)
+pub struct MemoryRecord {
+    pub id: str
+    pub title: str
+    pub content: str
+    pub project: str
+    pub mem_type: str
+    pub status: str
+    pub tags: str = ""
+    pub salience: Option<f64> = .None
+    pub reinforcement: Option<i64> = .None
+    pub session_id: Option<str> = .None
+    pub due_at: Option<str> = .None
+    pub expires_at: Option<str> = .None
+    pub valid_from: Option<str> = .None
+    pub valid_to: Option<str> = .None
+    pub valid_to_exact: i64 = 0
+    pub src_ts: Option<str> = .None
+    pub linked_memory_ids: Option<str> = .None
+    pub supersedes_id: Option<str> = .None
+    pub conflicts_with_id: Option<str> = .None
+    pub mem_path: Option<str> = .None
+    pub last_accessed_at: Option<str> = .None
+    pub access_count: Option<i64> = .None
+    pub decay_score: f64 = 1.0
+    pub data_json: str = "{}"
+    pub created_at: str
+    pub updated_at: str
+    pub deleted_at: Option<str> = .None
+    pub deleted_by: Option<str> = .None
+    pub idempotency_key: Option<str> = .None
+    pub content_hash: Option<str> = .None
+}

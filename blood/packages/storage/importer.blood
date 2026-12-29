@@ -1,0 +1,273 @@
+namespace muse.storage
+
+priv fn copy_table_rows(
+    mut src: bsqlite.Database,
+    mut dst: bsqlite.Database,
+    select_sql: str,
+    insert_sql: str,
+) -> u64 needs { std.sys.Fs } fails { bsqlite.Error } {
+    let rows = src.query(select_sql)?
+    for i in 0..rows.len() {
+        let .Some(row) = rows.get(i) else { continue }
+        let params: Vec<bsqlite.OwnedVal> = []
+        for c in 0..row.vals.len() {
+            match row.vals.get_view(c) {
+                .Some(v) => params.push(clone_val(v)),
+                .None => params.push(bsqlite.OwnedVal.Null),
+            }
+        }
+        let _ = dst.exec_params(insert_sql, params)?
+    }
+    rows.len()
+}
+
+priv fn read_content_hashes(mut db: bsqlite.Database) -> Vec<str>
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let rows = db.query("SELECT content_hash FROM memories WHERE content_hash IS NOT NULL ORDER BY content_hash")?
+    let out: Vec<str> = []
+    for i in 0..rows.len() {
+        out.push(row_str(rows, i, 0))
+    }
+    out
+}
+
+priv fn run_import_body(
+    mut src: bsqlite.Database,
+    mut dst: bsqlite.Database,
+    target_db_path: str,
+    staging_db_path: str,
+    backup_dir: str,
+    backup_files: u64,
+) -> muse.core.MigrationReport needs { std.sys.Fs } fails { bsqlite.Error } {
+    let uv_rows = src.query("PRAGMA user_version")?
+    let src_version = row_i64(uv_rows, 0, 0)
+    if src_version != muse.core.LEGACY_SQLITE_VERSION {
+        let parity = muse.core.ParityResult {
+            passed: false,
+            source_version: src_version,
+            target_version: muse.core.BLOOD_SCHEMA_VERSION,
+            source_counts: muse.core.TableCounts {},
+            target_counts: muse.core.TableCounts {},
+            missing_hashes: 0,
+            extra_hashes: 0,
+            reason: "expected legacy sqlite user_version=11, found $src_version",
+        }
+        return muse.core.MigrationReport {
+            backup_dir: backup_dir.clone(),
+            backup_files,
+            staging_db_path: staging_db_path.clone(),
+            target_db_path: target_db_path.clone(),
+            fts_indexed: 0,
+            parity,
+        }
+    }
+
+    init_native_schema(mut dst)?
+
+    let src_counts = read_table_counts(mut src)?
+
+    // 1. Memories (all 29 legacy columns preserved verbatim + tags column initialized to '')
+    let _ = copy_table_rows(
+        mut src,
+        mut dst,
+        """
+        SELECT
+            id, title, content, project, type, status, '',
+            salience, reinforcement, session_id, due_at, expires_at,
+            valid_from, valid_to, valid_to_exact, src_ts,
+            linked_memory_ids, supersedes_id, conflicts_with_id,
+            mem_path, last_accessed_at, access_count, decay_score,
+            data, created_at, updated_at, deleted_at, deleted_by,
+            idempotency_key, content_hash
+        FROM memories
+        """,
+        """
+        INSERT OR REPLACE INTO memories (
+            id, title, content, project, type, status, tags,
+            salience, reinforcement, session_id, due_at, expires_at,
+            valid_from, valid_to, valid_to_exact, src_ts,
+            linked_memory_ids, supersedes_id, conflicts_with_id,
+            mem_path, last_accessed_at, access_count, decay_score,
+            data, created_at, updated_at, deleted_at, deleted_by,
+            idempotency_key, content_hash
+        ) VALUES (
+            ?, ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?, ?, ?,
+            ?, ?
+        )
+        """,
+    )?
+
+    // 2. Cases
+    let _ = copy_table_rows(
+        mut src,
+        mut dst,
+        "SELECT id, title, memory_ids, observations, conclusion, unresolved, status, created_at, updated_at FROM cases",
+        "INSERT OR REPLACE INTO cases (id, title, memory_ids, observations, conclusion, unresolved, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )?
+
+    // 3. Conflicts
+    let _ = copy_table_rows(
+        mut src,
+        mut dst,
+        "SELECT id, memory_a_id, memory_b_id, status, conflict_type, confidence, reason, detected_at, resolved_at, resolution_strategy, resolved_by, data, created_at, updated_at FROM conflicts",
+        "INSERT OR REPLACE INTO conflicts (id, memory_a_id, memory_b_id, status, conflict_type, confidence, reason, detected_at, resolved_at, resolution_strategy, resolved_by, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )?
+
+    // 4. Context originals
+    let _ = copy_table_rows(
+        mut src,
+        mut dst,
+        "SELECT handle, content_hash, bytes, created_at, expires_at, renewed_at, project, source, shown, secret, contract_level, contract, note, content, content_path FROM context_originals",
+        "INSERT OR REPLACE INTO context_originals (handle, content_hash, bytes, created_at, expires_at, renewed_at, project, source, shown, secret, contract_level, contract, note, content, content_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )?
+
+    // 5. Contradiction flags
+    let _ = copy_table_rows(
+        mut src,
+        mut dst,
+        "SELECT id, id_a, id_b, status, shared_terms, negation_differs, reason, created_at, reviewed_at FROM contradiction_flags",
+        "INSERT OR REPLACE INTO contradiction_flags (id, id_a, id_b, status, shared_terms, negation_differs, reason, created_at, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )?
+
+    // 6. Embed pipeline
+    let _ = copy_table_rows(
+        mut src,
+        mut dst,
+        "SELECT fingerprint, model, dims, endpoint, updated_at FROM embed_pipeline",
+        "INSERT OR REPLACE INTO embed_pipeline (fingerprint, model, dims, endpoint, updated_at) VALUES (?, ?, ?, ?, ?)",
+    )?
+
+    // 7. Fact provenance
+    let _ = copy_table_rows(
+        mut src,
+        mut dst,
+        "SELECT id, memory_id, entity, relation, target, scope, source, session_id, confidence, data, created_at, valid_from, valid_to FROM fact_provenance",
+        "INSERT OR REPLACE INTO fact_provenance (id, memory_id, entity, relation, target, scope, source, session_id, confidence, data, created_at, valid_from, valid_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )?
+
+    // 8. Knowledge statements
+    let _ = copy_table_rows(
+        mut src,
+        mut dst,
+        "SELECT id, memory_id, project, source_platform, ingestion_method, source_hash, statement, masked_excerpt, status, sensitivity, version, created_at, reviewed_at, updated_at FROM knowledge_statements",
+        "INSERT OR REPLACE INTO knowledge_statements (id, memory_id, project, source_platform, ingestion_method, source_hash, statement, masked_excerpt, status, sensitivity, version, created_at, reviewed_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )?
+
+    // 9. Memory embeddings
+    let _ = copy_table_rows(
+        mut src,
+        mut dst,
+        "SELECT id, vector, dims FROM memory_embeddings",
+        "INSERT OR REPLACE INTO memory_embeddings (id, vector, dims) VALUES (?, ?, ?)",
+    )?
+
+    // 10. Outbox
+    let _ = copy_table_rows(
+        mut src,
+        mut dst,
+        "SELECT id, entry_id, operation, payload, status, idempotency_key, auto_replay, attempts, last_attempt_at, locked_at, error, created_at, updated_at FROM outbox",
+        "INSERT OR REPLACE INTO outbox (id, entry_id, operation, payload, status, idempotency_key, auto_replay, attempts, last_attempt_at, locked_at, error, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )?
+
+    // Rebuild Blood-native FTS5 index from scratch (no legacy UNINDEXED column)
+    let fts_indexed = rebuild_fts(mut dst)?
+
+    // Write Blood store metadata marker
+    let _ = dst.exec("INSERT OR REPLACE INTO store_meta (key, value) VALUES ('engine', 'blood')")?
+    let _ = dst.exec("INSERT OR REPLACE INTO store_meta (key, value) VALUES ('format_version', '1')")?
+    let _ = dst.exec("INSERT OR REPLACE INTO store_meta (key, value) VALUES ('migrated_from', 'sqlite-v11')")?
+
+    // Post-migration zero-loss verification gate
+    let dst_counts = read_table_counts(mut dst)?
+    let counts_ok = muse.core.TableCounts.matches(src_counts, dst_counts)
+    let src_hashes = read_content_hashes(mut src)?
+    let dst_hashes = read_content_hashes(mut dst)?
+    let (missing_hashes, extra_hashes) = muse.core.compare_hash_sets(src_hashes, dst_hashes)
+    let passed = counts_ok && missing_hashes == 0 && extra_hashes == 0
+    let reason = if passed {
+        "ok"
+    } else if !counts_ok {
+        "table row count mismatch between legacy v11 source and Blood v1 staging DB"
+    } else {
+        "content_hash mismatch: missing=$missing_hashes extra=$extra_hashes"
+    }
+
+    let parity = muse.core.ParityResult {
+        passed,
+        source_version: src_version,
+        target_version: muse.core.BLOOD_SCHEMA_VERSION,
+        source_counts: src_counts,
+        target_counts: dst_counts,
+        missing_hashes,
+        extra_hashes,
+        reason,
+    }
+
+    muse.core.MigrationReport {
+        backup_dir: backup_dir.clone(),
+        backup_files,
+        staging_db_path: staging_db_path.clone(),
+        target_db_path: target_db_path.clone(),
+        fts_indexed,
+        parity,
+    }
+}
+
+/// Runs the full backup-first, one-way, non-destructive `v11` → Blood `v1` store migration.
+/// On parity failure, the staging DB is removed and both the backup and legacy DB stay intact.
+pub fn migrate_v11_store(
+    memory_dir: str,
+    backup_stamp: str,
+    target_db_name: str,
+) -> muse.core.MigrationReport
+    needs { std.sys.Fs }
+    fails { bsqlite.Error, std.sys.IoError, std.Malformed }
+{
+    let (backup_dir, backup_files) = create_backup_snapshot(memory_dir, backup_stamp)?
+    let legacy_db_path = std.path.join(memory_dir, "memory.db")
+    let staging_db_path = std.path.join(memory_dir, ".memory.blood.staging.db")
+    let target_db_path = std.path.join(memory_dir, target_db_name)
+
+    // Pre-create staging DB and sidecars with ACL-safe 0o666 mode before opening.
+    prepare_acl_db_files(staging_db_path)?
+
+    let src = bsqlite.Database.open(legacy_db_path)?
+    let dst_res = try bsqlite.Database.open_rw(staging_db_path)
+    let dst = match dst_res {
+        .Ok(d) => d,
+        .Err(e) => {
+            src.close()
+            fail e
+        }
+    }
+
+    let report_res = try run_import_body(
+        mut src,
+        mut dst,
+        target_db_path,
+        staging_db_path,
+        backup_dir,
+        backup_files,
+    )
+    dst.close()
+    src.close()
+    let report = report_res?
+
+    if !report.parity.passed {
+        if std.sys.Fs.exists(staging_db_path)? {
+            std.sys.Fs.remove(staging_db_path)?
+        }
+        return report
+    }
+
+    // Swap verified staging DB into target path (leaves legacy backup intact for rollback).
+    std.sys.Fs.rename(staging_db_path, target_db_path)?
+    report
+}

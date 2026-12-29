@@ -1,0 +1,5 @@
+Package {
+    name: "muse.security"
+    version: "0.1.0"
+    caps: [.Fs, .Random, .Process, .Env]
+}

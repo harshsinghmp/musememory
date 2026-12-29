@@ -1,0 +1,73 @@
+namespace muse.security
+
+/// Explicit security audit notice surfaced by `memory doctor` until Blood's crypto
+/// modules complete an external security audit.
+pub const CRYPTO_AUDIT_STATUS: str = "unaudited (blood 0.0.26 std.crypto)"
+
+/// Lowercase hex encoding helper propagating UTF-8 validation cleanly.
+pub fn hex_encode(bytes: [u8]) -> str fails { std.Malformed } {
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.with_capacity(bytes.len() * 2)
+    for b in bytes {
+        out.push_byte(digits.byte((b >> 4).to_u64()))
+        out.push_byte(digits.byte((b & 0x0f).to_u64()))
+    }
+    out.to_str()?
+}
+
+/// Computes SHA-256 hex digest matching Node/OpenSSL/Rust byte-for-byte.
+pub fn sha256_hex(bytes: [u8]) -> str fails { std.Malformed } {
+    hex_encode(std.crypto.sha256(bytes))?
+}
+
+/// Computes SHA-256 hex digest of a UTF-8 string.
+pub fn sha256_text_hex(text: str) -> str fails { std.Malformed } {
+    sha256_hex(std.bytes.of_str(text))?
+}
+
+/// Constant-time byte-slice equality check for bearer tokens and MAC checks.
+pub fn constant_time_eq(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    let diff: u8 = 0
+    for i in 0..a.len() {
+        diff = diff | (a[i] ^ b[i])
+    }
+    diff == 0
+}
+
+/// Generates a fresh 32-byte Ed25519 signing seed from OS entropy.
+pub fn ed25519_keygen() -> [u8; 32] needs { std.sys.Random } fails { std.os.Errno } {
+    std.crypto.ed25519_keygen()?
+}
+
+/// Signs raw bytes with a 32-byte Ed25519 seed.
+pub fn ed25519_sign(seed: [u8; 32], message: [u8]) -> [u8; 64] {
+    std.crypto.ed25519_sign_bytes(seed, message)
+}
+
+/// Verifies an Ed25519 signature.
+pub fn ed25519_verify(pubkey: [u8; 32], message: [u8], signature: [u8]) -> bool {
+    std.crypto.ed25519_verify_bytes(pubkey, message, signature) is .Valid
+}
+
+/// Seals plaintext using AES-256-GCM (append ciphertext + 16-byte tag into `out`).
+pub fn aead_seal(
+    key: [u8; 32],
+    nonce: [u8; 12],
+    aad: [u8],
+    plain: [u8],
+    mut out: std.bytes.Bytes,
+) fails { std.crypto.AeadError } {
+    std.crypto.aes_gcm_seal(key, nonce, aad, plain, mut out)?
+}
+
+/// Opens an AES-256-GCM sealed payload into `out`.
+pub fn aead_open(
+    key: [u8; 32],
+    nonce: [u8; 12],
+    aad: [u8],
+    sealed: [u8],
+    mut out: std.bytes.Bytes,
+) fails { std.crypto.AeadError } {
+    std.crypto.aes_gcm_open(key, nonce, aad, sealed, mut out)?
+}

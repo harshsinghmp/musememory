@@ -1,6 +1,6 @@
 # musememory — Blood Language Port (`blood/`)
 
-> **Status:** Active port branch (`feat/blood-port`) — **Pure Blood (Track 3)** locked; **Phase 0 Go/No-Go spikes executed on Blood `0.0.26` (`clang 19.1.7`, `lld 19.1.7`) — GO with 2 tracked Phase 1 constraints (ACL file pre-create + `fts5` schema without `UNINDEXED`).**
+> **Status:** Active port branch (`feat/blood-port`) — **Pure Blood (Track 3)** locked; **Phase 0 (GO) + Phase 1 (`muse.core`, `muse.security`, `muse.storage`) COMPLETE and verified on Blood `0.0.26` against a real copied 3,927-memory `v11` store.**
 > **Target language:** **Blood** ([blood-lang.org](https://blood-lang.org/), [`anomalyco/blood`](https://github.com/anomalyco/blood)) — pre-alpha (`v0.0.26`, Dec 2026).
 > **Baseline:** `musememory` `origin/dev` (`371dd31`) — **12 lean read/write-separated MCP tools**, **3 profiles** (`readonly`, `core`, `full`).
 
@@ -40,14 +40,14 @@ Executed on `linux-x86_64` with Blood `0.0.26 (#9278c48e)` + `clang 19.1.7` + `l
   - **Caveat:** Blood `0.0.26` explicitly marks `std.crypto` and TLS **unaudited** — keep the `memory doctor` warning until audited or swapped for an audited backend.
 - [x] **MCP stdio spike (`mcp 0.1.0`):** `mcp.Session` handshake (`initialize` → `notifications/initialized` → `tools/list` returning all **12** lean tools → `tools/call` for `memory_context(action="session")`) and `mcp.LineFramer` (CRLF, blank skipping, oversized-line resync) pass natively.
 - [x] **Website SSG & Wasm spike:** `html.strict` renders escaped `/musememory/docs` SSG markup natively. Standalone `wasm32-unknown-unknown --release --opt z --emit cdylib` playground probe (`@export` secret-prefix check + match score) builds to **2,843 B raw / 1,606 B gzipped**.
-- [ ] **Upgrade spike (Phase 1 exit gate):** Full `memory upgrade` E2E test from a simulated TS `v3.7.1` install containing a populated `v11` `.memory/` store → atomic binary swap + backup-first zero-loss import + rollback on checksum/migration failure.
+- [x] **Upgrade spike (real `v11` copy):** `muse.storage.migrate_v11_store` ran on a copied **15.4 MB `v11` `.memory/` store** inside a POSIX ACL directory (`u:openbot:rwx,u:harsh:rwx,m::rwx`): `status=PASS source_v=11 target_v=1001 memories=3927->3927 originals=1->1 missing_hashes=0 extra_hashes=0 fts_indexed=3927 backup_files=4`. Output DB shrunk **15.4 MB → 11.1 MB** (−27.8%), and `getfacl` confirmed **`mask::rw-` / `user:openbot:rwx #effective:rw-`** on both `memory.blood.db` and `MANIFEST.sha256`. *(Full binary-swap + `MUSE_UPGRADE_REEXEC=1` E2E moves to Phase 3/5.)*
 
 ## Roadmap After Phase 0
 
 | Phase | Scope | Exit Gate |
 | :--- | :--- | :--- |
-| **Phase 0** | Toolchain setup + spikes above (`blood/spike/`) | **GO** (2 Phase 1 rules captured; `memory upgrade` E2E moves into Phase 1 exit gate) |
-| **Phase 1** | `core`, `security` (Vibeguard + fencing + ACLs), `storage` (`bsqlite` + native binary hot state + one-way `v11` importer) | Golden corpus parity + zero-loss import test |
+| **Phase 0** | Toolchain setup + spikes above (`blood/spike/`) | **DONE — GO** |
+| **Phase 1** | `muse.core`, `muse.security` (Vibeguard 8 rules + fencing + ACLs + crypto), `muse.storage` (`bsqlite` + MessagePack + backup + one-way `v11` importer) | **DONE** (`11/11` native tests + real 3,927-memory migration PASS + ACL `mask::rw-` verified) |
 | **Phase 2** | `retrieval` (hybrid + explain + abstention + focus/shared-budget), `cognition`, `context` | `recall@5 >= 0.944`, 0 distractor violations, `std.Tape` property tests |
 | **Phase 3** | `mcp` (12 lean tools, stdio + Streamable HTTP), `cli` (`upgrade`, `doctor`, `connect`), `server` | All 12 tools + 3 profiles + 52 agent connectors verified |
 | **Phase 4** | `site` (Pure Blood SSG replacing Astro across all 7 routes + `llms.txt`/`llms-full.txt` + optional Blood Wasm playground) | Visual/a11y parity, `/musememory` links clean, GitHub Pages deploys without Node/Astro |

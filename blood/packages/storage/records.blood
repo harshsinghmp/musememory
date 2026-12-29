@@ -1,0 +1,106 @@
+namespace muse.storage
+
+/// Encodes a `MemoryRecord` into a compact binary MessagePack buffer (replaces eager YAML mirrors).
+pub fn encode_record_msgpack(rec: muse.core.MemoryRecord) -> std.bytes.Bytes fails { msgpack.Error } {
+    let w = msgpack.Writer.with_capacity(rec.content.len() + rec.title.len() + 256)
+    w.write_map_len(12)
+    w.write_str("id")?
+    w.write_str(rec.id)?
+    w.write_str("title")?
+    w.write_str(rec.title)?
+    w.write_str("content")?
+    w.write_str(rec.content)?
+    w.write_str("project")?
+    w.write_str(rec.project)?
+    w.write_str("type")?
+    w.write_str(rec.mem_type)?
+    w.write_str("status")?
+    w.write_str(rec.status)?
+    w.write_str("tags")?
+    w.write_str(rec.tags)?
+    w.write_str("decay_score")?
+    w.write_f64(rec.decay_score)
+    w.write_str("data_json")?
+    w.write_str(rec.data_json)?
+    w.write_str("created_at")?
+    w.write_str(rec.created_at)?
+    w.write_str("updated_at")?
+    w.write_str(rec.updated_at)?
+    w.write_str("content_hash")?
+    match rec.content_hash {
+        .Some(h) => w.write_str(h)?,
+        .None => w.write_nil(),
+    }
+    w.finish_bytes()
+}
+
+/// Decodes a binary MessagePack record produced by `encode_record_msgpack`.
+pub fn decode_record_msgpack(bytes: [u8]) -> muse.core.MemoryRecord fails { msgpack.Error } {
+    let doc = msgpack.Doc.decode(bytes)?
+    let root = doc.root()
+    let id = match doc.get(root, "id") {
+        .Some(n) => (doc.as_str(n) ?? "").clone(),
+        .None => fail msgpack.Error { at: 0, fault: .TypeMismatch { want: .Str, got: .Nil } },
+    }
+    let title = match doc.get(root, "title") {
+        .Some(n) => (doc.as_str(n) ?? "").clone(),
+        .None => "",
+    }
+    let content = match doc.get(root, "content") {
+        .Some(n) => (doc.as_str(n) ?? "").clone(),
+        .None => "",
+    }
+    let project = match doc.get(root, "project") {
+        .Some(n) => (doc.as_str(n) ?? "").clone(),
+        .None => "",
+    }
+    let mem_type = match doc.get(root, "type") {
+        .Some(n) => (doc.as_str(n) ?? "").clone(),
+        .None => "fact",
+    }
+    let status = match doc.get(root, "status") {
+        .Some(n) => (doc.as_str(n) ?? "").clone(),
+        .None => "candidate",
+    }
+    let tags = match doc.get(root, "tags") {
+        .Some(n) => (doc.as_str(n) ?? "").clone(),
+        .None => "",
+    }
+    let decay_score = match doc.get(root, "decay_score") {
+        .Some(n) => doc.as_f64(n) ?? 1.0,
+        .None => 1.0,
+    }
+    let data_json = match doc.get(root, "data_json") {
+        .Some(n) => (doc.as_str(n) ?? "{}").clone(),
+        .None => "{}",
+    }
+    let created_at = match doc.get(root, "created_at") {
+        .Some(n) => (doc.as_str(n) ?? "").clone(),
+        .None => "",
+    }
+    let updated_at = match doc.get(root, "updated_at") {
+        .Some(n) => (doc.as_str(n) ?? "").clone(),
+        .None => "",
+    }
+    let content_hash: Option<str> = match doc.get(root, "content_hash") {
+        .Some(n) => match doc.as_str(n) {
+            .Some(s) => .Some(s.clone()),
+            .None => .None,
+        },
+        .None => .None,
+    }
+    muse.core.MemoryRecord {
+        id,
+        title,
+        content,
+        project,
+        mem_type,
+        status,
+        tags,
+        decay_score,
+        data_json,
+        created_at,
+        updated_at,
+        content_hash,
+    }
+}
