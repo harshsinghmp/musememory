@@ -75,7 +75,6 @@ export const INGEST_TOOL_NAMES: ReadonlySet<string> = new Set([
   "memory_lifecycle",
   "memory_export",
   "memory_import",
-  "confirm_fix",
   "record_session",
   "memory_validate",
   "memory_core",
@@ -188,20 +187,6 @@ export async function handleIngestTool(
     const entries = (a.entries ?? []) as MemoryEntry[];
     const res = importSnapshot(activeStore, { entries }, { overwrite: a.overwrite === true });
     return toolResult(res);
-  }
-  case "confirm_fix": {
-    const parsed = parseRequiredId(a.id);
-    if (!parsed.ok) return parsed.error;
-    const entry = get(activeStore, parsed.id);
-    if (!entry) return toolError(`no entry with id ${parsed.id}`);
-    if (entry.status !== "disputed") return toolError(`entry ${parsed.id} is not disputed`);
-    const updated = confirm(activeStore, entry.id);
-    if (!updated) return toolError(`no entry with id ${parsed.id}`);
-    if (a.resolution) {
-      updated.content = `${updated.content}\n\nResolution: ${String(a.resolution)}`;
-      save(activeStore, updated);
-    }
-    return toolResult(updated);
   }
   case "record_session": {
     const { entry, sessionId } = recordSessionStart(activeStore, String(a.project), a.note ? String(a.note) : undefined);

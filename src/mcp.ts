@@ -172,10 +172,10 @@ export function createServer(targetDir?: string, requestedProfile?: McpProfile):
       capabilities: { tools: {}, resources: {}, prompts: {}, logging: {} },
       instructions: `musememory PROTOCOL:
 You are equipped with musememory, an autonomous persistent cognitive memory system.
-1. SESSION START / FIRST TURN: You MUST call 'get_context' on your very first turn in any conversation or task. This loads the user's role profile (USER.md), active working constraints (CURRENT.md), and relevant past decisions/fixes.
-2. WORKING CONSTRAINTS: When hard constraints, open loops, or project invariants are established or modified, immediately record them to CURRENT.md via 'memory_capture' (type='constraint') or 'memory_current'.
+1. SESSION START / FIRST TURN: You MUST call 'memory_context' (action='session') on your very first turn in any conversation or task. This loads the user's role profile (USER.md), active working constraints (CURRENT.md), and relevant past decisions/fixes.
+2. WORKING CONSTRAINTS: When hard constraints, open loops, or project invariants are established or modified, immediately record them to CURRENT.md via 'memory_capture' (type='constraint') or 'memory_state_write' (action='current').
 3. CONTINUOUS KNOWLEDGE CAPTURE: Whenever you resolve a bug, make an architectural decision, or establish a project convention, immediately call 'memory_capture' to persist it.
-4. RETRIEVAL & VERIFICATION: Call 'search' or 'memory_tree_search' to inspect historical context. Call 'memory_supersede' when replacing outdated knowledge.`,
+4. RETRIEVAL & VERIFICATION: Call 'memory_context' (action='search' or 'tree') to inspect historical context. Call 'memory_lifecycle_write' (action='supersede') when replacing outdated knowledge. Call 'memory_verify' (action='describe', tool=..., sub_action=...) for full per-action parameter schemas.`,
     },
   );
 
