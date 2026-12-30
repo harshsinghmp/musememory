@@ -16,6 +16,9 @@ permissions:
 
 jobs:
   sign:
+    # Legacy TS/Bun SBOM & signing workflow (v3.x only). v4.* releases are
+    # built, signed, and uploaded exclusively by blood-release.yml.
+    if: ${{ !startsWith(github.event.release.tag_name, 'v4.') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
