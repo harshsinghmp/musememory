@@ -249,6 +249,12 @@ Please [open a GitHub issue](https://github.com/harshsinghmp/musememory/issues/n
 
 ---
 
+## Companion: muse-skills
+
+Want ready-made workflows for engineering, design, QA, docs, and delivery that pair directly with your local `.memory/` store? Check out [**muse-skills**](https://github.com/harshsinghmp/muse-skills).
+
+---
+
 ## License
 
 MIT — see [LICENSE](./LICENSE).
