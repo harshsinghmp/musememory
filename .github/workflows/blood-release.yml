@@ -47,6 +47,9 @@ jobs:
             mkdir -p /opt/homebrew/include /opt/homebrew/lib
             ln -sf "$OSSL/include/openssl" /opt/homebrew/include/openssl
             ln -sf "$OSSL/lib/libcrypto."* /opt/homebrew/lib/
+            echo "CPATH=/opt/homebrew/include" >> "$GITHUB_ENV"
+            echo "C_INCLUDE_PATH=/opt/homebrew/include" >> "$GITHUB_ENV"
+            echo "LIBRARY_PATH=/opt/homebrew/lib" >> "$GITHUB_ENV"
           fi
 
       - name: Install Blood toolchain
@@ -56,6 +59,8 @@ jobs:
           echo "Install Blood ${BLOOD_TAG} from pinned release archive (verify SHA-256 before executing)."
           curl -fsSL "https://blood-lang.org/install.sh" -o /tmp/blood-install.sh
           sh /tmp/blood-install.sh
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood toolchain install "${BLOOD_TAG}"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
       - name: Check, test, and build native binary
@@ -82,9 +87,13 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libssl-dev
 
       - name: Install Blood toolchain
+        env:
+          BLOOD_TAG: ${{ inputs.blood_version || '0.0.26' }}
         run: |
           curl -fsSL "https://blood-lang.org/install.sh" -o /tmp/blood-install.sh
           sh /tmp/blood-install.sh
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood toolchain install "${BLOOD_TAG}"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
       - name: Build static site and Wasm playground
