@@ -497,9 +497,130 @@ priv fn handle_ops_write(action: str, args_raw: str, project_dir: str) -> mcp.To
             .Err(e) => mcp.Tool.Result.error(format_store_io_error(link_path, e)),
         }
     }
+    if action == "loop_record" {
+        let entry = (opt_arg_str(args_raw, "text") ?? (opt_arg_str(args_raw, "title") ?? (opt_arg_str(args_raw, "content") ?? ""))).trim().clone()
+        if entry.is_empty() {
+            return mcp.Tool.Result.error("memory_ops_write(action='loop_record') requires 'text', 'title', or 'content'")
+        }
+        if muse.security.has_secret(entry) {
+            return mcp.Tool.Result.error("Vibeguard blocked loop_record: secret detected")
+        }
+        let cur_path = std.path.join(mem_dir, "CURRENT.md")
+        let state = muse.context.parse_current(read_text_if_exists(cur_path))
+        let loops = state.open_loops
+        loops.push(entry.clone())
+        let updated = muse.context.CurrentState {
+            constraints: state.constraints,
+            open_loops: loops,
+            handoff_note: state.handoff_note,
+        }
+        return match try muse.context.save_state_atomic(cur_path, muse.context.render_current(updated)) {
+            .Ok(_) => make_structured_result("Recorded open loop in CURRENT.md", "{\"loop\":${std.json.encode(entry)},\"openLoopCount\":${updated.open_loops.len()}}"),
+            .Err(e) => mcp.Tool.Result.error(format_store_io_error(cur_path, e)),
+        }
+    }
+    if action == "sync_pool" {
+        let sync_dir = std.path.join(mem_dir, "sync")
+        if (try muse.security.ensure_shared_dir(sync_dir)) is .Err(e) {
+            return mcp.Tool.Result.error(format_store_io_error(sync_dir, e))
+        }
+        let payload = match opt_arg_str(args_raw, "content") {
+            .Some(raw) => {
+                if muse.security.has_secret(raw) {
+                    return mcp.Tool.Result.error("Vibeguard blocked sync_pool: secret detected")
+                }
+                raw
+            }
+            .None => {
+                let db = muse.storage.open_native_rw_db(blood_db_path(project_dir)) catch {
+                    std.sys.IoError { path, kind } => return mcp.Tool.Result.error(format_store_io_error(path.clone(), std.sys.IoError { path, kind })),
+                    be => return mcp.Tool.Result.error("Failed to open DB: ${bsqlite.error_text(be)}"),
+                }
+                let snap_res = try muse.storage.export_okf_json(mut db)
+                db.close()
+                match snap_res {
+                    .Ok(s) => s,
+                    .Err(e) => return mcp.Tool.Result.error("sync_pool export failed: ${bsqlite.error_text(e)}"),
+                }
+            }
+        }
+        let pool_path = std.path.join(sync_dir, "pool-$stamp.json")
+        return match try muse.security.write_shared_text(pool_path, payload) {
+            .Ok(_) => make_structured_result("Wrote local sync pool packet $pool_path (${payload.len()} B)", "{\"path\":${std.json.encode(pool_path)},\"bytes\":${payload.len()}}"),
+            .Err(e) => mcp.Tool.Result.error(format_store_io_error(pool_path, e)),
+        }
+    }
     let db = muse.storage.open_native_rw_db(blood_db_path(project_dir)) catch {
         std.sys.IoError { path, kind } => return mcp.Tool.Result.error(format_store_io_error(path.clone(), std.sys.IoError { path, kind })),
         be => return mcp.Tool.Result.error("Failed to open DB: ${bsqlite.error_text(be)}"),
+    }
+    if action == "graph_index" {
+        let rows_res = try db.query("SELECT id, mem_path FROM memories WHERE mem_path IS NOT NULL AND mem_path != '' AND deleted_at IS NULL")
+        let rows = match rows_res {
+            .Ok(r) => r,
+            .Err(e) => {
+                db.close()
+                return mcp.Tool.Result.error("graph_index query failed: ${bsqlite.error_text(e)}")
+            }
+        }
+        let indexed: u64 = 0
+        for i in 0..rows.len() {
+            let mid = muse.storage.row_str(rows, i, 0)
+            let mp = muse.storage.row_str(rows, i, 1)
+            let fid = "graph_${mid}"
+            let params: Vec<bsqlite.OwnedVal> = [
+                bsqlite.OwnedVal.text(fid),
+                bsqlite.OwnedVal.text(mid),
+                bsqlite.OwnedVal.text(mid),
+                bsqlite.OwnedVal.text(mp),
+                bsqlite.OwnedVal.text(stamp),
+            ]
+            if (try db.exec_params("INSERT OR REPLACE INTO fact_provenance (id, memory_id, entity, relation, target, source, created_at) VALUES (?, ?, ?, 'anchored_at', ?, 'graph_index', ?)", params)) is .Ok(_) {
+                indexed += 1
+            }
+        }
+        db.close()
+        return make_structured_result("graph_index: indexed $indexed anchored memory link(s) into fact_provenance", "{\"indexed\":$indexed}")
+    }
+    if action == "pageindex_index" || action == "pageindex_import" {
+        let raw_doc = opt_arg_str(args_raw, "content") ?? (opt_arg_str(args_raw, "text") ?? "")
+        if raw_doc.trim().is_empty() {
+            db.close()
+            return mcp.Tool.Result.error("memory_ops_write(action='$action') requires non-empty 'content' or 'text'")
+        }
+        if muse.security.has_secret(raw_doc) {
+            db.close()
+            return mcp.Tool.Result.error("Vibeguard blocked $action: secret detected")
+        }
+        let title = opt_arg_str(args_raw, "title") ?? "Indexed document"
+        let project = opt_arg_str(args_raw, "project") ?? "default"
+        let put_res = muse.storage.put_original(mut db, mem_dir, "pageindex", project, raw_doc, stamp) catch {
+            std.sys.IoError { path, kind } => { db.close(); return mcp.Tool.Result.error(format_store_io_error(path.clone(), std.sys.IoError { path, kind })) }
+            std.Malformed { .. } => { db.close(); return mcp.Tool.Result.error("$action failed: invalid UTF-8") }
+            be => { db.close(); return mcp.Tool.Result.error("$action failed: ${bsqlite.error_text(be)}") }
+        }
+        db.close()
+        let wiki_dir = std.path.join(mem_dir, "wiki")
+        if (try muse.security.ensure_shared_dir(wiki_dir)) is .Err(e) {
+            return mcp.Tool.Result.error(format_store_io_error(wiki_dir, e))
+        }
+        let headings: Vec<str> = []
+        headings.push("# $title")
+        headings.push("")
+        headings.push("Handle: `${put_res.handle}` (${put_res.bytes} B)")
+        headings.push("")
+        headings.push("## Sections")
+        for line in raw_doc.lines() {
+            let t = line.trim()
+            if t.starts_with("#") {
+                headings.push("- $t")
+            }
+        }
+        let idx_path = std.path.join(wiki_dir, "pageindex-${put_res.handle}.md")
+        return match try muse.security.write_shared_text(idx_path, std.text.join(headings, "\n")) {
+            .Ok(_) => make_structured_result("Local PageIndex stored ${put_res.handle} (${put_res.bytes} B)", "{\"handle\":${std.json.encode(put_res.handle)},\"wikiSlug\":\"pageindex-${put_res.handle}\",\"bytes\":${put_res.bytes},\"sections\":${headings.len() - 5}}"),
+            .Err(e) => mcp.Tool.Result.error(format_store_io_error(idx_path, e)),
+        }
     }
     if action == "freeze_run" {
         let snap_res = try muse.storage.export_okf_json(mut db)
@@ -518,29 +639,6 @@ priv fn handle_ops_write(action: str, args_raw: str, project_dir: str) -> mcp.To
         db.close()
         return make_structured_result("Frozen snapshot ${put_res.handle} (${put_res.bytes} B)", "{\"handle\":${std.json.encode(put_res.handle)},\"bytes\":${put_res.bytes}}")
     }
-    let meta_key = if action == "pageindex_index" || action == "pageindex_import" {
-        "pageindex:$stamp"
-    } else {
-        "$action:$stamp"
-    }
-    let params: Vec<bsqlite.OwnedVal> = [
-        bsqlite.OwnedVal.text(meta_key),
-        bsqlite.OwnedVal.text(args_raw),
-    ]
-    let ins = try db.exec_params("INSERT OR REPLACE INTO store_meta (key, value) VALUES (?, ?)", params)
-    muse.storage.log_audit_event(mem_dir, "ops:$action", meta_key, stamp) catch {
-        std.sys.IoError { path, kind } => {
-            db.close()
-            return mcp.Tool.Result.error(format_store_io_error(path.clone(), std.sys.IoError { path, kind }))
-        }
-        std.Malformed { .. } => {
-            db.close()
-            return mcp.Tool.Result.error("Audit log '$mem_dir/audit.jsonl' contains invalid UTF-8")
-        }
-    }
     db.close()
-    match ins {
-        .Ok(_) => make_structured_result("Executed $action ($meta_key)", "{\"key\":${std.json.encode(meta_key)},\"operation\":${std.json.encode(action)},\"applied\":true}"),
-        .Err(e) => mcp.Tool.Result.error("Failed to execute $action: ${bsqlite.error_text(e)}"),
-    }
+    mcp.Tool.Result.error("Unknown memory_ops_write action '$action'")
 }
