@@ -1,0 +1,120 @@
+namespace muse.context
+
+/// T-612: Consumer-matched token budgets and complete-view-first selection.
+@derive(Copy, Eq, Show)
+pub enum ConsumerKind {
+    McpText
+    ToolResult
+    Cli
+    FileExport
+}
+
+pub const DEFAULT_FULL_VIEW_TOKENS: u64 = 6000
+pub const EXTREME_OVERAGE_FACTOR: u64 = 10
+
+/// Default token budget matching TS `DEFAULT_CONSUMER_BUDGETS`.
+pub fn default_consumer_budget(consumer: ConsumerKind) -> u64 {
+    match consumer {
+        .McpText => 6000,
+        .ToolResult => 12000,
+        .Cli => 24000,
+        .FileExport => 200000,
+    }
+}
+
+/// Fast deterministic token estimate (~4 UTF-8 bytes per token, rounded up).
+pub fn estimate_tokens(text: str) -> u64 {
+    if text.is_empty() { return 0 }
+    (text.len() + 3) / 4
+}
+
+/// Fixed tightening step ratios matching TS `BUDGET_TIGHTENING_STEPS`.
+pub fn tightening_steps() -> [f64; 5] {
+    [1.0, 0.75, 0.5, 0.25, 0.1]
+}
+
+@derive(Copy, Eq, Show)
+pub enum BudgetMode {
+    Complete
+    Tightened
+    Passthrough
+}
+
+@derive(Eq, Show)
+pub struct BudgetDecision {
+    pub consumer: ConsumerKind
+    pub mode: BudgetMode
+    pub within_budget: bool
+    pub budget: u64
+    pub tokens_before: u64
+    pub tokens_after: u64
+    pub jumped_to_tightest: bool
+    pub text: str
+    pub reason: str
+}
+
+/// Chooses the most complete text view that fits `consumer`'s token budget.
+/// Falls back to honest passthrough if even the tightest excerpt exceeds budget.
+pub fn select_budgeted_view(
+    full_text: str,
+    consumer: ConsumerKind,
+    override_budget: Option<u64>,
+) -> BudgetDecision {
+    let budget = match override_budget {
+        .Some(b) if b > 0 => b,
+        _ => default_consumer_budget(consumer),
+    }
+    let full_limit = std.num.min(budget, DEFAULT_FULL_VIEW_TOKENS)
+    let tokens_before = estimate_tokens(full_text)
+
+    if tokens_before <= full_limit && tokens_before <= budget {
+        return BudgetDecision {
+            consumer,
+            mode: .Complete,
+            within_budget: true,
+            budget,
+            tokens_before,
+            tokens_after: tokens_before,
+            jumped_to_tightest: false,
+            text: full_text.clone(),
+            reason: "complete_level1_fits",
+        }
+    }
+
+    let jumped = tokens_before > budget * EXTREME_OVERAGE_FACTOR
+    let steps = tightening_steps()
+    let start_idx: u64 = if jumped { 4 } else { 0 }
+
+    for i in start_idx..5 {
+        let step_budget = (budget.to_f64() * steps[i]).to_u64()
+        let max_bytes = std.num.min(full_text.len(), step_budget * 4)
+        let cut = full_text.floor_char_boundary(max_bytes)
+        let slice = full_text[0..cut].clone()
+        let tok_after = estimate_tokens(slice)
+        if tok_after <= budget && tok_after > 0 {
+            return BudgetDecision {
+                consumer,
+                mode: .Tightened,
+                within_budget: true,
+                budget,
+                tokens_before,
+                tokens_after: tok_after,
+                jumped_to_tightest: jumped,
+                text: move slice,
+                reason: if jumped { "extreme_overage_tightest" } else { "tightened_to_fit" },
+            }
+        }
+    }
+
+    BudgetDecision {
+        consumer,
+        mode: .Passthrough,
+        within_budget: tokens_before <= budget,
+        budget,
+        tokens_before,
+        tokens_after: tokens_before,
+        jumped_to_tightest: jumped,
+        text: full_text.clone(),
+        reason: "passthrough_exceeds_budget",
+    }
+}

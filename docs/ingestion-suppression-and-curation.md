@@ -1,7 +1,6 @@
 # Ingestion, Suppression & Curation Gates Guide
 
 > **Audience**: Agency architects, AI platform engineers, and autonomous agent orchestrators.  
-> **Copy Framework**: QUEST / ACCA (Qualify Problem → Understand Architecture → Educate with Mathematical & System Truth → Stimulate Implementation → Actionable Runbooks).
 
 ---
 

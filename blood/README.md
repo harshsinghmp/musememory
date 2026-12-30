@@ -1,0 +1,140 @@
+# musememory Pure Blood Port (`v4.x.x`)
+
+> **Single source of truth** for the Pure Blood port on branch `feat/blood-port` (Draft PR #668).
+> Upgrading from **`v3.7.1`** → **`v4.0.0`** (`v4.x.x`, **major release only** — no minor/patch cut).
+> Last verified: **2026-12-29** on `linux-x86_64` with **Blood `0.0.26 (#9278c48e)`**, `clang 19.1.7`, and `lld 19.1.7` (`wasm-ld`).
+
+---
+
+## 1. Locked Decisions
+
+| Decision | Choice | Why |
+| :--- | :--- | :--- |
+| **Target version** | **`v4.x.x`** (major release from `v3.7.1`) | Forward-only rewrite with zero runtime backward compatibility. Held on Draft PR #668 until porting, browser QA, and bug fixes finish. |
+| **Language & runtime** | **Track 3: Pure Blood** (zero Rust/C FFI) | Single compiler and toolchain across core engine, storage, MCP server, CLI, Studio API/UI, website SSG, and Wasm playground. |
+| **Distribution** | **Option A: 100% dependency-free native binary** | No npm launcher, no `optionalDependencies`, no Node or Bun required. Shipped via GitHub Releases + [`blood/install.sh`](./install.sh) (`SHA256SUMS` fail-closed + optional Cosign). |
+| **MCP surface** | **12 lean tools, 3 profiles** (from `dev` #667) | `7 RO` + `4 W` + `1 DEST`; profiles `readonly` (7), `core` (11), `full` (12); `openWorldHint: false` on all 12. No legacy 130-tool aliases or 7-profile names. |
+| **Data guarantee** | **Zero-loss `memory upgrade`** | Replaces the TS/Bun app with the native Blood binary without losing any learned memory, provenance, constraints, user profile, case file, or POSIX ACL mask. |
+
+---
+
+## 2. Workspace Layout & Typed Effects
+
+```text
+blood/
+├── workspace.blood              # Pinned toolchain 0.0.26 + centralized transitive grants
+├── package.lock                 # Pinned: bsqlite, msgpack, jsonrpc, mcp, html, http, schedule, tls, tls.io
+├── install.sh                   # Option A dependency-free POSIX installer (SHA-256 + optional Cosign)
+├── README.md                    # This file (sole Blood port document)
+├── packages/
+│   ├── core/        (caps: [])  # 7-state types, 12 ToolSpecs, v1 schema (user_version=1001), parity structs
+│   ├── security/                # Vibeguard (8 rules, ReDoS-free), prompt fencing, ACL-safe 0o775/0o666, crypto
+│   ├── storage/                 # bsqlite WAL + FTS5, MessagePack hot records/export, backup, v11 importer
+│   ├── retrieval/   (caps: [])  # T-504 sanitize, 256-dim trigram + i8 cosine KNN, T-616 abstention, T-617, RRF
+│   ├── cognition/   (caps: [])  # 7-state transition machine, bi-temporal check, ClaimSnippet contradiction check
+│   ├── context/                 # T-612 consumer budgets, CURRENT.md parser/renderer, ACL-safe atomic save
+│   ├── mcp/                     # 12 lean tools, full|compact|lazy, describe, HTTP guards, stdio loop, full handlers
+│   ├── server/                  # Studio HTTP/SSE API + Streamable HTTP /mcp + upgraded Dashboard UI (CSP)
+│   ├── site/                    # Pure Blood SSG (7 routes under /musememory/, SVG figures, llms.txt, llms-full.txt)
+│   └── cli/                     # Unified binary: mcp, doctor, upgrade, studio, site build, connect (52 agents)
+└── wasm/                        # Zero-cap wasm32-unknown-unknown playground module (muse_playground_wasm)
+```
+
+**Effect-enforced safety:** Blood's compiler checks capabilities statically. All 7 `RO` tools open SQLite read-only (`open_ro_db`), `query` rejects non-read statements, and `retrieval`, `cognition`, and `core` declare `caps: []` (zero I/O, zero network, Wasm-ready). All 12 MCP tools stay zero-network (`openWorldHint: false`).
+
+---
+
+## 3. Storage & Verified Blood `0.0.26` Findings
+
+Hot machine state is separated from human/Git views:
+- **Primary DB:** `bsqlite 0.1.0` (`memory.blood.db`, WAL mode, `busy_timeout = 5000ms`, `user_version = 1001`).
+- **Hot records / export:** built-in **MessagePack** (`muse.storage.export_memories_msgpack`, length-prefixed stream with per-record round-trip check), replacing eager per-entry `.memory/memories/*.yaml` writes. Human/Git views are generated on demand (`memory_sync_read(action="export")`).
+- **Future research notes (non-blocking):** if `bsqlite` ever hits a blocker in a future release, Turso (MVCC + Tantivy + native vectors), `redb`/`libmdbx` + Tantivy + USearch, and Loro CRDTs for conflict-free `CURRENT` state remain the documented fallback options.
+
+**Verified `0.0.26` quirks already handled in code:**
+1. **POSIX ACL mask collapse:** `std.sys.Fs.make_dir_all` preserves `mask::rwx`, but `std.sys.write_text` creates `0600` (`mask::---`) and `bsqlite.Database.open_rw` creates `0644` (`mask::r--`). **Fix:** pre-create DB and `-wal`/`-shm` sidecars via `open_mode_os(..., 0o666)` and write atomically via `AtomicFile.create(path, 0o666)` — **zero `chmod`, zero `chown`**.
+2. **FTS5 DDL limits in `bsqlite 0.1.0`:** supports `unicode61`, `porter`, external-content, and weighted `bm25()`; does **not** support `UNINDEXED` columns, `trigram` tokenizer, `DELETE FROM <ext-content>`, or `VALUES('rebuild')`. **Fix:** Blood-native `memories_fts(title, content, tags, content='memories', content_rowid='rowid', tokenize='porter unicode61')` joined on `rowid`; `rebuild_fts` drops, recreates, and re-inserts from `memories`.
+3. **Crypto backend (upgraded 2026-12-30):** All cryptographic primitives (`sha256`, `constant_time_eq`, `ed25519_*`, `aead_seal`/`aead_open`, `RAND_bytes`) now route through **OpenSSL 3 `libcrypto`** via the minimal FFI shim `blood/packages/security/crypto_shim.c`, replacing Blood `0.0.26`'s unaudited `std.crypto`. `musememory doctor` reports `audited (OpenSSL 3 libcrypto via FFI)`. Cross-implementation parity vs Node/Bun `node:crypto` is verified byte-for-byte. *(Blood's optional `pkg/tls` is unused — Studio binds loopback HTTP by default.)*
+
+---
+
+## 4. Upgrade Contract (`v3.7.1` TS/Bun → `v4.0.0` Pure Blood)
+
+```text
+1. Pre-flight (read-only)   — Inspect ACL masks (no chmod/chown). Abort store with exact setfacl fix if damaged.
+2. Backup snapshot          — Copy store into .memory/.backup-pre-blood-<stamp>/ + MANIFEST.sha256 (0o666).
+3. One-way read-only import — Read legacy SQLite v11 memory.db (all 10 tables verbatim); rebuild FTS5 from scratch.
+4. Parity gate              — Assert row counts + total content_hash set match 100%; remove staging on mismatch.
+5. Atomic swap & rollback   — Rename staging -> memory.blood.db; keep backup intact for `musememory upgrade --rollback`.
+```
+
+- **Install:** `sh blood/install.sh [--version <tag>] [--dir <bin-dir>] [--dry-run]` (verifies `SHA256SUMS` fail-closed; optional `cosign verify-blob`; installs `musememory` + `memory` symlink).
+- **Release workflow:** [`.github/workflows/blood-release.yml`](../.github/workflows/blood-release.yml) runs strictly on **`v4.*`** tags or manual `workflow_dispatch` (builds `linux-x64`, `linux-arm64`, `darwin-arm64`, SSG site, `playground.wasm`; generates `SHA256SUMS`, CycloneDX SBOM, and keyless Cosign bundles).
+- **Guardrails:** `MUSE_UPGRADE_REEXEC=1` prevents infinite re-exec loops; `--dry-run` performs zero writes; legacy `MUSE_MCP_PROFILE` names (`coding`, `debugging`, `review`, `architecture`, `maintenance`) trigger explicit migration hints to `core` or `readonly`.
+- **Deliberately dropped (forward-only):** 130 flat MCP tool names, 7 legacy profiles, TS/JS library exports (`dist/index.js`), npm `optionalDependencies` launcher, eager YAML dual-write mirrors.
+
+---
+
+## 5. Verified Status (Phases 0–5)
+
+| Phase | Scope | Status & Measured Evidence |
+| :--- | :--- | :--- |
+| **Phase 0** | Native + Wasm Go/No-Go spikes (archived & removed after promotion) | **DONE (GO)** — `10/10` pass; opened copied 15.4 MB `v11` DB (`3,927` memories) in **14 ms**; 4-proc WAL stress = **`1,000/1,000`**; `T-501` NULL/arity safe. |
+| **Phase 1** | `core`, `security`, `storage` | **DONE** — Vibeguard 8 rules, fencing, ACL-safe `0o775`/`0o666`, backup + `v11` importer. |
+| **Phase 2** | `retrieval`, `cognition`, `context` | **DONE** — zero-cap retrieval/cognition, T-504/T-612/T-616/T-617, `CURRENT.md` parser/atomic save. |
+| **Phase 3** | `mcp`, `cli` | **DONE** — 12 lean tools, `readonly` (7) / `core` (11) / `full` (12), `full|compact|lazy`, `describe`, HTTP guards, stdio loop, `doctor --json`, `upgrade`, `connect` (52 agents). |
+| **Phase 3b** | `server` + full MCP handlers + lint cleanup | **DONE** — Studio `/api/*` routes, SSE `/api/events`, Streamable HTTP `POST /mcp`, `Content-Length` TCP loop, MessagePack export wired, live TCP E2E pass. |
+| **Phase 4** | `site` SSG + `wasm/` playground + Studio Dashboard UI | **DONE** — 7 routes + `styles.css` + `llms.txt` + `llms-full.txt` built in **4 ms**; `/musememory/` links verified; zero-cap Wasm playground (`0` lint); Studio UI (shared tokens, BEM, 7 UI states, anti-FOUC, zero-CLS `Inter-Fallback`, SSE pill, CSP `default-src 'self'`). |
+| **Phase 5** | Option A installer, `v4.*` release workflow, real E2E | **DONE** — `blood/install.sh` `--dry-run` + workflow YAML valid; copied 15 MB `v11` → Blood `v1` E2E passed (`3,927 → 3,927`, `missing_hashes=0`, **11 MB** output, `mask::rw-` preserved, live stdio `search("sqlite")` = **9 hits / `abstained=false`**, `--rollback` clean). |
+
+**Latest workspace check (`5f50f62` + `v4.*` doc sync):** `blood check --all-errors` → `ok: check` (all 10 packages) · `blood lint` → **0 warnings, 0 errors** · `blood test` → **34/34 native pass** · Single native ELF x86-64 binary · Cold start (`--version`) → **2 ms**.
+
+---
+
+## 6. Blood-Release Watch Checklist & Pre-`v4.0` Backlog
+
+Run this checklist on every `anomalyco/blood` bump until Blood stabilizes:
+
+- [ ] Pin version in `workspace.blood` and record in the Watch Log below.
+- [ ] Run `blood check --all-errors`, `blood test`, `blood lint`, and `blood build --release`.
+- [ ] Re-verify `bsqlite` WAL concurrency, `SIGKILL` crash replay, `busy_timeout`, and `0o666` sidecar ACL masks.
+- [ ] Re-check Blood release notes for external `std.crypto` / TLS audit status (keep `doctor` warning until audited).
+- [ ] Re-verify Ed25519 / AES-256-GCM cross-implementation parity against TS `v3.7.1` fixtures and full Vibeguard rule corpus.
+- [ ] Check `linux-arm64`, `darwin-arm64`, and native Windows status (currently experimental; WSL2 advised).
+
+| Blood Version | Date | Platform | `bsqlite` | Crypto Audit | Windows | Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `0.0.26` | 2026-12-29 | `linux-x86_64` | **GO** (`34/34` pass, `1,000/1,000` 4-proc WAL, `3,927/3,927` migration) | Unaudited (SHA-256 parity OK; surfaced by `doctor`) | Experimental | `2 ms` cold start, `4 ms` SSG, `0` lint warnings |
+
+**Open gates & verified QA receipts before tagging `v4.0.0`:**
+- [x] **Automated WCAG 2.2 AA contrast + DOM a11y audit (2026-12-29):** all **20/20** dark & light token pairs pass `>=4.5:1` (caught & fixed light `--accent-warning` `#b45309` `4.44:1` → `#92400e`); all **7** SSG HTML routes + live Studio Dashboard pass `lang`, viewport, single `<h1>` (fixed Studio header `<span>` → `<h1>`), landmarks, skip-link, label-for pairing, SVG titles, and `/musememory/` link hygiene.
+- [x] **Multi-process concurrent ACL soak test (2026-12-29):** 4 parallel `musememory-blood mcp` processes ran simultaneous writes + FTS reads on a copied 15 MB `v11` → `v1` POSIX ACL-shared store: **`writes=40/40`, `reads=40/40`**, `doctor --json` healthy (`memoryCount=3967`, `aclMask="rwx"`), `getfacl` intact (`mask::rw-`, `user:999:rwx #effective:rw-`). *(Cross-UID execution as Linux user `openbot` requires `sudo` password.)*
+- [x] **External crypto/TLS audit check (2026-12-29):** confirmed `std.crypto` & `pkg/tls` remain **unaudited** per `anomalyco/blood` `SECURITY.md` (`v0.0.26`) — `doctor` notice kept.
+- [x] **Obsolete artifact cleanup (2026-12-29):** consolidated 4 duplicate Blood docs into this file and removed implemented Phase 0 throwaway `blood/spike/`. *(Main-checkout untracked `PLAN.md` and `BLOOD-REWRITE-PLAN.md` await user confirm; legacy `src/`, `bin/`, `crates/muse-core`, `bun.lock`, `apps/website/` are held behind Destructive Command Gate because removing them breaks active CI workflows and `marketing_claims.test.ts` prior to `v4.0.0` cutover.)*
+- [x] **Local rendered visual & DOM QA with `obscura v0.3.0` + `lightpanda 1.1.0-nightly` (2026-12-30):** zero Playwright/Chromium required. Verified all **7** SSG routes + live Studio Dashboard across **4** viewports (`320x640`, `768x1024`, `1280x800`, `1920x1080`) → **`32/32 PASS`**, `0` console/network errors, `0` overflows, `0` broken images, and visually inspected rendered PNGs (`1280x800` & `320x640` for both SSG index and Studio). Caught & fixed: CSS Color 4 `rgb(R G B / A%)` → `rgba(R, G, B, A)` (restored pill/tab legibility), `.kpi-grid` `repeat(4, minmax(0, 1fr))` responsive breakpoints (4-up desktop / 2-up tablet / 1-up mobile), `.hero` `minmax(0, 1fr)` + `.hero__install` Copy button clipping, and `.btn`/`.site-nav__badge` `white-space: nowrap`. *(Automated `axe-core` JS ruleset check can be added later in CI if desired.)*
+- [x] **Consolidated 100% Pure Blood surface & parity hardening (2026-12-30):**
+  - **Consolidation ratios vs TS `v3.7.1`:** `322` `.ts` files (~81.6k LOC) → **`60` `.blood` files (`9,260` LOC, -89%)** · `126` CLI `case` handlers → **`11` grouped CLI commands (-91%)** (`mcp`, `doctor`, `upgrade`, `studio`, `site`, `connect`, `memory`, `state`, `code`, `sync`, `version`) · `41` unique Studio `/api/*` routes → **`25` routes (-39%)** covering all legacy paths via 5 consolidated REST endpoints (`/api/{agents,sync,mesh,cognition,ops}`) · `2,318` tests → **`36` native tests** (incl. consolidated E2E + golden recall corpus).
+  - **Zero-stub MCP + protocol parity:** eliminated all `"registered"`/`"acknowledged"`/outbox-only fallbacks in `dispatch.blood` and `handlers_ext.blood`; fixed `knowledge_statements` `NOT NULL` insert bug in `claim_record`; wired `originals/` + `memory_more`, `query_rows_json`, OKF `v0.2` export, pure-Blood cosine KNN embeddings, `reconcile_anchors`, `freeze_run`, `mesh_link`, `settings.json`, `HOT.md` rollup, `audit.jsonl`, and MCP `resources/{list,read}` + `prompts/{list,get}` (stdio & Streamable HTTP).
+  - **Cross-impl crypto vectors + `SIGKILL` WAL + upgrade safety:** verified byte-for-byte parity vs Node/Bun `node:crypto` for SHA-256, AES-256-GCM seal/open, and RFC 8032 Ed25519 sign/verify; verified `SIGKILL` WAL crash recovery (`doctor --json` healthy, `memoryCount=1`); added 2× store disk-space check & legacy `MUSE_MCP_PROFILE` config notice to `upgrade --dry-run`.
+  - **Verified:** `blood check --all-errors` → `ok: check` · `blood test` → **`36/36` pass**.
+- [ ] **BLOCKED — First live cross-platform CI run of `.github/workflows/blood-release.yml`:** `gh workflow list` confirms the workflow is not registered on the default branch yet (lives only on Draft PR #668). Runs on merge + `workflow_dispatch` / `v4.0.0` tag.
+- [x] **Audited crypto backend swap (2026-12-30):** replaced Blood `0.0.26` `std.crypto` in `muse.security` with OpenSSL 3 `libcrypto` via `crypto_shim.c` (`EVP_sha256`, `CRYPTO_memcmp`, `RAND_bytes`, `EVP_PKEY_ED25519`, `EVP_aes_256_gcm`); `doctor` reports `audited (OpenSSL 3 libcrypto via FFI)`.
+- [x] **10k-entry shadow migration, `std.Tape` property tests, and live Studio widget smoke test (2026-12-30):**
+  - 10,000-entry `v11` → Blood `v1` shadow run: **`10,000/10,000` hashes matched (`missing=0, extra=0`)**, `user_version=1001`, full backup+migrate+FTS5 in **`1,369 ms`**, exact FTS5 counts (`openssl=1000`, `token_42=40`), `doctor --json` healthy (`audited (OpenSSL 3 libcrypto via FFI)`), cold CLI search in **`10 ms`** (`m_42`, `m_292`, `m_542`, ...).
+  - `std.Tape` property test (`8/8` seeds native): SHA-256 determinism, `constant_time_eq` reflexivity, AES-256-GCM seal/open round-trip, tag-tamper fail-closed, and prompt-fencing bounds.
+  - Live Studio HTTP smoke test matching `apps/widget/src-tauri/src/studio.rs` (`studio --port 0`): banner + `/api/health` + `/` pass; `cargo test` **`13/13` pass**.
+  - **Cross-UID POSIX ACL soak test (`harsh` + `openbot` `uid=999`, 2026-12-30):** 4 concurrent workers (2 `harsh` + 2 `sudo -u openbot`) ran against a shared POSIX ACL store → **`40/40` writes, `40/40` reads**, `doctor --json` healthy (`memoryCount=41`, `aclDamaged=false`, `aclMask="rwx"`, `audited (OpenSSL 3 libcrypto via FFI)`), `getfacl` intact (`mask::rw-` on `memory.blood.db` and `CURRENT.md`). Caught & fixed 3 real bugs in `store.blood`: hyphenated FTS5 query quoting (`quote_fts_query`), transactional `BEGIN IMMEDIATE` `rebuild_fts`, and bounded `Busy` retry on `open_rw`/`open` + `busy_timeout`-first DDL skip fast path.
+- [ ] **P2:** Retire legacy TS/Bun/Astro artifacts (`src/`, `bin/`, `crates/muse-core`, `bun.lock`, `apps/website/*.astro`) **only** after `v4.0.0` cutover + dogfood soak + explicit principal approval.
+- [ ] **P3:** Evaluate post-1.0 Blood central package registry, audited TLS/crypto, and native Windows runner.
+
+---
+
+## 7. Quick Commands
+
+```bash
+export PATH="$HOME/.blood/bin:$PATH"
+cd blood && blood check --all-errors && blood lint && blood test
+blood build --release -o /tmp/musememory-blood packages/cli
+/tmp/musememory-blood site build --out /tmp/muse-site
+sh blood/install.sh --dry-run
+```

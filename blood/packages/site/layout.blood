@@ -1,0 +1,108 @@
+namespace muse.site
+
+/// Canonical GitHub Pages base path for `musememory` static website.
+pub const BASE_PATH: str = "/musememory"
+
+/// Canonical facts synced from `claims.json` (zero hand-edited marketing drift).
+@derive(Eq, Show)
+pub struct SiteClaims {
+    pub version: str = "3.7.1"
+    pub blood_version: str = "0.0.26"
+    pub mcp_tools: u64 = 12
+    pub mcp_profiles: u64 = 3
+    pub agent_platforms: u64 = 52
+    pub credential_rules: u64 = 8
+    pub background_daemons: u64 = 0
+    pub ts_tests_count: u64 = 2318
+    pub blood_tests_count: u64 = 36
+    pub blood_cold_start_ms: str = "2 ms"
+}
+
+/// Prefixes a site-relative route with `/musememory`.
+pub fn site_url(rel: str) -> str {
+    if rel.is_empty() || rel == "/" {
+        "$BASE_PATH/"
+    } else if rel.starts_with("/") {
+        "$BASE_PATH$rel"
+    } else {
+        "$BASE_PATH/$rel"
+    }
+}
+
+priv fn nav_link(label: str, rel: str, active_route: str) -> str fails { html.Error } {
+    let href_raw = site_url(rel)
+    let href = html.Url.parse(href_raw)?
+    let cls = if active_route == rel { "site-nav__link site-nav__link--active" } else { "site-nav__link" }
+    let attrs = html.Attrs.new().class(cls).url("href", href)
+    let frag = html.strict"""
+        <a $attrs>$label</a>
+        """?
+    frag.into_str()
+}
+
+/// Renders a complete, escaped, responsive HTML5 page using `html.strict` and shared brand tokens.
+pub fn render_page(
+    title: str,
+    description: str,
+    active_route: str,
+    body_html: str,
+    claims: SiteClaims,
+) -> str fails { html.Error } {
+    let css_href = html.Url.parse(site_url("/styles.css"))?
+    let home_href = html.Url.parse(site_url("/"))?
+    let n_docs = nav_link("Docs", "/docs", active_route)?
+    let n_cmp = nav_link("Compare", "/compare", active_route)?
+    let n_bench = nav_link("Benchmarks", "/benchmarks", active_route)?
+    let n_agents = nav_link("Agents", "/agents", active_route)?
+    let n_play = nav_link("Playground", "/playground", active_route)?
+    let ver = claims.version
+    let blood_ver = claims.blood_version
+    let tools_n = claims.mcp_tools
+    let prof_n = claims.mcp_profiles
+    let llms_url = site_url("/llms.txt")
+    let llms_full_url = site_url("/llms-full.txt")
+
+    let head_title = html.strict"""
+        <title>$title — musememory</title>
+        """?
+    let meta_desc = html.strict"""
+        <meta name="description" content="$description" />
+        """?
+    let css_tag = html.strict"""
+        <link rel="stylesheet" href="$css_href" />
+        """?
+    let brand_tag = html.strict"""
+        <a class="site-nav__brand" href="$home_href">musememory <span class="site-nav__badge">v$ver</span></a>
+        """?
+
+    let out = std.bytes.Bytes.with_capacity(body_html.len() + 2048)
+    out.push_str("<!DOCTYPE html><html lang=\"en\"><head>")
+    out.push_str("<meta charset=\"utf-8\" />")
+    out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />")
+    out.push_str(anti_fouc_script())
+    out.push_str(head_title.into_str())
+    out.push_str(meta_desc.into_str())
+    out.push_str(css_tag.into_str())
+    out.push_str("</head><body>")
+    out.push_str("<a class=\"skip-link\" href=\"#main\">Skip to content</a>")
+    out.push_str("<header class=\"site-nav\"><div class=\"container site-nav__inner\">")
+    out.push_str(brand_tag.into_str())
+    out.push_str("<nav class=\"site-nav__links\" aria-label=\"Primary\">")
+    out.push_str(n_docs)
+    out.push_str(n_cmp)
+    out.push_str(n_bench)
+    out.push_str(n_agents)
+    out.push_str(n_play)
+    out.push_str("<button class=\"btn btn--sm no-print\" type=\"button\" id=\"theme-toggle\" aria-label=\"Toggle color theme\">Theme</button>")
+    out.push_str("</nav></div></header>")
+    out.push_str("<main id=\"main\" class=\"container site-main\">")
+    out.push_str(body_html)
+    out.push_str("</main>")
+    out.push_str("<footer class=\"site-footer\"><div class=\"container site-footer__inner\">")
+    out.push_str("<span>musememory v$ver — Pure Blood SSG (blood $blood_ver, $tools_n lean tools, $prof_n profiles, 0 daemons)</span>")
+    out.push_str("<span><a class=\"site-footer__link\" href=\"$llms_url\">llms.txt</a> · <a class=\"site-footer__link\" href=\"$llms_full_url\">llms-full.txt</a></span>")
+    out.push_str("</div></footer>")
+    out.push_str("<script>(function(){var b=document.getElementById('theme-toggle');if(!b)return;b.addEventListener('click',function(){var cur=document.documentElement.getAttribute('data-theme')==='light'?'dark':'light';document.documentElement.setAttribute('data-theme',cur);try{localStorage.setItem('muse-theme',cur);}catch(e){}});})();</script>")
+    out.push_str("</body></html>")
+    out.into_str_lossy()
+}

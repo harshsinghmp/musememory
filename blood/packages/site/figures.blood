@@ -1,0 +1,90 @@
+namespace muse.site
+
+/// Pure Blood SVG builder: Layered Architecture & Typed-Effects Boundary Diagram.
+pub fn render_architecture_svg() -> str {
+    """
+    <svg class="figure__svg" viewBox="0 0 820 260" role="img" aria-labelledby="arch-title arch-desc" xmlns="http://www.w3.org/2000/svg">
+      <title id="arch-title">musememory Pure Blood Architecture</title>
+      <desc id="arch-desc">Layered zero-daemon architecture: AI agents connect over stdio or Streamable HTTP to 12 lean MCP tools backed by typed-effect engine packages and an ACL-safe SQLite v1 store.</desc>
+      <rect x="8" y="8" width="804" height="244" rx="14" fill="var(--surface-inset)" stroke="var(--border-subtle)"/>
+      <rect x="28" y="34" width="160" height="192" rx="10" fill="var(--surface-panel)" stroke="var(--border-accent)"/>
+      <text x="108" y="64" text-anchor="middle" fill="var(--accent-secondary)" font-size="11" font-family="ui-monospace,monospace">52 AI AGENTS</text>
+      <text x="108" y="96" text-anchor="middle" fill="var(--text-primary)" font-size="13" font-weight="600">Claude / Codex</text>
+      <text x="108" y="118" text-anchor="middle" fill="var(--text-primary)" font-size="13" font-weight="600">OpenCode / Cursor</text>
+      <text x="108" y="140" text-anchor="middle" fill="var(--text-primary)" font-size="13" font-weight="600">Hermes / +47 more</text>
+      <text x="108" y="182" text-anchor="middle" fill="var(--text-tertiary)" font-size="11" font-family="ui-monospace,monospace">stdio | HTTP /mcp</text>
+      <line x1="188" y1="130" x2="232" y2="130" stroke="var(--accent-primary)" stroke-width="2"/>
+      <rect x="232" y="34" width="175" height="192" rx="10" fill="var(--surface-panel)" stroke="var(--border-strong)"/>
+      <text x="319" y="64" text-anchor="middle" fill="var(--accent-primary)" font-size="11" font-family="ui-monospace,monospace">12 LEAN TOOLS</text>
+      <text x="319" y="98" text-anchor="middle" fill="var(--accent-success)" font-size="13" font-weight="600">7 Read-Only (RO)</text>
+      <text x="319" y="128" text-anchor="middle" fill="var(--accent-warning)" font-size="13" font-weight="600">4 Write (W)</text>
+      <text x="319" y="158" text-anchor="middle" fill="var(--accent-danger)" font-size="13" font-weight="600">1 Destructive</text>
+      <text x="319" y="192" text-anchor="middle" fill="var(--text-tertiary)" font-size="11" font-family="ui-monospace,monospace">3 profiles | 0 daemons</text>
+      <line x1="407" y1="130" x2="451" y2="130" stroke="var(--accent-primary)" stroke-width="2"/>
+      <rect x="451" y="34" width="175" height="192" rx="10" fill="var(--surface-panel)" stroke="var(--border-strong)"/>
+      <text x="538" y="64" text-anchor="middle" fill="var(--accent-secondary)" font-size="11" font-family="ui-monospace,monospace">PURE BLOOD CORE</text>
+      <text x="538" y="96" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="600">Vibeguard (8 rules)</text>
+      <text x="538" y="120" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="600">BM25 + i8 Cosine KNN</text>
+      <text x="538" y="144" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="600">7-State Lifecycle</text>
+      <text x="538" y="168" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="600">Token Budgets</text>
+      <text x="538" y="196" text-anchor="middle" fill="var(--text-tertiary)" font-size="10" font-family="ui-monospace,monospace">openWorldHint: false</text>
+      <line x1="626" y1="130" x2="660" y2="130" stroke="var(--accent-primary)" stroke-width="2"/>
+      <rect x="660" y="34" width="132" height="192" rx="10" fill="var(--surface-panel)" stroke="var(--accent-success)"/>
+      <text x="726" y="64" text-anchor="middle" fill="var(--accent-success)" font-size="11" font-family="ui-monospace,monospace">.MEMORY/</text>
+      <text x="726" y="102" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="600">bsqlite v1</text>
+      <text x="726" y="128" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="600">WAL + FTS5</text>
+      <text x="726" y="154" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="600">MessagePack</text>
+      <text x="726" y="186" text-anchor="middle" fill="var(--text-tertiary)" font-size="10" font-family="ui-monospace,monospace">ACL-safe 0o666</text>
+    </svg>
+    """
+}
+
+/// Pure Blood SVG builder: Measured Cold-Start Comparison Chart (zero baseline, direct labels).
+pub fn render_latency_chart_svg() -> str {
+    """
+    <svg class="figure__svg" viewBox="0 0 760 210" role="img" aria-labelledby="lat-title lat-desc" xmlns="http://www.w3.org/2000/svg">
+      <title id="lat-title">Cold Start and Store Open Latency Comparison</title>
+      <desc id="lat-desc">Bar chart comparing measured TypeScript/Bun cold open (310.38 ms) against Pure Blood CLI cold start (2 ms) and Blood bsqlite legacy v11 read-only open (14 ms).</desc>
+      <rect x="8" y="8" width="744" height="194" rx="12" fill="var(--surface-inset)" stroke="var(--border-subtle)"/>
+      <text x="28" y="42" fill="var(--text-secondary)" font-size="12">TS/Bun v3.7 cold open (2k entries)</text>
+      <rect x="280" y="26" width="380" height="24" rx="5" fill="var(--accent-warning)"/>
+      <text x="670" y="43" fill="var(--text-primary)" font-size="12" font-family="ui-monospace,monospace">310.4 ms</text>
+      <text x="28" y="96" fill="var(--text-secondary)" font-size="12">Blood bsqlite open legacy v11 (15.4 MB)</text>
+      <rect x="280" y="80" width="18" height="24" rx="5" fill="var(--accent-secondary)"/>
+      <text x="308" y="97" fill="var(--text-primary)" font-size="12" font-family="ui-monospace,monospace">14.0 ms</text>
+      <text x="28" y="150" fill="var(--text-secondary)" font-size="12">Blood native CLI cold start (--version)</text>
+      <rect x="280" y="134" width="4" height="24" rx="2" fill="var(--accent-success)"/>
+      <text x="294" y="151" fill="var(--text-primary)" font-size="12" font-family="ui-monospace,monospace">2.0 ms</text>
+      <line x1="280" y1="18" x2="280" y2="174" stroke="var(--border-strong)" stroke-width="1"/>
+      <text x="28" y="186" fill="var(--text-tertiary)" font-size="10" font-family="ui-monospace,monospace">Zero baseline; measured on linux-x86_64 (apps/website/src/data/latest-benchmark.json + Blood Phase 0-3b logs).</text>
+    </svg>
+    """
+}
+
+/// Pure Blood SVG builder: 7-State Memory Lifecycle Graph.
+pub fn render_lifecycle_svg() -> str {
+    """
+    <svg class="figure__svg" viewBox="0 0 820 170" role="img" aria-labelledby="lc-title lc-desc" xmlns="http://www.w3.org/2000/svg">
+      <title id="lc-title">7-State Memory Lifecycle</title>
+      <desc id="lc-desc">State machine showing candidate, confirmed, superseded, stale, conflicted, rejected, and archived memory states.</desc>
+      <rect x="8" y="8" width="804" height="154" rx="12" fill="var(--surface-inset)" stroke="var(--border-subtle)"/>
+      <rect x="28" y="60" width="96" height="44" rx="8" fill="var(--surface-panel)" stroke="var(--accent-secondary)"/>
+      <text x="76" y="87" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-family="ui-monospace,monospace">candidate</text>
+      <line x1="124" y1="82" x2="162" y2="82" stroke="var(--accent-success)" stroke-width="2"/>
+      <rect x="162" y="60" width="98" height="44" rx="8" fill="var(--surface-panel)" stroke="var(--accent-success)"/>
+      <text x="211" y="87" text-anchor="middle" fill="var(--accent-success)" font-size="12" font-family="ui-monospace,monospace">confirmed</text>
+      <line x1="260" y1="82" x2="298" y2="82" stroke="var(--border-strong)" stroke-width="1.5"/>
+      <rect x="298" y="60" width="102" height="44" rx="8" fill="var(--surface-panel)" stroke="var(--border-strong)"/>
+      <text x="349" y="87" text-anchor="middle" fill="var(--text-secondary)" font-size="12" font-family="ui-monospace,monospace">superseded</text>
+      <rect x="424" y="60" width="76" height="44" rx="8" fill="var(--surface-panel)" stroke="var(--accent-warning)"/>
+      <text x="462" y="87" text-anchor="middle" fill="var(--accent-warning)" font-size="12" font-family="ui-monospace,monospace">stale</text>
+      <rect x="520" y="60" width="92" height="44" rx="8" fill="var(--surface-panel)" stroke="var(--accent-danger)"/>
+      <text x="566" y="87" text-anchor="middle" fill="var(--accent-danger)" font-size="12" font-family="ui-monospace,monospace">conflicted</text>
+      <rect x="630" y="60" width="80" height="44" rx="8" fill="var(--surface-panel)" stroke="var(--border-strong)"/>
+      <text x="670" y="87" text-anchor="middle" fill="var(--text-tertiary)" font-size="12" font-family="ui-monospace,monospace">rejected</text>
+      <rect x="726" y="60" width="72" height="44" rx="8" fill="var(--surface-panel)" stroke="var(--border-strong)"/>
+      <text x="762" y="87" text-anchor="middle" fill="var(--text-tertiary)" font-size="12" font-family="ui-monospace,monospace">archived</text>
+      <text x="28" y="138" fill="var(--text-tertiary)" font-size="10" font-family="ui-monospace,monospace">Enforced by muse.cognition.transition; restore returns archived/rejected/superseded entries back to candidate.</text>
+    </svg>
+    """
+}

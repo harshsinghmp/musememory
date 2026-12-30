@@ -1,0 +1,176 @@
+namespace muse.mcp
+
+// Pure Streamable HTTP MCP security guards matching TS `src/mcp/http.ts`.
+// Enforces Origin deny-by-default (#511), DNS rebinding Host allowlist (T-151),
+// and constant-time Bearer authentication scanning every configured token (#513).
+
+@derive(Eq, Show)
+pub struct OriginDecision {
+    pub allowed: bool
+    pub allow_origin: Option<str>
+    pub status: u16
+    pub message: str
+}
+
+@derive(Eq, Show)
+pub struct AuthDecision {
+    pub authenticated: bool
+    pub peer_id: Option<str>
+    pub status: u16
+    pub message: str
+}
+
+/// Returns `true` when `host` resolves strictly to loopback (`127.0.0.1`, `::1`, `localhost`).
+pub fn is_loopback_host(host: str) -> bool {
+    let h = host.trim()
+    let stripped = if h.starts_with("[") && h.contains("]") {
+        let end = for i in 0..h.len() {
+            if h.byte(i) == ']' { break i }
+        } else {
+            h.len()
+        }
+        h[1..end].clone()
+    } else if h.contains(":") && !h.contains("::") {
+        let colon = for i in 0..h.len() {
+            if h.byte(i) == ':' { break i }
+        } else {
+            h.len()
+        }
+        h[0..colon].clone()
+    } else {
+        h.clone()
+    }
+    stripped == "127.0.0.1" || stripped == "::1" || stripped == "localhost"
+}
+
+/// Issue #511: deny browser requests carrying an `Origin` header unless explicitly allowlisted.
+/// Native MCP clients omit `Origin` and remain unaffected.
+pub fn validate_origin(origin: Option<str>, allowed_origins: [str]) -> OriginDecision {
+    match origin {
+        .None => OriginDecision {
+            allowed: true,
+            allow_origin: .None,
+            status: 200,
+            message: "ok",
+        },
+        .Some(raw) => {
+            let matched = for entry in allowed_origins {
+                if entry == raw { break true }
+            } else {
+                false
+            }
+            if matched {
+                OriginDecision {
+                    allowed: true,
+                    allow_origin: .Some(raw.clone()),
+                    status: 200,
+                    message: "ok",
+                }
+            } else {
+                OriginDecision {
+                    allowed: false,
+                    allow_origin: .None,
+                    status: 403,
+                    message: "Forbidden: Origin '$raw' is not allowlisted",
+                }
+            }
+        }
+    }
+}
+
+/// T-151: DNS rebinding Host allowlist check.
+pub fn validate_host(host_header: Option<str>, allowed_hosts: [str]) -> bool {
+    if allowed_hosts.len() == 0 {
+        return true
+    }
+    let .Some(raw) = host_header else { return false }
+    let target = raw.trim()
+    for entry in allowed_hosts {
+        if entry == target {
+            return true
+        }
+    }
+    false
+}
+
+/// A configured `(peer_id, token)` pair for Bearer auth.
+@derive(Eq, Show)
+pub struct PeerToken {
+    pub peer_id: str
+    pub token: str
+}
+
+/// Policy controlling whether authentication is forced and whether non-loopback
+/// unauthenticated binds are explicitly opted into.
+@derive(Copy, Eq, Show)
+pub struct BindAuthPolicy {
+    pub require_auth: bool = false
+    pub allow_insecure_bind: bool = false
+}
+
+/// Issue #453 & #513: validates `Authorization: Bearer <token>` in constant time across
+/// ALL configured tokens (no early return). Non-loopback binds always require auth unless
+/// `policy.allow_insecure_bind` is explicitly set.
+pub fn validate_bearer_auth(
+    auth_header: Option<str>,
+    configured: [PeerToken],
+    bind_host: str,
+    policy: BindAuthPolicy,
+) -> AuthDecision needs { muse.security.OpenSslSys } {
+    let must_auth = policy.require_auth || configured.len() > 0 || (!is_loopback_host(bind_host) && !policy.allow_insecure_bind)
+    if !must_auth {
+        return AuthDecision {
+            authenticated: true,
+            peer_id: .None,
+            status: 200,
+            message: "loopback-unauthenticated",
+        }
+    }
+    if configured.len() == 0 {
+        return AuthDecision {
+            authenticated: false,
+            peer_id: .None,
+            status: 401,
+            message: "Unauthorized: non-loopback or auth-required bind has no configured bearer token",
+        }
+    }
+    let .Some(raw) = auth_header else {
+        return AuthDecision {
+            authenticated: false,
+            peer_id: .None,
+            status: 401,
+            message: "Unauthorized: missing Authorization Bearer header",
+        }
+    }
+    let trimmed = raw.trim()
+    if !trimmed.starts_with("Bearer ") {
+        return AuthDecision {
+            authenticated: false,
+            peer_id: .None,
+            status: 401,
+            message: "Unauthorized: expected Bearer authorization scheme",
+        }
+    }
+    let candidate = trimmed[7..trimmed.len()].trim()
+    let cand_bytes = std.bytes.of_str(candidate)
+    let matched_peer: Option<str> = .None
+    for entry in configured {
+        if muse.security.constant_time_eq(cand_bytes, std.bytes.of_str(entry.token)) {
+            matched_peer = .Some(entry.peer_id.clone())
+        }
+    }
+    match matched_peer {
+        .Some(peer) => AuthDecision {
+            authenticated: true,
+            peer_id: .Some(peer),
+            status: 200,
+            message: "ok",
+        },
+        .None => AuthDecision {
+            authenticated: false,
+            peer_id: .None,
+            status: 401,
+            message: "Unauthorized: invalid bearer token",
+        },
+    }
+}

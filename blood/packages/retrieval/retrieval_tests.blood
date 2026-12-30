@@ -1,0 +1,64 @@
+namespace muse.retrieval
+
+test "retrieval: sanitize_search_query strips #filters while preserving C# and F#" {
+    let empty_tags: [str; 0] = []
+    let q1 = sanitize_search_query("fix #todo async bug in C# and F#", empty_tags, false)
+    assert q1 == "fix async bug in C# and F#"
+
+    let intentional: [str; 1] = ["perf"]
+    let q2 = sanitize_search_query("#perf #skip memory leak", intentional, false)
+    assert q2 == "perf memory leak"
+}
+
+test "retrieval: trigram embedder is deterministic, L2-normalized, and i8 cosine preserves ranking" {
+    let v_wal_a = embed_trigram("sqlite wal busy_timeout concurrency")
+    let v_wal_b = embed_trigram("sqlite wal busy timeout concurrent")
+    let v_ui = embed_trigram("amber css gradient typography layout")
+    assert v_wal_a.len() == TRIGRAM_DIMS
+
+    let self_sim = cosine_similarity(v_wal_a, v_wal_a)
+    assert self_sim > 0.99 && self_sim <= 1.01
+    let rel_sim = cosine_similarity(v_wal_a, v_wal_b)
+    let un_sim = cosine_similarity(v_wal_a, v_ui)
+    assert rel_sim > un_sim
+
+    let (q_a, _) = quantize_i8(v_wal_a)
+    let (q_b, _) = quantize_i8(v_wal_b)
+    let (q_u, _) = quantize_i8(v_ui)
+    assert cosine_i8(q_a, q_b) > cosine_i8(q_a, q_u)
+}
+
+test "retrieval: T-616 abstention blocks project-only or stopword-only matches" {
+    let empty_syms: [str; 0] = []
+    let empty_paths: [str; 0] = []
+    let q: [str; 2] = ["postgres", "deadlock"]
+    assert !has_content_similarity_signal("UI theme", "Use amber accents", empty_syms, empty_paths, q, .None)
+    assert has_content_similarity_signal("DB issue", "Resolve postgres deadlock with ordered locks", empty_syms, empty_paths, q, .None)
+    assert has_content_similarity_signal("Semantic hit", "Unrelated text", empty_syms, empty_paths, q, .Some(0.42))
+    assert !has_content_similarity_signal("Weak semantic", "Unrelated text", empty_syms, empty_paths, q, .Some(0.15))
+
+    let pq: [str; 1] = ["src/sqlite.ts"]
+    let paths: [str; 1] = ["src/sqlite.ts"]
+    assert has_content_similarity_signal("No text hit", "unrelated", empty_syms, paths, pq, .None)
+}
+
+test "retrieval: T-617 normalized scorer stays bounded in [0, 1] and skips inapplicable signals" {
+    let sigs: Vec<SignalItem> = [
+        SignalItem { factor: "baseApplicability", applicable: true, weight: 0.0, raw: 0.0, contribution: 0.8, evidence: "base" },
+        SignalItem { factor: "bm25Match", applicable: true, weight: 0.0, raw: 0.0, contribution: 0.3, evidence: "bm25" },
+        SignalItem { factor: "semanticMatch", applicable: false, weight: 0.0, raw: 0.0, contribution: 0.0, evidence: "skipped" },
+        SignalItem { factor: "recencyDecay", applicable: true, weight: 0.0, raw: 0.0, contribution: -0.1, evidence: "age" },
+    ]
+    let res = normalize_applicable_signals(sigs)
+    assert res.score >= 0.0 && res.score <= 1.0
+    assert res.applicable_weight_sum > 1.5 && res.applicable_weight_sum < 1.7
+    assert !res.signals[2].applicable
+    assert res.signals[2].contribution == 0.0
+}
+
+test "retrieval: RRF ranks higher-position and treatment-weighted items higher" {
+    let r_top: [(u64, f64); 2] = [(1, rrf_preset_weight(.Control, "lexical")), (2, rrf_preset_weight(.Control, "semantic"))]
+    let r_low: [(u64, f64); 2] = [(10, rrf_preset_weight(.Control, "lexical")), (12, rrf_preset_weight(.Control, "semantic"))]
+    assert rrf_score(r_top, 60.0) > rrf_score(r_low, 60.0)
+    assert rrf_preset_weight(.Treatment, "semantic") > rrf_preset_weight(.Control, "semantic")
+}

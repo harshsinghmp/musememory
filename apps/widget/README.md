@@ -6,7 +6,7 @@ Lightweight Tauri 2 tray/popover desktop widget for inspecting local `musememory
 
 - **Zero resident daemon**: The widget launches Studio on demand only when you click **Open Studio**, and terminates the child process when you click **Stop**, **Quit**, or exit the app.
 - **No auto-start**: Does not install login items, systemd units, or background services.
-- **No direct `.memory/` writes**: Read-only listing reads `~/.config/musememory/projects.json` (respecting `MUSE_PROJECTS_REGISTRY` and `XDG_CONFIG_HOME`) and counts `.yaml`/`.yml` files inside `memories/` without following symlinks. Adding a folder spawns `musememory projects add <path>` via argv arrays (never a shell).
+- **No direct `.memory/` writes**: Read-only listing reads `~/.config/musememory/projects.json` (respecting `MUSE_PROJECTS_REGISTRY` and `XDG_CONFIG_HOME`), detects Blood-native `memory.blood.db` or legacy `memory.db`, and reads `memoryCount` via `musememory doctor <memory_dir> --json` (falling back to `.yaml`/`.yml` file counts inside `memories/` without following symlinks). Adding a folder updates `projects.json` atomically without relying on legacy CLI subcommands.
 - **Loopback only**: No remote network calls; only communicates with the local `http://localhost:<port>` Studio server it spawned.
 - **Tray fallback**: If system tray / AppIndicator registration fails (e.g. minimal window manager without StatusNotifierWatcher), the main window opens automatically so the widget stays usable.
 

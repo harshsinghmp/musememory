@@ -1,0 +1,31 @@
+namespace muse.retrieval
+
+/// Minimal golden recall case verifying zero-content abstention and content overlap signal.
+@derive(Eq, Show)
+pub struct GoldenCase {
+    pub query: str
+    pub title: str
+    pub content: str
+    pub expect_match: bool
+}
+
+/// Computes `(recall_at_k, false_positives)` across a slice of golden recall cases.
+/// Matches TS quality gate (`recall >= 0.944` and `0` distractor violations).
+pub fn evaluate_golden_corpus(cases: [GoldenCase]) -> (f64, u64) {
+    let positives: u64 = 0
+    let true_positives: u64 = 0
+    let false_positives: u64 = 0
+    for c in cases {
+        let q = sanitize_search_query(c.query, [], false)
+        let toks = tokenize(q)
+        let hit = has_content_similarity_signal(c.title, c.content, [], [], toks, .None)
+        if c.expect_match {
+            positives += 1
+            if hit { true_positives += 1 }
+        } else if hit {
+            false_positives += 1
+        }
+    }
+    let recall = if positives == 0 { 1.0 } else { true_positives.to_f64() / positives.to_f64() }
+    (recall, false_positives)
+}
