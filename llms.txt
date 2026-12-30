@@ -2,15 +2,18 @@
 
 > musememory — local-first memory for AI coding agents. Autonomous cognitive memory engine for agents and agency networks. Runs in-process: sub-2ms recall, write-time citation verification, 52 agent platforms wired by one command, 0 background daemons, MIT licensed.
 >
-> Version 3.7.1 · https://harshsinghmp.github.io/musememory/
+> Version 4.0.0 · https://harshsinghmp.github.io/musememory/
 
 musememory gives an AI agent a memory that survives between sessions. Every memory is checked against the real code before it is stored and re-checked before it is served, so an agent is never handed a fact that has since become false.
 
 ## Install
 
 ```bash
-npx musememory connect
+curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh | sh
+musememory connect
 ```
+
+*(Legacy TypeScript/Bun `v3.7.1`: `npx musememory connect`.)*
 
 No account, no API key, no configuration file, no background daemon. The store is two plain directories: `.memory/` inside each project and `~/.memory/` globally.
 

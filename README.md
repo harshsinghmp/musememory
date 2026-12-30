@@ -37,9 +37,9 @@ curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/
 musememory doctor
 ```
 
-> **Note:** `v4.0.0` binaries publish on the first `v4.*` release tag (Draft PR #668). Until then, install the current stable `v3.7.1` below.
+> **Released:** `v4.0.0` native binaries (`linux-x64`, `linux-arm64`, `darwin-arm64`), Pure Blood SSG site, `playground.wasm`, `SHA256SUMS`, SBOMs, and keyless Cosign bundles are live on [GitHub Releases](https://github.com/harshsinghmp/musememory/releases/tag/v4.0.0).
 
-### Current stable (`v3.7.1`, TypeScript/Bun)
+### Legacy fallback (`v3.7.1`, TypeScript/Bun)
 
 ```bash
 npx musememory connect   # wire the majority of coding agents over MCP
