@@ -47,6 +47,9 @@ jobs:
             mkdir -p /opt/homebrew/include /opt/homebrew/lib
             ln -sf "$OSSL/include/openssl" /opt/homebrew/include/openssl
             ln -sf "$OSSL/lib/libcrypto."* /opt/homebrew/lib/
+            echo "CPATH=/opt/homebrew/include" >> "$GITHUB_ENV"
+            echo "C_INCLUDE_PATH=/opt/homebrew/include" >> "$GITHUB_ENV"
+            echo "LIBRARY_PATH=/opt/homebrew/lib" >> "$GITHUB_ENV"
           fi
 
       - name: Install Blood toolchain
