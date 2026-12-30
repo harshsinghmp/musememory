@@ -232,7 +232,20 @@ rm -rf .memory "${HOME}/.memory"
 - **Secret defense:** Vibeguard scans writes inline against 8 credential rule families and fails closed on matches.
 - **No external network by default:** all 12 MCP tools declare `openWorldHint: false`.
 - **Blood crypto notice:** Blood `0.0.26` marks `std.crypto` and TLS unaudited; `musememory doctor` reports this explicitly on every run until audited.
-- **Reporting issues:** see [SECURITY.md](./SECURITY.md) and [CONTRIBUTING.md](./CONTRIBUTING.md).
+- **Security reports:** see [SECURITY.md](./SECURITY.md) (please do not post vulnerabilities in public issues).
+- **Contributions:** see [CONTRIBUTING.md](./CONTRIBUTING.md).
+
+---
+
+## Help test on your device
+
+If you try `musememory` on your machine — especially the upcoming `v4.x` standalone binary on Linux (`x86_64`/`arm64`), macOS (`arm64`), or WSL2 — real-world device testing directly shapes what gets fixed before `v4.0.0`.
+
+Please [open a GitHub issue](https://github.com/harshsinghmp/musememory/issues/new) if you hit install hiccups, migration issues, ACL quirks, broken agent wiring, Studio display glitches, or anything unclear. Helpful details to include (redact any private paths or secrets first):
+
+- OS, CPU architecture, and version (`v3.7.1` on Node/Bun or `v4.x` native binary)
+- Command or coding agent you tested
+- Expected vs actual behavior, plus `musememory doctor --json` output if relevant
 
 ---
 

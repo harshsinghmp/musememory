@@ -16,7 +16,7 @@ test "site: all 7 routes render with /musememory base path, anti-FOUC, and acces
     assert docs.contains("unaudited")
 
     let cmp = render_compare_page(claims)?
-    assert cmp.contains("5.9 MB")
+    assert cmp.contains("6.1 MB")
     assert cmp.contains("2 ms")
 
     let bench = render_benchmarks_page(claims)?

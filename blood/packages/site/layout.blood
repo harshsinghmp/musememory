@@ -15,7 +15,7 @@ pub struct SiteClaims {
     pub background_daemons: u64 = 0
     pub ts_tests_count: u64 = 2318
     pub blood_tests_count: u64 = 30
-    pub blood_binary_mb: str = "5.9 MB"
+    pub blood_binary_mb: str = "6.1 MB"
     pub blood_cold_start_ms: str = "2 ms"
 }
 
