@@ -96,7 +96,7 @@ priv fn run_full_parity_e2e(tmp: str)
         let knn = muse.storage.search_embeddings_knn(mut db, [0.9, 0.1, 0.0], 2)?
         assert knn.len() == 2 && knn[0].0 == "m_a"
         let orig = muse.storage.put_original(mut db, muse.mcp.memory_dir_for(tmp), "test", "default", "hello-original-payload", "t1")?
-        let sl = muse.storage.get_original_slice(mut db, orig.handle.clone(), 6, 8)?
+        let sl = muse.storage.get_original_slice(mut db, orig.handle, 6, 8)?
         assert sl is .Some("original")
         1
     }
@@ -119,6 +119,13 @@ priv fn run_full_parity_e2e(tmp: str)
     assert !muse.mcp.dispatch_tool_call(ctx, "memory_destructive", "{\"action\":\"reconcile_anchors\",\"prune\":\"true\"}").is_error()
     assert !muse.mcp.dispatch_tool_call(ctx, "memory_verify", "{\"action\":\"detect_agents\"}").is_error()
     assert !muse.mcp.dispatch_tool_call(ctx, "memory_verify", "{\"action\":\"detect_providers\"}").is_error()
+
+    // 3b. MCP embedding capture + KNN vector search wiring
+    assert !muse.mcp.dispatch_tool_call(ctx, "memory_capture", "{\"action\":\"entry\",\"title\":\"Vector note\",\"content\":\"Pure Blood KNN vector\",\"embedding\":\"0.0,0.0,1.0\"}").is_error()
+    let vres = muse.mcp.dispatch_tool_call(ctx, "memory_context", "{\"action\":\"search\",\"query_vector\":\"0.0,0.0,0.9\",\"limit\":1}")
+    assert !vres.is_error()
+    let vtxt = match vres.content.get_view(0) { .Some(mcp.Content.Text { text }) => text.clone(), _ => "" }
+    assert vtxt.contains("sim=")
 
     // 4. MCP resources/* and prompts/*
     let session = muse.mcp.create_session(ctx)?

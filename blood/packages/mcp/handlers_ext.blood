@@ -371,7 +371,7 @@ priv fn handle_ops_write(action: str, args_raw: str, project_dir: str) -> mcp.To
             be => return mcp.Tool.Result.error("Failed to open DB: ${bsqlite.error_text(be)}"),
         }
         let params: Vec<bsqlite.OwnedVal> = [
-            bsqlite.OwnedVal.text(id.clone()),
+            bsqlite.OwnedVal.text(id),
             bsqlite.OwnedVal.text(memory_id),
             bsqlite.OwnedVal.text(entity),
             bsqlite.OwnedVal.text(relation),
@@ -408,7 +408,7 @@ priv fn handle_ops_write(action: str, args_raw: str, project_dir: str) -> mcp.To
             std.sys.IoError { path, kind } => return mcp.Tool.Result.error(format_store_io_error(path.clone(), std.sys.IoError { path, kind })),
             be => return mcp.Tool.Result.error("Failed to open DB: ${bsqlite.error_text(be)}"),
         }
-        let ins = try muse.storage.record_claim_row(mut db, memory_id, project, platform, statement, hash.clone(), stamp)
+        let ins = try muse.storage.record_claim_row(mut db, memory_id, project, platform, statement, hash, stamp)
         db.close()
         return match ins {
             .Ok(_) => make_structured_result("Recorded claim $hash", "{\"sourceHash\":${std.json.encode(hash)},\"recorded\":true}"),
@@ -455,7 +455,7 @@ priv fn handle_ops_write(action: str, args_raw: str, project_dir: str) -> mcp.To
             std.sys.IoError { path, kind } => return mcp.Tool.Result.error(format_store_io_error(path.clone(), std.sys.IoError { path, kind })),
             be => return mcp.Tool.Result.error("Failed to open DB: ${bsqlite.error_text(be)}"),
         }
-        let params: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.text(mp.clone()), bsqlite.OwnedVal.text(id.clone())]
+        let params: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.text(mp), bsqlite.OwnedVal.text(id)]
         let upd = try db.exec_params("UPDATE memories SET mem_path = ?1 WHERE id = ?2", params)
         db.close()
         return match upd {
@@ -524,11 +524,20 @@ priv fn handle_ops_write(action: str, args_raw: str, project_dir: str) -> mcp.To
         "$action:$stamp"
     }
     let params: Vec<bsqlite.OwnedVal> = [
-        bsqlite.OwnedVal.text(meta_key.clone()),
+        bsqlite.OwnedVal.text(meta_key),
         bsqlite.OwnedVal.text(args_raw),
     ]
     let ins = try db.exec_params("INSERT OR REPLACE INTO store_meta (key, value) VALUES (?, ?)", params)
-    let _ = try muse.storage.log_audit_event(mem_dir, "ops:$action", meta_key.clone(), stamp)
+    muse.storage.log_audit_event(mem_dir, "ops:$action", meta_key, stamp) catch {
+        std.sys.IoError { path, kind } => {
+            db.close()
+            return mcp.Tool.Result.error(format_store_io_error(path.clone(), std.sys.IoError { path, kind }))
+        }
+        std.Malformed { .. } => {
+            db.close()
+            return mcp.Tool.Result.error("Audit log '$mem_dir/audit.jsonl' contains invalid UTF-8")
+        }
+    }
     db.close()
     match ins {
         .Ok(_) => make_structured_result("Executed $action ($meta_key)", "{\"key\":${std.json.encode(meta_key)},\"operation\":${std.json.encode(action)},\"applied\":true}"),

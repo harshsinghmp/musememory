@@ -69,16 +69,16 @@ pub fn put_original(
     let handle = "orig_${hash[0..12]}"
     let size = content.len()
     let params: Vec<bsqlite.OwnedVal> = [
-        bsqlite.OwnedVal.text(handle.clone()),
-        bsqlite.OwnedVal.text(hash.clone()),
+        bsqlite.OwnedVal.text(handle),
+        bsqlite.OwnedVal.text(hash),
         bsqlite.OwnedVal.Int(size.to_i64()),
-        bsqlite.OwnedVal.text(stamp.clone()),
+        bsqlite.OwnedVal.text(stamp),
         bsqlite.OwnedVal.text("9999-12-31T00:00:00Z"),
         bsqlite.OwnedVal.text(stamp),
         bsqlite.OwnedVal.text(project),
         bsqlite.OwnedVal.text(source),
         bsqlite.OwnedVal.text(content),
-        bsqlite.OwnedVal.text(blob_path.clone()),
+        bsqlite.OwnedVal.text(blob_path),
     ]
     let _ = db.exec_params(
         """
@@ -125,15 +125,12 @@ pub fn get_original_slice(
 /// Appends one JSONL audit entry to `<mem_dir>/audit.jsonl` using ACL-safe atomic write.
 pub fn log_audit_event(mem_dir: str, event: str, detail: str, stamp: str)
     needs { std.sys.Fs }
-    fails { std.sys.IoError }
+    fails { std.sys.IoError, std.Malformed }
 {
     muse.security.ensure_shared_dir(mem_dir)?
     let path = std.path.join(mem_dir, "audit.jsonl")
     let prev = if std.sys.Fs.exists(path)? {
-        std.sys.Fs.read_text(path) catch {
-            std.sys.IoError { .. } => "",
-            std.Malformed { .. } => "",
-        }
+        std.sys.Fs.read_text(path)?
     } else {
         ""
     }
@@ -257,7 +254,7 @@ pub fn record_claim_row(
         bsqlite.OwnedVal.text(source_hash),
         bsqlite.OwnedVal.text(statement),
         bsqlite.OwnedVal.text(excerpt),
-        bsqlite.OwnedVal.text(stamp.clone()),
+        bsqlite.OwnedVal.text(stamp),
         bsqlite.OwnedVal.text(stamp),
     ]
     let _ = db.exec_params(
@@ -327,7 +324,7 @@ pub fn record_case_row(
         bsqlite.OwnedVal.text(observations),
         bsqlite.OwnedVal.text(conclusion),
         bsqlite.OwnedVal.text(unresolved),
-        bsqlite.OwnedVal.text(stamp.clone()),
+        bsqlite.OwnedVal.text(stamp),
         bsqlite.OwnedVal.text(stamp),
     ]
     let _ = db.exec_params(

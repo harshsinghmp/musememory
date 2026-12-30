@@ -167,8 +167,14 @@ pub fn scan_legacy_profile_note(project_dir: str, env_profile: Option<str>) -> s
     let mcp_cfg = std.path.join(project_dir, ".mcp.json")
     if (try std.sys.Fs.exists(mcp_cfg)) is .Ok(true) {
         let txt = std.sys.Fs.read_text(mcp_cfg) catch {
-            std.sys.IoError { .. } => "",
-            std.Malformed { .. } => "",
+            std.sys.IoError { kind, .. } => {
+                notes.push(".mcp.json unreadable ($kind) — review manually for MUSE_MCP_PROFILE")
+                return std.text.join(notes, "; ")
+            }
+            std.Malformed { .. } => {
+                notes.push(".mcp.json invalid UTF-8 — review manually for MUSE_MCP_PROFILE")
+                return std.text.join(notes, "; ")
+            }
         }
         if txt.contains("MUSE_MCP_PROFILE") {
             notes.push(".mcp.json references MUSE_MCP_PROFILE (review for readonly|core|full)")
