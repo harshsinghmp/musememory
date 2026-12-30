@@ -168,8 +168,8 @@ describe("T-406: MCP muse_health resolves and fails loud", () => {
     const res = await callHandler({
       method: "tools/call",
       params: {
-        name: "muse_health",
-        arguments: { dir: harness.tmpDir, project: "ALPHA" },
+        name: "memory_verify",
+        arguments: { action: "health", dir: harness.tmpDir, project: "ALPHA" },
       },
     });
 
@@ -184,8 +184,8 @@ describe("T-406: MCP muse_health resolves and fails loud", () => {
     const res = await callHandler({
       method: "tools/call",
       params: {
-        name: "muse_health",
-        arguments: { dir: harness.tmpDir, project: "nonexistent" },
+        name: "memory_verify",
+        arguments: { action: "health", dir: harness.tmpDir, project: "nonexistent" },
       },
     });
 

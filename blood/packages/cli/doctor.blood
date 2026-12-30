@@ -1,0 +1,193 @@
+namespace muse.cli
+
+/// Structured health check report produced by `musememory doctor`.
+@derive(Eq, Show)
+pub struct DoctorReport {
+    pub store_dir: str
+    pub store_exists: bool
+    pub db_path: Option<str>
+    pub schema_version: Option<i64>
+    pub memory_count: u64
+    pub acl_damaged: bool
+    pub acl_mask: Option<str>
+    pub acl_masked_users: Vec<str>
+    pub acl_remediation: Option<str>
+    pub crypto_audit: str
+    pub profile_notice: Option<str>
+    pub healthy: bool
+}
+
+priv fn inspect_acl(store_dir: str) -> muse.security.AclReport
+    needs { std.sys.Process }
+{
+    let cmd = std.sys.command("getfacl")
+    std.sys.arg(mut cmd, "-p")
+    std.sys.arg(mut cmd, "-n")
+    std.sys.arg(mut cmd, store_dir)
+    match try std.sys.Process.run_status(cmd) {
+        .Ok(out) => {
+            if out.status is .Code { code: 0 } {
+                muse.security.parse_getfacl(store_dir, out.stdout)
+            } else {
+                muse.security.AclReport {
+                    path: store_dir.clone(),
+                    has_named_acl: false,
+                    mask: .None,
+                    default_mask: .None,
+                    masked_out_users: [],
+                    is_damaged: false,
+                }
+            }
+        }
+        .Err(_) => muse.security.AclReport {
+            path: store_dir.clone(),
+            has_named_acl: false,
+            mask: .None,
+            default_mask: .None,
+            masked_out_users: [],
+            is_damaged: false,
+        },
+    }
+}
+
+/// Evaluates store health, POSIX ACL masks, schema version, and unaudited crypto status.
+pub fn run_doctor(project_dir: str, env_profile: Option<str>) -> DoctorReport
+    needs { std.sys.Fs, std.sys.Process }
+{
+    let store_dir = muse.mcp.memory_dir_for(project_dir)
+    let store_exists = match try std.sys.Fs.exists(store_dir) {
+        .Ok(b) => b,
+        .Err(_) => false,
+    }
+    let acl = if store_exists {
+        inspect_acl(store_dir)
+    } else {
+        muse.security.AclReport {
+            path: store_dir.clone(),
+            has_named_acl: false,
+            mask: .None,
+            default_mask: .None,
+            masked_out_users: [],
+            is_damaged: false,
+        }
+    }
+    let peer = if acl.masked_out_users.is_empty() { "<peer-user>" } else { acl.masked_out_users[0].clone() }
+    let acl_rem: Option<str> = if acl.is_damaged {
+        .Some(muse.security.format_acl_remediation(store_dir, peer))
+    } else {
+        .None
+    }
+
+    let bp = muse.mcp.blood_db_path(project_dir)
+    let lp = muse.mcp.legacy_db_path(project_dir)
+    let db_opt: Option<str> = if (try std.sys.Fs.exists(bp)) is .Ok(true) {
+        .Some(bp)
+    } else if (try std.sys.Fs.exists(lp)) is .Ok(true) {
+        .Some(lp)
+    } else {
+        .None
+    }
+
+    let schema_ver: Option<i64> = .None
+    let mem_count: u64 = 0
+    if db_opt is .Some(db_path) {
+        match try muse.storage.open_ro_db(db_path) {
+            .Ok(db) => {
+                if (try db.query("PRAGMA user_version")) is .Ok(r) {
+                    schema_ver = .Some(muse.storage.row_i64(r, 0, 0))
+                }
+                if (try db.query("SELECT count(*) FROM memories")) is .Ok(r) {
+                    mem_count = muse.storage.row_i64(r, 0, 0).to_u64()
+                }
+                db.close()
+            }
+            .Err(_) => {}
+        }
+    }
+
+    let profile_notice: Option<str> = match env_profile {
+        .Some(raw) => match muse.mcp.legacy_profile_hint(raw) {
+            .Some(next) => .Some("Legacy MUSE_MCP_PROFILE='$raw' is removed in Blood v4+; switch to '$next'"),
+            .None => .None,
+        },
+        .None => .None,
+    }
+
+    let healthy = !acl.is_damaged
+    DoctorReport {
+        store_dir,
+        store_exists,
+        db_path: db_opt,
+        schema_version: schema_ver,
+        memory_count: mem_count,
+        acl_damaged: acl.is_damaged,
+        acl_mask: acl.mask,
+        acl_masked_users: acl.masked_out_users,
+        acl_remediation: acl_rem,
+        crypto_audit: muse.security.CRYPTO_AUDIT_STATUS,
+        profile_notice,
+        healthy,
+    }
+}
+
+/// Formats a `DoctorReport` as human-readable text including `[PERMISSIONS]` and crypto notice.
+pub fn format_doctor_text(r: DoctorReport) -> str {
+    let lines: Vec<str> = []
+    lines.push("musememory doctor (blood 0.0.26, 12 lean tools, 3 profiles)")
+    lines.push("  store: ${r.store_dir} (exists=${r.store_exists})")
+    match r.db_path {
+        .Some(p) => {
+            let sv = match r.schema_version {
+                .Some(v) => "$v",
+                .None => "unknown",
+            }
+            let note = if r.schema_version == .Some(muse.core.LEGACY_SQLITE_VERSION) {
+                " (legacy v11 — run `musememory upgrade`)"
+            } else {
+                ""
+            }
+            lines.push("  db: $p (user_version=$sv, memories=${r.memory_count})$note")
+        }
+        .None => lines.push("  db: none"),
+    }
+    lines.push("[PERMISSIONS]")
+    if r.acl_damaged {
+        let m = r.acl_mask ?? "missing"
+        lines.push("  status: DAMAGED (mask::$m, masked_users=${std.text.join(r.acl_masked_users, ",")})")
+        if r.acl_remediation is .Some(rem) {
+            lines.push(rem.clone())
+        }
+    } else {
+        let m = r.acl_mask ?? "none"
+        lines.push("  status: ok (mask::$m)")
+    }
+    lines.push("[SECURITY]")
+    lines.push("  crypto_audit: ${r.crypto_audit}")
+    if r.profile_notice is .Some(pn) {
+        lines.push("[PROFILE]")
+        lines.push("  warning: $pn")
+    }
+    lines.push("RESULT: ${if r.healthy { "HEALTHY" } else { "ACTION_REQUIRED" }}")
+    std.text.join(lines, "\n")
+}
+
+/// Formats a `DoctorReport` as machine-readable JSON (`musememory doctor --json`).
+pub fn format_doctor_json(r: DoctorReport) -> str {
+    let db_j = match r.db_path {
+        .Some(p) => std.json.encode(p),
+        .None => "null",
+    }
+    let sv_j = match r.schema_version {
+        .Some(v) => "$v",
+        .None => "null",
+    }
+    let mask_j = match r.acl_mask {
+        .Some(m) => std.json.encode(m),
+        .None => "null",
+    }
+    let prof_j = match r.profile_notice {
+        .Some(p) => std.json.encode(p),
+        .None => "null",
+    }
+    "{\"engine\":\"blood\",\"healthy\":${r.healthy},\"store\":${std.json.encode(r.store_dir)},\"storeExists\":${r.store_exists},\"dbPath\":$db_j,\"schemaVersion\":$sv_j,\"memoryCount\":${r.memory_count},\"aclDamaged\":${r.acl_damaged},\"aclMask\":$mask_j,\"cryptoAudit\":${std.json.encode(r.crypto_audit)},\"profileNotice\":$prof_j}"
+}

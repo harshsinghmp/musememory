@@ -1,6 +1,5 @@
 # 🧠 musememory — Core Concepts & Architecture
 
-> **Copywriting Framework**: **ACCA** (*Awareness* → *Comprehension* → *Conviction* → *Action*)  
 > **Target Audience**: Technical Architects, Engineering Directors, and Senior Developers evaluating memory infrastructure for AI coding agents.
 
 ---

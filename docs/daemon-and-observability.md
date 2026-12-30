@@ -1,6 +1,5 @@
 # ⚡ Real-Time Agency Hub, Daemon Observability & CI Upgrades
 
-> **Copywriting Framework**: **QUEST** (*Qualify* → *Understand* → *Educate* → *Stimulate* → *Transition*)  
 > **Target Audience**: Developers, DevOps Engineers, and AI Swarm Architects managing multi-agent environments, CI/CD pipelines, and hierarchical context retrieval.
 
 ---

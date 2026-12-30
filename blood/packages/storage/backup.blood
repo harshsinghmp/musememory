@@ -1,0 +1,70 @@
+namespace muse.storage
+
+/// Copies a single file into `dst` with ACL-safe mode `0o666` and returns its backup manifest entry.
+priv fn backup_one_file(src: str, dst: str, rel_path: str) -> muse.core.BackupFileEntry
+    needs { std.sys.Fs, muse.security.OpenSslSys }
+    fails { std.sys.IoError, std.Malformed }
+{
+    let bytes = std.sys.Fs.read(src)?
+    let hash = muse.security.sha256_hex(bytes)?
+    let len = bytes.len()
+    muse.security.write_shared_atomic(dst, bytes)?
+    muse.core.BackupFileEntry {
+        rel_path: rel_path.clone(),
+        bytes: len,
+        sha256_hex: hash,
+    }
+}
+
+priv fn backup_dir_recursive(
+    src_root: str,
+    dst_root: str,
+    rel_prefix: str,
+    mut entries: Vec<muse.core.BackupFileEntry>,
+) needs { std.sys.Fs, muse.security.OpenSslSys } fails { std.sys.IoError, std.Malformed } {
+    if !std.sys.Fs.exists(src_root)? {
+        return
+    }
+    muse.security.ensure_shared_dir(dst_root)?
+    let items = std.sys.Fs.list(src_root)?
+    for item in items {
+        let name = item.name
+        if name.starts_with(".backup-pre-blood-") || name == ".lock" || name == ".lock.reap" {
+            continue
+        }
+        let src_path = std.path.join(src_root, name)
+        let dst_path = std.path.join(dst_root, name)
+        let rel = if rel_prefix.is_empty() {
+            name.clone()
+        } else {
+            "${rel_prefix}/${name}"
+        }
+        let st = std.sys.Fs.stat(src_path)?
+        if st.kind is .Dir {
+            backup_dir_recursive(src_path, dst_path, rel, mut entries)?
+        } else if st.kind is .File {
+            let entry = backup_one_file(src_path, dst_path, rel)?
+            entries.push(move entry)
+        }
+    }
+}
+
+/// Creates an immutable, SHA-256-manifested backup snapshot at `<memory_dir>/.backup-pre-blood-<stamp>/`
+/// BEFORE any migration write touches the store. Uses ACL-safe `0o775`/`0o666` modes (no `chmod`).
+pub fn create_backup_snapshot(memory_dir: str, stamp: str) -> (str, u64)
+    needs { std.sys.Fs, muse.security.OpenSslSys }
+    fails { std.sys.IoError, std.Malformed }
+{
+    let backup_dir = std.path.join(memory_dir, ".backup-pre-blood-${stamp}")
+    muse.security.ensure_shared_dir(backup_dir)?
+    let entries: Vec<muse.core.BackupFileEntry> = []
+    backup_dir_recursive(memory_dir, backup_dir, "", mut entries)?
+
+    let manifest = std.bytes.Bytes.new()
+    for e in entries {
+        manifest.push_str("${e.sha256_hex}  ${e.bytes}  ${e.rel_path}\n")
+    }
+    let manifest_path = std.path.join(backup_dir, "MANIFEST.sha256")
+    muse.security.write_shared_atomic(manifest_path, manifest.view_of())?
+    (backup_dir, entries.len())
+}

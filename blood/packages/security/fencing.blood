@@ -1,0 +1,8 @@
+namespace muse.security
+
+/// Wraps untrusted memory content in a strict XML-style boundary and neutralizes
+/// attempts to close the fence tag early (prompt-injection containment).
+pub fn fence_untrusted(label: str, content: str) -> str {
+    let safe = content.replace("</muse-untrusted", "<\\/muse-untrusted")
+    "<muse-untrusted label=\"$label\">\n$safe\n</muse-untrusted>"
+}

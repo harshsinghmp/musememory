@@ -1,0 +1,88 @@
+namespace muse.cognition
+
+/// Pure contradiction-flag detector (shared terms + negation polarity difference).
+@derive(Eq, Show)
+pub struct ContradictionFlag {
+    pub id_a: str
+    pub id_b: str
+    pub shared_terms: Vec<str>
+    pub negation_differs: bool
+    pub reason: str
+}
+
+priv fn ascii_lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        out.push_byte(if b >= 'A' && b <= 'Z' { b + 32 } else { b })
+    }
+    out.into_str_lossy()
+}
+
+priv fn content_words(text: str) -> Set<str> {
+    let set: Set<str> = Set.new()
+    let buf = std.bytes.Bytes.new()
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        let keep = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+        if keep {
+            buf.push_byte(if b >= 'A' && b <= 'Z' { b + 32 } else { b })
+        } else if !buf.is_empty() {
+            let w = buf.clone().into_str_lossy()
+            if w.len() >= 4 {
+                let _ = set.insert(move w)
+            }
+            buf.clear()
+        }
+    }
+    if !buf.is_empty() {
+        let w = buf.into_str_lossy()
+        if w.len() >= 4 {
+            let _ = set.insert(move w)
+        }
+    }
+    set
+}
+
+priv fn has_negation(text: str) -> bool {
+    let l = ascii_lower(text)
+    l.contains(" not ") || l.contains(" never ") || l.contains(" do not ")
+        || l.contains(" don't ") || l.contains(" cannot ") || l.contains(" disabled ")
+        || l.contains(" forbidden ") || l.starts_with("never ") || l.starts_with("do not ")
+}
+
+/// A memory snippet paired with its ID for contradiction checks.
+@derive(Eq, Show)
+pub struct ClaimSnippet {
+    pub id: str
+    pub text: str
+}
+
+/// Detects likely contradiction when two records share >= `min_shared` terms (>= 4 chars)
+/// and exhibit opposite negation polarity.
+pub fn detect_contradiction(
+    left: ClaimSnippet,
+    right: ClaimSnippet,
+    min_shared: u64,
+) -> Option<ContradictionFlag> {
+    let wa = content_words(left.text)
+    let wb = content_words(right.text)
+    let shared: Vec<str> = []
+    for w in wa.items_view() {
+        if wb.contains(w) {
+            shared.push(w.clone())
+        }
+    }
+    let neg_diff = has_negation(left.text) != has_negation(right.text)
+    if shared.len() >= min_shared && neg_diff {
+        .Some(ContradictionFlag {
+            id_a: left.id.clone(),
+            id_b: right.id.clone(),
+            shared_terms: move shared,
+            negation_differs: true,
+            reason: "shared terms with opposite negation polarity",
+        })
+    } else {
+        .None
+    }
+}

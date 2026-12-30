@@ -1,7 +1,6 @@
 # ⚡ Retrieval Performance, Store Hot-Paths & Guardrails Guide
 
 > **Audience**: AI Engineers, Platform Architects, and Full-Stack Developers building production agent swarms with musememory.  
-> **Copywriting Framework**: QUEST (*Qualify · Understand · Educate · Stimulate · Transition*)  
 > **Release Target**: v2.1.0 (Wave 13)
 
 ---

@@ -1,0 +1,302 @@
+namespace muse.mcp
+
+/// MCP tool description mode (`MUSE_TOOL_DESCRIPTIONS=full|compact|lazy`).
+@derive(Copy, Eq, Hash, Show)
+pub enum DescriptionMode {
+    Full
+    Compact
+    Lazy
+}
+
+pub fn DescriptionMode.parse(raw: str) -> DescriptionMode {
+    if raw == "compact" {
+        .Compact
+    } else if raw == "lazy" {
+        .Lazy
+    } else {
+        .Full
+    }
+}
+
+pub fn DescriptionMode.as_str(m: DescriptionMode) -> str {
+    match m {
+        .Full => "full",
+        .Compact => "compact",
+        .Lazy => "lazy",
+    }
+}
+
+/// Maps a legacy TS profile name (`coding`, `debugging`, `review`, `architecture`, `maintenance`)
+/// to its recommended lean replacement for upgrade/doctor notices (never silently accepts it).
+pub fn legacy_profile_hint(raw: str) -> Option<str> {
+    if raw == "review" {
+        .Some("readonly")
+    } else if raw == "coding" || raw == "debugging" || raw == "architecture" || raw == "maintenance" {
+        .Some("core")
+    } else {
+        .None
+    }
+}
+
+/// Returns the first sentence of `desc`, capped at 90 bytes, matching TS `shortDescription`.
+pub fn short_description(desc: str) -> str {
+    let trimmed = desc.trim()
+    let end = for i in 0..trimmed.len() {
+        let ch = trimmed.byte(i)
+        if (ch == '.' || ch == '!' || ch == '?') && (i + 1 >= trimmed.len() || trimmed.byte(i + 1) == ' ') {
+            break i + 1
+        }
+    } else {
+        trimmed.len()
+    }
+    let first = trimmed[0..end].trim()
+    if first.len() <= 90 {
+        first.clone()
+    } else {
+        "${first[0..87].trim()}..."
+    }
+}
+
+/// Valid action names for one of the 12 lean read/write-separated tools.
+pub fn tool_actions(tool_name: str) -> Vec<str> {
+    if tool_name == "memory_context" {
+        [
+            "session", "search", "recall", "read", "ranked", "tree", "query", "more",
+            "trace", "loops", "transcripts", "compress", "orchestrate", "episodes",
+            "enclave", "overlays", "lifecycle_status", "evaluate_promotion", "generalize",
+        ]
+    } else if tool_name == "memory_code_read" {
+        [
+            "graph_status", "intel_status", "symbols", "blast_radius", "anchor_verify",
+            "anchor_audit", "code_for_memory", "memory_for_code", "drift", "drift_audit",
+            "why", "impact", "pr_context", "bug_clusters", "tech_debt",
+            "preflight_command", "preflight_files",
+        ]
+    } else if tool_name == "memory_knowledge_read" {
+        [
+            "wiki_get", "wiki_search", "entity_get", "entity_search",
+            "pageindex_search", "adr_list", "playbook_recall", "remediation_playbooks",
+        ]
+    } else if tool_name == "memory_state_read" {
+        ["current", "compaction_check", "user", "core", "settings"]
+    } else if tool_name == "memory_provenance_read" {
+        [
+            "source_list", "claim_list", "freeze_list",
+            "prompt_list", "prompt_get", "prompt_run", "loop_status",
+        ]
+    } else if tool_name == "memory_verify" {
+        [
+            "audit", "validate", "strict", "roi", "health", "sentry", "flaky",
+            "attestation", "describe", "profiles", "detect_providers", "detect_agents",
+        ]
+    } else if tool_name == "memory_sync_read" {
+        ["broadcast", "status", "mesh_status", "mesh_query", "mesh_audit", "export"]
+    } else if tool_name == "memory_capture" {
+        [
+            "entry", "negative", "observe", "harvest", "harvest_turn", "transcript",
+            "session", "feedback", "test_feedback", "curate", "enrich", "verify",
+        ]
+    } else if tool_name == "memory_lifecycle_write" {
+        [
+            "confirm", "supersede", "change", "stale", "end", "correct", "revert",
+            "reject", "link", "resolve_conflict", "archive", "rehydrate", "promote",
+            "flush_pending", "consolidate", "rollup", "distill",
+            "distill_observations", "distill_route",
+        ]
+    } else if tool_name == "memory_state_write" {
+        ["current", "checkpoint", "handoff", "user", "core", "settings"]
+    } else if tool_name == "memory_ops_write" {
+        [
+            "graph_index", "anchor_create", "wiki_compile", "pageindex_index",
+            "pageindex_import", "adr_record", "playbook_record", "source_add",
+            "claim_record", "freeze_run", "loop_record", "sync_ingest",
+            "sync_pool", "mesh_link", "migrate", "connect",
+        ]
+    } else if tool_name == "memory_destructive" {
+        ["delete", "forget", "restore", "import", "disconnect_pageindex", "reconcile_anchors"]
+    } else {
+        []
+    }
+}
+
+/// Detailed description for each lean tool (matches `src/mcp/lean-registry.ts`).
+pub fn tool_description(tool_name: str) -> str {
+    if tool_name == "memory_context" {
+        "Read-only context, retrieval, recall, search, query, recovery, and lifecycle inspection. Use action='session' on turn 1, 'search'/'recall'/'read' for lookup, 'query' for read-only SQL, 'loops' for open loops, and 'lifecycle_status' for counts."
+    } else if tool_name == "memory_code_read" {
+        "Read-only code intelligence, AST graph, anchor checks, drift scans, historical rationale, impact/PR context, bug clusters, tech debt, and preflight checks."
+    } else if tool_name == "memory_knowledge_read" {
+        "Read-only access to compiled wiki pages, extracted entities, PageIndex trees, Architecture Decision Records (ADRs), and procedural playbooks."
+    } else if tool_name == "memory_state_read" {
+        "Read-only access to active working constraints (CURRENT.md), compaction threshold checks, user persona profile (USER.md), permanent core partitions (CORE.md), and unified settings."
+    } else if tool_name == "memory_provenance_read" {
+        "Read-only access to provenance Source Ledger, Claim Ledger, frozen run snapshots, prompt templates, and Gauntlet iteration loop status."
+    } else if tool_name == "memory_verify" {
+        "Read-only verification, diagnostics, audit trail, health gate, ROI metrics, attestation, schema introspection (describe), profile listing, and agent/provider detection."
+    } else if tool_name == "memory_sync_read" {
+        "Read-only peer synchronization inspection, signed SyncPacket rendering, cross-project mesh queries/audits, and portable snapshot export."
+    } else if tool_name == "memory_capture" {
+        "Accumulating writes with inline Vibeguard secret scanning: capture entries, negative lessons, observations, harvests, sessions, feedback, and verify."
+    } else if tool_name == "memory_lifecycle_write" {
+        "Non-destructive lifecycle transitions and knowledge compounding: confirm, supersede, stale, reject, link, resolve_conflict, archive, rehydrate, promote, consolidate, and distill."
+    } else if tool_name == "memory_state_write" {
+        "Non-destructive state and configuration updates: append active constraints (CURRENT.md), record checkpoints or handoffs, update USER.md, edit CORE.md, and update settings."
+    } else if tool_name == "memory_ops_write" {
+        "Non-destructive builders, ledgers, sync ingest, mesh linking, migration, and agent wiring: graph_index, anchor_create, wiki_compile, adr_record, source_add, claim_record, migrate, and connect."
+    } else if tool_name == "memory_destructive" {
+        "Destructive or overwriting store mutations isolated behind one explicit gate: delete (tombstone), forget, restore, import, disconnect_pageindex, and reconcile_anchors."
+    } else {
+        ""
+    }
+}
+
+/// Returns the MCP `Tool.Annotations` strictly matching `ToolSafety` (`openWorldHint: false` on all 12).
+pub fn annotations_for_safety(safety: muse.core.ToolSafety) -> mcp.Tool.Annotations {
+    match safety {
+        .ReadOnly => mcp.Tool.Annotations {
+            read_only_hint: .Some(true),
+            destructive_hint: .Some(false),
+            idempotent_hint: .Some(true),
+            open_world_hint: .Some(false),
+        },
+        .Write => mcp.Tool.Annotations {
+            read_only_hint: .Some(false),
+            destructive_hint: .Some(false),
+            idempotent_hint: .Some(false),
+            open_world_hint: .Some(false),
+        },
+        .Destructive => mcp.Tool.Annotations {
+            read_only_hint: .Some(false),
+            destructive_hint: .Some(true),
+            idempotent_hint: .Some(true),
+            open_world_hint: .Some(false),
+        },
+    }
+}
+
+priv fn safety_label(safety: muse.core.ToolSafety) -> str {
+    match safety {
+        .ReadOnly => "RO",
+        .Write => "W",
+        .Destructive => "DEST",
+    }
+}
+
+priv fn json_string_array(items: [str]) -> str {
+    let encoded: Vec<str> = []
+    for item in items {
+        encoded.push(std.json.encode(item))
+    }
+    "[${std.text.join(encoded, ",")}]"
+}
+
+/// Builds the JSON Schema string for one lean tool under `mode`.
+pub fn input_schema_json(tool_name: str, mode: DescriptionMode) -> str {
+    if mode is .Lazy {
+        return "{\"type\":\"object\",\"properties\":{}}"
+    }
+    let actions = tool_actions(tool_name)
+    let enum_json = json_string_array(actions)
+    let required_part = if tool_name == "memory_capture" {
+        ""
+    } else {
+        ",\"required\":[\"action\"]"
+    }
+    if mode is .Compact {
+        "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":$enum_json},\"dir\":{\"type\":\"string\"}}$required_part,\"additionalProperties\":true}"
+    } else {
+        let action_desc = std.json.encode("Operation to execute on $tool_name. Call memory_verify(action=\"describe\", tool=\"$tool_name\", sub_action=\"<action>\") for the full parameter schema.")
+        let dir_desc = std.json.encode("Optional project directory override.")
+        "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":$enum_json,\"description\":$action_desc},\"dir\":{\"type\":\"string\",\"description\":$dir_desc}}$required_part,\"additionalProperties\":true}"
+    }
+}
+
+/// Builds the filtered `mcp.Catalog` for `profile` and `mode`.
+pub fn build_catalog(profile: muse.core.Profile, mode: DescriptionMode) -> mcp.Catalog
+    fails { mcp.Error }
+{
+    let specs = muse.core.tools_for_profile(profile)
+    let tools: Vec<mcp.Tool> = []
+    for spec in specs {
+        let full_desc = tool_description(spec.name)
+        let desc = match mode {
+            .Full => full_desc,
+            .Compact => short_description(full_desc),
+            .Lazy => short_description(full_desc),
+        }
+        let schema_str = input_schema_json(spec.name, mode)
+        let schema = mcp.Schema.parse(schema_str)?
+        let tool = mcp.Tool.new(spec.name.clone(), desc, move schema)
+            .with_annotations(annotations_for_safety(spec.safety))
+        tools.push(move tool)
+    }
+    let cat_spec = mcp.Catalog.Spec { tools: move tools }
+    mcp.Catalog.new(move cat_spec)?
+}
+
+/// Per-action parameter hints returned by `memory_verify(action="describe", ...)`.
+priv fn sub_action_schema_json(tool_name: str, sub_action: str) -> str {
+    if tool_name == "memory_context" && (sub_action == "search" || sub_action == "recall") {
+        "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\"},\"project\":{\"type\":\"string\"}},\"required\":[\"query\"]}"
+    } else if tool_name == "memory_context" && sub_action == "read" {
+        "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"]}"
+    } else if tool_name == "memory_context" && sub_action == "query" {
+        "{\"type\":\"object\",\"properties\":{\"sql\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\"}},\"required\":[\"sql\"]}"
+    } else if tool_name == "memory_capture" && (sub_action == "entry" || sub_action == "negative") {
+        "{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"},\"project\":{\"type\":\"string\"},\"type\":{\"type\":\"string\"},\"tags\":{\"type\":\"string\"}},\"required\":[\"title\",\"content\"]}"
+    } else if tool_name == "memory_lifecycle_write" {
+        "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"target_id\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"id\"]}"
+    } else if tool_name == "memory_state_write" && (sub_action == "current" || sub_action == "handoff") {
+        "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"},\"constraint\":{\"type\":\"string\"}},\"required\":[\"text\"]}"
+    } else if tool_name == "memory_destructive" {
+        "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"id\"]}"
+    } else if tool_name == "memory_verify" && sub_action == "describe" {
+        "{\"type\":\"object\",\"properties\":{\"tool\":{\"type\":\"string\"},\"sub_action\":{\"type\":\"string\"}},\"required\":[\"tool\"]}"
+    } else {
+        "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\"}},\"additionalProperties\":true}"
+    }
+}
+
+/// Returns JSON description for `memory_verify(action="describe", tool=..., sub_action=...)`.
+pub fn describe_lean_tool(tool_name: str, sub_action: Option<str>) -> Option<str> {
+    let all = muse.core.lean_tools()
+    let found: Option<muse.core.ToolSpec> = for spec in all {
+        if spec.name == tool_name {
+            break .Some(muse.core.ToolSpec {
+                name: spec.name.clone(),
+                safety: spec.safety,
+                summary: spec.summary.clone(),
+            })
+        }
+    } else {
+        .None
+    }
+    let .Some(spec) = found else { return .None }
+    let actions = tool_actions(spec.name)
+    let safety = safety_label(spec.safety)
+    let ro = spec.safety is .ReadOnly
+    let dest = spec.safety is .Destructive
+
+    match sub_action {
+        .Some(sa) => {
+            let valid = for a in actions {
+                if a == sa { break true }
+            } else {
+                false
+            }
+            if !valid { return .None }
+            let desc = std.json.encode(spec.summary)
+            let schema = sub_action_schema_json(spec.name, sa)
+            let tool_j = std.json.encode(spec.name)
+            let sa_j = std.json.encode(sa)
+            .Some("{\"tool\":$tool_j,\"action\":$sa_j,\"safety\":\"$safety\",\"readOnlyHint\":$ro,\"destructiveHint\":$dest,\"openWorldHint\":false,\"description\":$desc,\"inputSchema\":$schema}")
+        }
+        .None => {
+            let desc = std.json.encode(tool_description(spec.name))
+            let actions_j = json_string_array(actions)
+            let schema = input_schema_json(spec.name, .Full)
+            let tool_j = std.json.encode(spec.name)
+            .Some("{\"name\":$tool_j,\"safety\":\"$safety\",\"readOnlyHint\":$ro,\"destructiveHint\":$dest,\"openWorldHint\":false,\"description\":$desc,\"actions\":$actions_j,\"inputSchema\":$schema}")
+        }
+    }
+}

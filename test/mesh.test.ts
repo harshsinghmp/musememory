@@ -387,35 +387,35 @@ describe("R16: Multi-Repo & Monorepo Cross-Project Mesh", () => {
       const handler = (server as any)._requestHandlers.get("tools/call");
       expect(handler).toBeDefined();
 
-      // 1. muse_mesh_status
+      // 1. muse_mesh_status -> memory_sync_read(action="mesh_status")
       const statusRes = await handler({
         method: "tools/call",
-        params: { name: "muse_mesh_status", arguments: { dir: fixture.appDir } },
+        params: { name: "memory_sync_read", arguments: { action: "mesh_status", dir: fixture.appDir } },
       });
       const statusData = JSON.parse(statusRes.content[0].text);
       expect(statusData.isMonorepo).toBe(true);
       expect(statusData.nodes.length).toBeGreaterThanOrEqual(2);
 
-      // 2. muse_mesh_query
+      // 2. muse_mesh_query -> memory_sync_read(action="mesh_query")
       const queryRes = await handler({
         method: "tools/call",
-        params: { name: "muse_mesh_query", arguments: { query: "pool", dir: fixture.appDir } },
+        params: { name: "memory_sync_read", arguments: { action: "mesh_query", query: "pool", dir: fixture.appDir } },
       });
       const queryData = JSON.parse(queryRes.content[0].text);
       expect(queryData.total_found).toBeGreaterThan(0);
 
-      // 3. muse_mesh_audit
+      // 3. muse_mesh_audit -> memory_sync_read(action="mesh_audit")
       const auditRes = await handler({
         method: "tools/call",
-        params: { name: "muse_mesh_audit", arguments: { dir: fixture.appDir } },
+        params: { name: "memory_sync_read", arguments: { action: "mesh_audit", dir: fixture.appDir } },
       });
       const auditData = JSON.parse(auditRes.content[0].text);
       expect(auditData).toHaveProperty("total_contracts_checked");
 
-      // 4. muse_mesh_link
+      // 4. muse_mesh_link -> memory_ops_write(action="mesh_link", operation="link")
       const linkRes = await handler({
         method: "tools/call",
-        params: { name: "muse_mesh_link", arguments: { action: "link", path: fixture.extDir, confirm: true, dir: fixture.appDir } },
+        params: { name: "memory_ops_write", arguments: { action: "mesh_link", operation: "link", path: fixture.extDir, confirm: true, dir: fixture.appDir } },
       });
       const linkData = JSON.parse(linkRes.content[0].text);
       expect(linkData.success).toBe(true);

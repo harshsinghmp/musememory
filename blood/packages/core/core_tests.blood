@@ -1,0 +1,46 @@
+namespace muse.core
+
+test "core: lean tool surface has exact 7 RO + 4 W + 1 DEST across 3 profiles" {
+    let all = lean_tools()
+    assert all.len() == 12
+    let ro = tools_for_profile(.ReadOnly)
+    let core = tools_for_profile(.Core)
+    let full = tools_for_profile(.Full)
+    assert ro.len() == 7
+    assert core.len() == 11
+    assert full.len() == 12
+    assert Profile.parse("readonly") is .Some(.ReadOnly)
+    assert Profile.parse("core") is .Some(.Core)
+    assert Profile.parse("full") is .Some(.Full)
+    assert Profile.parse("coding") is .None
+}
+
+test "core: native v1 schema omits UNINDEXED FTS5 columns and trigram tokenizer" {
+    let stmts = native_schema_statements()
+    assert stmts.len() >= 18
+    let found_fts = false
+    for s in stmts {
+        if s.contains("memories_fts") {
+            found_fts = true
+            assert !s.contains("UNINDEXED")
+            assert !s.contains("trigram")
+            assert s.contains("tokenize='porter unicode61'")
+        }
+    }
+    assert found_fts
+}
+
+test "core: TableCounts and content_hash parity detect drops and extras" {
+    let a = TableCounts { memories: 10, context_originals: 1 }
+    let b = TableCounts { memories: 10, context_originals: 1 }
+    let c = TableCounts { memories: 9, context_originals: 1 }
+    assert TableCounts.matches(a, b)
+    assert !TableCounts.matches(a, c)
+
+    let src: Vec<str> = ["h1", "h2", "h3"]
+    let ok_dst: Vec<str> = ["h3", "h1", "h2"]
+    assert compare_hash_sets(src, ok_dst) == (0, 0)
+
+    let bad_dst: Vec<str> = ["h1", "h2", "h9"]
+    assert compare_hash_sets(src, bad_dst) == (1, 1)
+}

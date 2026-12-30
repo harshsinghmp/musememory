@@ -1,0 +1,8 @@
+Package {
+    name: "muse.retrieval"
+    version: "0.1.0"
+    caps: []
+    deps: [
+        Dep { name: "muse.core", source: .Path { path: "../core" }, caps: [] }
+    ]
+}

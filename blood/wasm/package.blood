@@ -1,0 +1,7 @@
+Package {
+    name: "muse_playground_wasm"
+    version: "0.1.0"
+    ffi: Ffi {
+        symbols: ["muse_has_secret_prefix", "muse_score_match"]
+    }
+}

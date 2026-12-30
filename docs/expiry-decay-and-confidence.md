@@ -1,7 +1,6 @@
 # Expiry, Decay & Confidence Hardening Guide
 
 > **Audience**: Developers, platform engineers, and AI agent architects.  
-> **Copy Framework**: QUEST / ACCA (Qualify Problem → Understand Architecture → Educate with Mathematical Truth → Stimulate Implementation → Actionable Runbooks).
 
 ---
 

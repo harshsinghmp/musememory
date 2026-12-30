@@ -1,0 +1,120 @@
+namespace muse.retrieval
+
+/// Deterministic offline 256-dim L2-normalized hashed char-trigram embedder
+/// matching TS `src/retrieval/trigram.ts` + int8 quantized cosine KNN prefilter.
+pub const TRIGRAM_DIMS: u64 = 256
+
+@overflow(wrap)
+priv fn fnv1a_trigram_bucket(bytes: [u8], start: u64) -> u64 {
+    let h: u32 = 0x811c9dc5
+    for k in 0..3 {
+        h = h ^ bytes[start + k].to_u32()
+        h = h * 0x01000193
+    }
+    let signed = h.to_i32()
+    let mag: i64 = if signed < 0 { 0 - signed.to_i64() } else { signed.to_i64() }
+    (mag % TRIGRAM_DIMS.to_i64()).to_u64()
+}
+
+priv fn normalize_for_trigrams(text: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    out.push(' ')
+    let pending_space = false
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        let is_lower = b >= 'a' && b <= 'z'
+        let is_upper = b >= 'A' && b <= 'Z'
+        let is_digit = b >= '0' && b <= '9'
+        if is_lower || is_digit {
+            if pending_space && out.len() > 1 {
+                out.push(' ')
+            }
+            out.push(b)
+            pending_space = false
+        } else if is_upper {
+            if pending_space && out.len() > 1 {
+                out.push(' ')
+            }
+            out.push(b + 32)
+            pending_space = false
+        } else {
+            pending_space = true
+        }
+    }
+    out.push(' ')
+    out
+}
+
+/// Computes a deterministic 256-dim L2-normalized char-trigram vector.
+pub fn embed_trigram(text: str) -> Vec<f32> {
+    let norm_bytes = normalize_for_trigrams(text)
+    let vec = Vec.filled<f32>(TRIGRAM_DIMS, 0.0)
+    if norm_bytes.len() >= 3 {
+        let limit = norm_bytes.len() - 2
+        for i in 0..limit {
+            let bucket = fnv1a_trigram_bucket(norm_bytes, i)
+            vec[bucket] = vec[bucket] + 1.0
+        }
+    }
+    let sum_sq: f64 = 0.0
+    for i in 0..TRIGRAM_DIMS {
+        let v = vec[i].to_f64()
+        sum_sq = sum_sq + v * v
+    }
+    let norm = std.f64.sqrt(sum_sq)
+    if norm > 0.0 {
+        for i in 0..TRIGRAM_DIMS {
+            vec[i] = (vec[i].to_f64() / norm).to_f32()
+        }
+    }
+    vec
+}
+
+/// Dot product of two L2-normalized 256-dim vectors (cosine similarity).
+pub fn cosine_similarity(a: [f32], b: [f32]) -> f64 {
+    let n = std.num.min(a.len(), b.len())
+    let dot: f64 = 0.0
+    for i in 0..n {
+        dot = dot + a[i].to_f64() * b[i].to_f64()
+    }
+    dot
+}
+
+/// Quantizes a float vector into symmetric `i8` (`[-127, 127]`) for compact vector storage
+/// and fast prefiltering without requiring external `sqlite-vec` C extensions.
+pub fn quantize_i8(vec: [f32]) -> (Vec<i8>, f32) {
+    let max_abs: f64 = 0.0
+    for i in 0..vec.len() {
+        let v = vec[i].to_f64()
+        let a = if v < 0.0 { 0.0 - v } else { v }
+        if a > max_abs { max_abs = a }
+    }
+    if max_abs <= 0.0 {
+        return (Vec.filled<i8>(vec.len(), 0), 1.0)
+    }
+    let scale = max_abs / 127.0
+    let out: Vec<i8> = Vec.with_capacity(vec.len())
+    for i in 0..vec.len() {
+        let q = vec[i].to_f64() / scale
+        let clamped = std.num.clamp(q, -127.0, 127.0)
+        out.push(clamped.to_i32().to_i8())
+    }
+    (out, scale.to_f32())
+}
+
+/// Cosine similarity between two `i8`-quantized unit vectors (scale-free).
+pub fn cosine_i8(a: [i8], b: [i8]) -> f64 {
+    let n = std.num.min(a.len(), b.len())
+    let dot: i64 = 0
+    let na: i64 = 0
+    let nb: i64 = 0
+    for i in 0..n {
+        let av = a[i].to_i64()
+        let bv = b[i].to_i64()
+        dot = dot + av * bv
+        na = na + av * av
+        nb = nb + bv * bv
+    }
+    let denom = std.f64.sqrt(na.to_f64()) * std.f64.sqrt(nb.to_f64())
+    if denom <= 0.0 { 0.0 } else { dot.to_f64() / denom }
+}

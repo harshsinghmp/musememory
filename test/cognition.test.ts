@@ -274,12 +274,13 @@ describe("R12: Autonomous Engineering Cognition & 'Why' Reasoner", () => {
         ],
       });
 
-      // 1. muse_why
+      // 1. muse_why -> memory_code_read(action="why")
       const whyRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "muse_why",
+          name: "memory_code_read",
           arguments: {
+            action: "why",
             target: "calculateTax",
             file_path: "src/helper.ts",
             symbol_name: "calculateTax",
@@ -294,12 +295,13 @@ describe("R12: Autonomous Engineering Cognition & 'Why' Reasoner", () => {
       expect(whyData.timeline.length).toBe(1);
       expect(whyData.timeline[0].type).toBe("fix");
 
-      // 2. muse_bug_clusters
+      // 2. muse_bug_clusters -> memory_code_read(action="bug_clusters")
       const clusterRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "muse_bug_clusters",
+          name: "memory_code_read",
           arguments: {
+            action: "bug_clusters",
             dir: tmpDir,
           },
         },
@@ -309,12 +311,13 @@ describe("R12: Autonomous Engineering Cognition & 'Why' Reasoner", () => {
       const clusterData = JSON.parse(clusterRes.content[0].text);
       expect(clusterData.total_clusters).toBeGreaterThanOrEqual(1);
 
-      // 3. muse_tech_debt
+      // 3. muse_tech_debt -> memory_code_read(action="tech_debt")
       const debtRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "muse_tech_debt",
+          name: "memory_code_read",
           arguments: {
+            action: "tech_debt",
             dir: tmpDir,
           },
         },

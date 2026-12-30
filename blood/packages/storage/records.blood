@@ -1,0 +1,161 @@
+namespace muse.storage
+
+/// Encodes a `MemoryRecord` into a compact binary MessagePack buffer (replaces eager YAML mirrors).
+pub fn encode_record_msgpack(rec: muse.core.MemoryRecord) -> std.bytes.Bytes fails { msgpack.Error } {
+    let w = msgpack.Writer.with_capacity(rec.content.len() + rec.title.len() + 256)
+    w.write_map_len(12)
+    w.write_str("id")?
+    w.write_str(rec.id)?
+    w.write_str("title")?
+    w.write_str(rec.title)?
+    w.write_str("content")?
+    w.write_str(rec.content)?
+    w.write_str("project")?
+    w.write_str(rec.project)?
+    w.write_str("type")?
+    w.write_str(rec.mem_type)?
+    w.write_str("status")?
+    w.write_str(rec.status)?
+    w.write_str("tags")?
+    w.write_str(rec.tags)?
+    w.write_str("decay_score")?
+    w.write_f64(rec.decay_score)
+    w.write_str("data_json")?
+    w.write_str(rec.data_json)?
+    w.write_str("created_at")?
+    w.write_str(rec.created_at)?
+    w.write_str("updated_at")?
+    w.write_str(rec.updated_at)?
+    w.write_str("content_hash")?
+    match rec.content_hash {
+        .Some(h) => w.write_str(h)?,
+        .None => w.write_nil(),
+    }
+    w.finish_bytes()
+}
+
+/// Decodes a binary MessagePack record produced by `encode_record_msgpack`.
+pub fn decode_record_msgpack(bytes: [u8]) -> muse.core.MemoryRecord fails { msgpack.Error } {
+    let doc = msgpack.Doc.decode(bytes)?
+    let root = doc.root()
+    let id = match doc.get(root, "id") {
+        .Some(n) => (doc.as_str(n) ?? "").clone(),
+        .None => fail msgpack.Error { at: 0, fault: .TypeMismatch { want: .Str, got: .Nil } },
+    }
+    let title = match doc.get(root, "title") {
+        .Some(n) => (doc.as_str(n) ?? "").clone(),
+        .None => "",
+    }
+    let content = match doc.get(root, "content") {
+        .Some(n) => (doc.as_str(n) ?? "").clone(),
+        .None => "",
+    }
+    let project = match doc.get(root, "project") {
+        .Some(n) => (doc.as_str(n) ?? "").clone(),
+        .None => "",
+    }
+    let mem_type = match doc.get(root, "type") {
+        .Some(n) => (doc.as_str(n) ?? "").clone(),
+        .None => "fact",
+    }
+    let status = match doc.get(root, "status") {
+        .Some(n) => (doc.as_str(n) ?? "").clone(),
+        .None => "candidate",
+    }
+    let tags = match doc.get(root, "tags") {
+        .Some(n) => (doc.as_str(n) ?? "").clone(),
+        .None => "",
+    }
+    let decay_score = match doc.get(root, "decay_score") {
+        .Some(n) => doc.as_f64(n) ?? 1.0,
+        .None => 1.0,
+    }
+    let data_json = match doc.get(root, "data_json") {
+        .Some(n) => (doc.as_str(n) ?? "{}").clone(),
+        .None => "{}",
+    }
+    let created_at = match doc.get(root, "created_at") {
+        .Some(n) => (doc.as_str(n) ?? "").clone(),
+        .None => "",
+    }
+    let updated_at = match doc.get(root, "updated_at") {
+        .Some(n) => (doc.as_str(n) ?? "").clone(),
+        .None => "",
+    }
+    let content_hash: Option<str> = match doc.get(root, "content_hash") {
+        .Some(n) => match doc.as_str(n) {
+            .Some(s) => .Some(s.clone()),
+            .None => .None,
+        },
+        .None => .None,
+    }
+    muse.core.MemoryRecord {
+        id,
+        title,
+        content,
+        project,
+        mem_type,
+        status,
+        tags,
+        decay_score,
+        data_json,
+        created_at,
+        updated_at,
+        content_hash,
+    }
+}
+
+/// Serializes all rows from `memories` into a length-prefixed MessagePack stream
+/// (used by `memory_sync_read(action="export", format="msgpack")` and Studio `GET /api/export?format=msgpack`).
+pub fn export_memories_msgpack(mut db: bsqlite.Database) -> (u64, std.bytes.Bytes)
+    needs { std.sys.Fs }
+    fails { bsqlite.Error, msgpack.Error }
+{
+    let rows = db.query(
+        """
+        SELECT id, title, content, project, type, status, tags,
+               decay_score, data, created_at, updated_at, content_hash
+        FROM memories
+        ORDER BY rowid
+        """,
+    )?
+    let out = std.bytes.Bytes.with_capacity(rows.len() * 128 + 16)
+    let count: u64 = 0
+    for i in 0..rows.len() {
+        let ch: Option<str> = match rows.cell(i, 11) {
+            .Some(v) => match v.as_str() {
+                .Some(s) => .Some(s.clone()),
+                .None => .None,
+            },
+            .None => .None,
+        }
+        let rec = muse.core.MemoryRecord {
+            id: row_str(rows, i, 0),
+            title: row_str(rows, i, 1),
+            content: row_str(rows, i, 2),
+            project: row_str(rows, i, 3),
+            mem_type: row_str(rows, i, 4),
+            status: row_str(rows, i, 5),
+            tags: row_str(rows, i, 6),
+            decay_score: match rows.cell(i, 7) {
+                .Some(v) => v.as_f64() ?? 1.0,
+                .None => 1.0,
+            },
+            data_json: row_str(rows, i, 8),
+            created_at: row_str(rows, i, 9),
+            updated_at: row_str(rows, i, 10),
+            content_hash: ch,
+        }
+        let encoded = encode_record_msgpack(rec)?
+        let len = encoded.len().to_u32()
+        out.push_byte(((len >> 24) & 0xff).to_u8())
+        out.push_byte(((len >> 16) & 0xff).to_u8())
+        out.push_byte(((len >> 8) & 0xff).to_u8())
+        out.push_byte((len & 0xff).to_u8())
+        out.push_bytes(encoded.view_of())
+        // Verify each emitted frame round-trips cleanly.
+        let _ = decode_record_msgpack(encoded.view_of())?
+        count += 1
+    }
+    (count, move out)
+}

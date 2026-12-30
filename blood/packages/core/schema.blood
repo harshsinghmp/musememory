@@ -1,0 +1,207 @@
+namespace muse.core
+
+/// Blood-native SQLite schema version (`PRAGMA user_version = 1001` avoids colliding with TS `v11`).
+pub const BLOOD_SCHEMA_VERSION: i64 = 1001
+
+/// Legacy TypeScript/Bun SQLite schema version expected by `memory upgrade`.
+pub const LEGACY_SQLITE_VERSION: i64 = 11
+
+/// Blood-native `v1` SQLite DDL statements.
+///
+/// Phase 0 constraint: `bsqlite 0.1.0` does NOT support `UNINDEXED` FTS5 columns or
+/// the `trigram` tokenizer. `memories_fts` indexes `(title, content, tags)` directly
+/// using `content='memories', content_rowid='rowid', tokenize='porter unicode61'` and
+/// callers join back to `memories` on `rowid` to obtain `id`.
+pub fn native_schema_statements() -> Vec<str> {
+    [
+        """
+        CREATE TABLE IF NOT EXISTS memories (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            content TEXT NOT NULL,
+            project TEXT NOT NULL,
+            type TEXT NOT NULL,
+            status TEXT NOT NULL,
+            tags TEXT NOT NULL DEFAULT '',
+            salience REAL,
+            reinforcement INTEGER,
+            session_id TEXT,
+            due_at TEXT,
+            expires_at TEXT,
+            valid_from TEXT,
+            valid_to TEXT,
+            valid_to_exact INTEGER NOT NULL DEFAULT 0,
+            src_ts TEXT,
+            linked_memory_ids TEXT,
+            supersedes_id TEXT,
+            conflicts_with_id TEXT,
+            mem_path TEXT,
+            last_accessed_at TEXT,
+            access_count INTEGER,
+            decay_score REAL NOT NULL DEFAULT 1.0,
+            data TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            deleted_at TEXT,
+            deleted_by TEXT,
+            idempotency_key TEXT,
+            content_hash TEXT
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_memories_project ON memories(project)",
+        "CREATE INDEX IF NOT EXISTS idx_memories_status ON memories(status)",
+        "CREATE INDEX IF NOT EXISTS idx_memories_type ON memories(type)",
+        "CREATE INDEX IF NOT EXISTS idx_memories_proj_stat_updated ON memories(project, status, updated_at DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_memories_content_hash ON memories(content_hash)",
+        "CREATE INDEX IF NOT EXISTS idx_memories_idempotency_key ON memories(idempotency_key)",
+        """
+        CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
+            title,
+            content,
+            tags,
+            content='memories',
+            content_rowid='rowid',
+            tokenize='porter unicode61'
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS cases (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            memory_ids TEXT NOT NULL DEFAULT '[]',
+            observations TEXT NOT NULL,
+            conclusion TEXT NOT NULL,
+            unresolved TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'open',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS conflicts (
+            id TEXT PRIMARY KEY,
+            memory_a_id TEXT NOT NULL,
+            memory_b_id TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open',
+            conflict_type TEXT NOT NULL,
+            confidence REAL DEFAULT 1.0,
+            reason TEXT,
+            detected_at TEXT NOT NULL,
+            resolved_at TEXT,
+            resolution_strategy TEXT,
+            resolved_by TEXT,
+            data TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS context_originals (
+            handle TEXT PRIMARY KEY,
+            content_hash TEXT NOT NULL,
+            bytes INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            renewed_at TEXT NOT NULL,
+            project TEXT,
+            source TEXT NOT NULL,
+            shown TEXT,
+            secret INTEGER NOT NULL DEFAULT 0,
+            contract_level INTEGER NOT NULL DEFAULT 1,
+            contract TEXT,
+            note TEXT,
+            content TEXT,
+            content_path TEXT
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS contradiction_flags (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id_a TEXT NOT NULL,
+            id_b TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            shared_terms TEXT NOT NULL DEFAULT '[]',
+            negation_differs INTEGER NOT NULL DEFAULT 0,
+            reason TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            reviewed_at TEXT,
+            UNIQUE(id_a, id_b)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS embed_pipeline (
+            fingerprint TEXT PRIMARY KEY,
+            model TEXT NOT NULL,
+            dims INTEGER NOT NULL,
+            endpoint TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS fact_provenance (
+            id TEXT PRIMARY KEY,
+            memory_id TEXT NOT NULL,
+            entity TEXT NOT NULL,
+            relation TEXT NOT NULL,
+            target TEXT NOT NULL,
+            scope TEXT NOT NULL DEFAULT 'global',
+            source TEXT,
+            session_id TEXT,
+            confidence REAL DEFAULT 1.0,
+            data TEXT,
+            created_at TEXT NOT NULL,
+            valid_from TEXT,
+            valid_to TEXT
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS knowledge_statements (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            memory_id TEXT NOT NULL,
+            project TEXT NOT NULL,
+            source_platform TEXT NOT NULL,
+            ingestion_method TEXT NOT NULL,
+            source_hash TEXT NOT NULL,
+            statement TEXT NOT NULL,
+            masked_excerpt TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'proposed',
+            sensitivity TEXT,
+            version INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            reviewed_at TEXT,
+            updated_at TEXT NOT NULL,
+            UNIQUE(memory_id, source_hash)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS memory_embeddings (
+            id TEXT PRIMARY KEY,
+            vector BLOB NOT NULL,
+            dims INTEGER NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS outbox (
+            id TEXT PRIMARY KEY,
+            entry_id TEXT NOT NULL,
+            operation TEXT NOT NULL,
+            payload TEXT NOT NULL,
+            status TEXT NOT NULL,
+            idempotency_key TEXT,
+            auto_replay INTEGER NOT NULL DEFAULT 1,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            last_attempt_at TEXT,
+            locked_at TEXT,
+            error TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS store_meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )
+        """,
+    ]
+}

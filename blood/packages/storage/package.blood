@@ -1,0 +1,11 @@
+Package {
+    name: "muse.storage"
+    version: "0.1.0"
+    caps: [.Clock, .Fs, .Stdio, .Random, .Env, .Process]
+    deps: [
+        Dep { name: "muse.core", source: .Path { path: "../core" }, caps: [] }
+        Dep { name: "muse.security", source: .Path { path: "../security" }, caps: [.Fs, .Random, .Process, .Env], allow_ffi: true }
+        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
+        Dep { name: "msgpack", source: .Blood, caps: [] }
+    ]
+}

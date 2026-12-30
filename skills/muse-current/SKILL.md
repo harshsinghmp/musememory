@@ -13,11 +13,11 @@ description: Active working constraints and interruption-proof session handoff m
 
 ### Step 1: Record Hard Constraints
 When a non-negotiable rule or invariant is declared:
-Call `memory_current` or `memory_capture(type="constraint")`:
+Call `memory_state_write` (`action: "current"`) or `memory_capture(type="constraint")`:
 
 ```json
 {
-  "action": "append",
+  "action": "current",
   "text": "- Invariant: Never allow cross-origin POST mutations without Origin header check (CSRF defense)."
 }
 ```

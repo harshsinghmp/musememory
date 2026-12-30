@@ -19,8 +19,8 @@ describe("T-431: playbook CLI and MCP commands", () => {
       const recorded = await call({
         method: "tools/call",
         params: {
-          name: "muse_playbook_record",
-          arguments: { dir, title: "Fix flaky test", goal: "make it deterministic", steps: [{ action: "reproduce" }], preconditions: ["repro"], verification: ["tests green"], rollback: ["git checkout"], tags: ["tests"] },
+          name: "memory_ops_write",
+          arguments: { action: "playbook_record", dir, title: "Fix flaky test", goal: "make it deterministic", steps: [{ action: "reproduce" }], preconditions: ["repro"], verification: ["tests green"], rollback: ["git checkout"], tags: ["tests"] },
         },
       });
       expect(recorded.isError).toBeFalsy();
@@ -28,7 +28,7 @@ describe("T-431: playbook CLI and MCP commands", () => {
 
       const recalled = await call({
         method: "tools/call",
-        params: { name: "muse_playbook_recall", arguments: { dir, tag: "tests" } },
+        params: { name: "memory_knowledge_read", arguments: { action: "playbook_recall", dir, tag: "tests" } },
       });
       expect(recalled.isError).toBeFalsy();
       expect(recalled.content[0].text).toContain("Fix flaky test");
@@ -36,8 +36,9 @@ describe("T-431: playbook CLI and MCP commands", () => {
       const stepUpdate = await call({
         method: "tools/call",
         params: {
-          name: "muse_playbook_record",
+          name: "memory_ops_write",
           arguments: {
+            action: "playbook_record",
             dir,
             id: "Fix flaky test",
             title: "Fix flaky test",
@@ -51,14 +52,14 @@ describe("T-431: playbook CLI and MCP commands", () => {
 
       const outcome = await call({
         method: "tools/call",
-        params: { name: "muse_playbook_record", arguments: { dir, id: "Fix flaky test", success: true } },
+        params: { name: "memory_ops_write", arguments: { action: "playbook_record", dir, id: "Fix flaky test", success: true } },
       });
       expect(outcome.isError).toBeFalsy();
       expect(outcome.content[0].text).toContain("1 success");
 
       const missing = await call({
         method: "tools/call",
-        params: { name: "muse_playbook_recall", arguments: { dir, id: "nope" } },
+        params: { name: "memory_knowledge_read", arguments: { action: "playbook_recall", dir, id: "nope" } },
       });
       expect(missing.isError).toBe(true);
     } finally {
@@ -120,15 +121,19 @@ describe("T-431: playbook CLI and MCP commands", () => {
 
   // D4: the tool has two modes, so MCP clients need to know each mode's
   // minimum. A flat `required` array would be wrong for one of them.
-  test("muse_playbook_record advertises both mode contracts", async () => {
+  test("memory_ops_write(playbook_record) advertises both mode contracts via describe", async () => {
     const dir = mkdtempSync(join(tmpdir(), "muse-playbook-schema-"));
     try {
-      const server = createServer(dir, "full");
-      const listHandler = (server as any)._requestHandlers.get("tools/list");
-      expect(listHandler).toBeDefined();
-      const response = await listHandler({ method: "tools/list", params: {} });
-      const record = response.tools.find((t: any) => t.name === "muse_playbook_record");
-      expect(record).toBeDefined();
+      const call = callHandler(dir);
+      const res = await call({
+        method: "tools/call",
+        params: {
+          name: "memory_verify",
+          arguments: { action: "describe", tool: "memory_ops_write", sub_action: "playbook_record" },
+        },
+      });
+      expect(res.isError).toBeFalsy();
+      const record = JSON.parse(res.content[0].text);
       const anyOf = record.inputSchema.anyOf;
       expect(Array.isArray(anyOf)).toBe(true);
       expect(anyOf).toContainEqual({ required: ["id", "success"] });

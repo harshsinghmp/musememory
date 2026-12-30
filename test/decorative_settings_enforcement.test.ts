@@ -95,10 +95,9 @@ describe("T-394: Enforce decorative settings mcp.enabledTools and imports.secret
   });
 
   test("mcp server filters tools by mcp.enabledTools allowlist in ListToolsRequest", async () => {
-    // Write settings restricting tools to only memory_read and search
     setSettings(memoryDir, {
       mcp: {
-        enabledTools: ["memory_read", "search"],
+        enabledTools: ["memory_context", "memory_verify"],
         pageindexEnabled: true,
         autoConnectAgents: false,
         defaultProject: "default",
@@ -117,8 +116,8 @@ describe("T-394: Enforce decorative settings mcp.enabledTools and imports.secret
       const result = await listHandler({ method: "tools/list", params: {} });
       const toolNames = result.tools.map((t: any) => t.name);
 
-      expect(toolNames).toContain("memory_read");
-      expect(toolNames).toContain("search");
+      expect(toolNames).toContain("memory_context");
+      expect(toolNames).toContain("memory_verify");
       expect(toolNames).not.toContain("memory_capture");
       expect(toolNames).not.toContain("memory_delete");
     } finally {
@@ -127,10 +126,9 @@ describe("T-394: Enforce decorative settings mcp.enabledTools and imports.secret
   });
 
   test("mcp server rejects CallToolRequest for tools disabled in mcp.enabledTools", async () => {
-    // Write settings restricting tools to only memory_read
     setSettings(memoryDir, {
       mcp: {
-        enabledTools: ["memory_read"],
+        enabledTools: ["memory_context"],
         pageindexEnabled: true,
         autoConnectAgents: false,
         defaultProject: "default",
@@ -158,12 +156,12 @@ describe("T-394: Enforce decorative settings mcp.enabledTools and imports.secret
       expect(resDisabled.isError).toBe(true);
       expect(resDisabled.content[0].text).toContain("disabled by mcp.enabledTools");
 
-      // Calling memory_read (enabled) should not be rejected by allowlist
+      // Calling memory_context (enabled) should not be rejected by allowlist
       const resEnabled = await callHandler({
         method: "tools/call",
         params: {
-          name: "memory_read",
-          arguments: { id: "nonexistent_id" },
+          name: "memory_context",
+          arguments: { action: "read", id: "nonexistent_id" },
         },
       });
 

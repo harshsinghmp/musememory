@@ -396,12 +396,13 @@ describe("R8: Native Code Anchors & Stable Structural Code Identity", () => {
       const server = createServer(tmpDir);
       const callHandler = (server as any)._requestHandlers.get("tools/call");
 
-      // 1. memory_anchor_create
+      // 1. memory_anchor_create -> memory_ops_write(action="anchor_create")
       const createRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "memory_anchor_create",
+          name: "memory_ops_write",
           arguments: {
+            action: "anchor_create",
             memory_id: entry.id,
             file_path: "src/db.ts",
             symbol_name: "connectDb",
@@ -414,12 +415,13 @@ describe("R8: Native Code Anchors & Stable Structural Code Identity", () => {
       expect(createData.anchor.status).toBe("valid");
       expect(createData.total_anchors).toBe(1);
 
-      // 2. memory_anchor_verify
+      // 2. memory_anchor_verify -> memory_code_read(action="anchor_verify")
       const verifyRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "memory_anchor_verify",
+          name: "memory_code_read",
           arguments: {
+            action: "anchor_verify",
             memory_id: entry.id,
             dir: tmpDir,
           },
@@ -429,12 +431,13 @@ describe("R8: Native Code Anchors & Stable Structural Code Identity", () => {
       const verifyData = JSON.parse(verifyRes.content[0].text);
       expect(verifyData.verification[0].status).toBe("valid");
 
-      // 3. memory_anchor_audit
+      // 3. memory_anchor_audit -> memory_code_read(action="anchor_audit")
       const auditRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "memory_anchor_audit",
+          name: "memory_code_read",
           arguments: {
+            action: "anchor_audit",
             dir: tmpDir,
           },
         },

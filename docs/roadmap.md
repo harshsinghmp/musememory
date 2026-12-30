@@ -39,9 +39,15 @@ records the deliberate deferrals rather than leaving them as untriaged issues.
 
 - *(none — no confirmed feature is waiting on this line.)*
 
+## Active `v4.x.x` Milestone (Draft PR #668)
+
+Upgrading from **`v3.7.1`** → **`v4.0.0`** (`v4.x.x`, major release only):
+- **Lean 12-tool MCP surface (#667, landed on `dev`):** 130 flat tools → 12 read/write-separated tools (`7 RO`, `4 W`, `1 DEST`); 7 profiles → 3 (`readonly`, `core`, `full`).
+- **Pure Blood rewrite (`feat/blood-port`, Draft PR #668):** dependency-free native binary (Option A, no npm launcher), zero-loss `memory upgrade` from `v3.7.1`, Pure Blood SSG site + Wasm playground, and upgraded Studio Dashboard UI. Single source of truth: **[`blood/README.md`](../blood/README.md)**.
+
 ## ⚡ Phase 3 — In progress
 
-- *(none — the architecture target is complete.)*
+- Browser visual/a11y QA and cross-platform CI runs for the `v4.x.x` Pure Blood port (see [`blood/README.md`](../blood/README.md#6-blood-release-watch-checklist--pre-v40-backlog)).
 
 > **Closed as decided (2026-12-02):** #612 (the memory-row write contract is the boundary), #500
 > (no consumer for OKF/MIF), #502 (candidate stage of #498), #503 (needs a local model), #496/#497/#499

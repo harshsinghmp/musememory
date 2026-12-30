@@ -1,0 +1,49 @@
+namespace muse.cli
+
+/// Canonical list of all 52 supported AI agent platform IDs (synced with `src/agents/registry.ts`).
+pub fn supported_agent_ids() -> Vec<str> {
+    [
+        "claude-code", "cursor", "antigravity", "windsurf", "codex", "gemini-cli",
+        "hermes", "opencode", "claw-code", "pi", "openhands", "open-interpreter",
+        "oh-my-openagent", "cline", "goose", "aider", "codewhale", "continue",
+        "reasonix", "deepagents", "crush", "qwen-code", "kilo-code", "grok-build",
+        "roo-code", "swe-agent", "jcode", "prime-agent", "plandex", "mimo-code",
+        "trae-agent", "kimi-cli", "letta-code", "openclaw", "nanobot", "zeroclaw",
+        "nanoclaw", "picoclaw", "ironclaw", "nullclaw", "moltis", "warp",
+        "github-copilot", "command-code", "ante", "pool", "auggie", "nanocoder",
+        "tau", "san", "waveloom", "openharness",
+    ]
+}
+
+/// Checks whether `agent_id` is one of the 52 supported platforms.
+pub fn is_supported_agent(agent_id: str) -> bool {
+    for id in supported_agent_ids() {
+        if id == agent_id { return true }
+    }
+    false
+}
+
+/// Renders the lean Pure-Blood MCP config snippet for `agent_id`.
+pub fn format_connect_snippet(agent_id: str, profile: muse.core.Profile) -> Option<str> {
+    if !is_supported_agent(agent_id) {
+        return .None
+    }
+    let prof = muse.core.Profile.as_str(profile)
+    let tool_count = muse.core.tools_for_profile(profile).len()
+    .Some(
+        """
+        {
+          "mcpServers": {
+            "musememory": {
+              "command": "memory",
+              "args": ["mcp"],
+              "env": {
+                "MUSE_MCP_PROFILE": "$prof"
+              }
+            }
+          }
+        }
+        // platform: $agent_id | profile: $prof ($tool_count lean tools)
+        """,
+    )
+}

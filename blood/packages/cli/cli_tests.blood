@@ -1,0 +1,92 @@
+namespace muse.cli
+
+test "cli: connect lists exact 52 supported agent platforms" {
+    let ids = supported_agent_ids()
+    assert ids.len() == 52
+    assert is_supported_agent("claude-code")
+    assert is_supported_agent("opencode")
+    assert is_supported_agent("openharness")
+    assert !is_supported_agent("nonexistent-agent")
+    let snip = format_connect_snippet("opencode", .Core)
+    assert snip is .Some(s) && s.contains("\"MUSE_MCP_PROFILE\": \"core\"") && s.contains("11 lean tools")
+}
+
+test "cli: upgrade re-exec guard prevents recursion" {
+    assert is_reexec_guarded(.Some("1"))
+    assert is_reexec_guarded(.Some("true"))
+    assert !is_reexec_guarded(.Some("0"))
+    assert !is_reexec_guarded(.None)
+}
+
+priv fn run_doctor_and_upgrade_tests(root: str)
+    needs { std.sys.Fs, std.sys.Process, muse.security.OpenSslSys }
+    fails { bsqlite.Error, std.sys.IoError }
+{
+    let mem_dir = std.path.join(root, ".memory")
+    muse.security.ensure_shared_dir(mem_dir)?
+    let legacy_path = std.path.join(mem_dir, "memory.db")
+    let db = bsqlite.Database.open_rw(legacy_path)?
+    let init_res = try {
+        let _ = db.query("PRAGMA user_version = 11")?
+        let _ = db.exec("CREATE TABLE memories (id TEXT PRIMARY KEY, title TEXT NOT NULL, content TEXT NOT NULL, project TEXT NOT NULL DEFAULT 'default', type TEXT NOT NULL DEFAULT 'fact', status TEXT NOT NULL DEFAULT 'confirmed', salience REAL, reinforcement INTEGER, session_id TEXT, due_at TEXT, expires_at TEXT, valid_from TEXT, valid_to TEXT, valid_to_exact INTEGER DEFAULT 0, src_ts TEXT, linked_memory_ids TEXT, supersedes_id TEXT, conflicts_with_id TEXT, mem_path TEXT, last_accessed_at TEXT, access_count INTEGER, decay_score REAL DEFAULT 1.0, data TEXT DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT, deleted_by TEXT, idempotency_key TEXT, content_hash TEXT)")?
+        let _ = db.exec("CREATE TABLE cases (id TEXT PRIMARY KEY, title TEXT, memory_ids TEXT, observations TEXT, conclusion TEXT, unresolved TEXT, status TEXT, created_at TEXT, updated_at TEXT)")?
+        let _ = db.exec("CREATE TABLE conflicts (id TEXT PRIMARY KEY, memory_a_id TEXT, memory_b_id TEXT, status TEXT, conflict_type TEXT, confidence REAL, reason TEXT, detected_at TEXT, resolved_at TEXT, resolution_strategy TEXT, resolved_by TEXT, data TEXT, created_at TEXT, updated_at TEXT)")?
+        let _ = db.exec("CREATE TABLE context_originals (handle TEXT PRIMARY KEY, content_hash TEXT, bytes INTEGER, created_at TEXT, expires_at TEXT, renewed_at TEXT, project TEXT, source TEXT, shown INTEGER, secret INTEGER, contract_level TEXT, contract TEXT, note TEXT, content TEXT, content_path TEXT)")?
+        let _ = db.exec("CREATE TABLE contradiction_flags (id TEXT PRIMARY KEY, id_a TEXT, id_b TEXT, status TEXT, shared_terms TEXT, negation_differs INTEGER, reason TEXT, created_at TEXT, reviewed_at TEXT)")?
+        let _ = db.exec("CREATE TABLE embed_pipeline (fingerprint TEXT PRIMARY KEY, model TEXT, dims INTEGER, endpoint TEXT, updated_at TEXT)")?
+        let _ = db.exec("CREATE TABLE fact_provenance (id TEXT PRIMARY KEY, memory_id TEXT, entity TEXT, relation TEXT, target TEXT, scope TEXT, source TEXT, session_id TEXT, confidence REAL, data TEXT, created_at TEXT, valid_from TEXT, valid_to TEXT)")?
+        let _ = db.exec("CREATE TABLE knowledge_statements (id TEXT PRIMARY KEY, memory_id TEXT, project TEXT, source_platform TEXT, ingestion_method TEXT, source_hash TEXT, statement TEXT, masked_excerpt TEXT, status TEXT, sensitivity TEXT, version INTEGER, created_at TEXT, reviewed_at TEXT, updated_at TEXT)")?
+        let _ = db.exec("CREATE TABLE memory_embeddings (id TEXT PRIMARY KEY, vector BLOB, dims INTEGER)")?
+        let _ = db.exec("CREATE TABLE outbox (id TEXT PRIMARY KEY, entry_id TEXT, operation TEXT, payload TEXT, status TEXT, idempotency_key TEXT, auto_replay INTEGER, attempts INTEGER, last_attempt_at TEXT, locked_at TEXT, error TEXT, created_at TEXT, updated_at TEXT)")?
+        let _ = db.exec("INSERT INTO memories (id, title, content, created_at, updated_at, content_hash) VALUES ('m_1', 'ACL', 'Never chmod shared stores', '2026-01-01', '2026-01-01', 'hash_abc')")?
+    }
+    db.close()
+    init_res?
+
+    // 1. doctor reports legacy v11, audited OpenSSL crypto backend, and legacy profile hint
+    let doc = run_doctor(root, .Some("coding"))
+    assert doc.healthy
+    assert doc.schema_version == .Some(11)
+    assert doc.memory_count == 1
+    assert doc.crypto_audit.contains("audited (OpenSSL 3")
+    let doc_json = format_doctor_json(doc)
+    assert doc_json.contains("\"schemaVersion\":11")
+    assert doc_json.contains("switch to 'core'")
+
+    // 2. upgrade --dry-run writes zero backup dirs or blood DB
+    let (dry_code, dry_msg) = run_upgrade(root, .DryRun, "dry1", .None)
+    assert dry_code == 0
+    assert dry_msg.contains("zero writes performed")
+    assert !std.sys.Fs.exists(std.path.join(mem_dir, "memory.blood.db"))?
+
+    // 3. real upgrade migrates v11 -> Blood v1 with parity + backup snapshot
+    let (up_code, up_msg) = run_upgrade(root, .Apply, "20261229", .None)
+    assert up_code == 0
+    assert up_msg.contains("UPGRADE PASS")
+    assert std.sys.Fs.exists(std.path.join(mem_dir, "memory.blood.db"))?
+    assert std.sys.Fs.exists(std.path.join(mem_dir, ".backup-pre-blood-20261229/MANIFEST.sha256"))?
+
+    // 4. rollback restores clean pre-upgrade state
+    let (rb_code, rb_msg) = run_upgrade(root, .Rollback, "20261229", .None)
+    assert rb_code == 0
+    assert rb_msg.contains("ROLLBACK OK")
+    assert !std.sys.Fs.exists(std.path.join(mem_dir, "memory.blood.db"))?
+}
+
+test "cli: doctor --json, upgrade --dry-run, migrate, and rollback round-trip" {
+    provide { std.sys.Host } {
+        provide { muse.security.OpenSslSys } {
+            let tmp = std.r#test.TempDir.with_prefix("muse-p3-cli-")?
+            let err_msg: Option<str> = .None
+            run_doctor_and_upgrade_tests(tmp.path()) catch {
+                std.sys.IoError { path, kind } => { err_msg = .Some("io error at $path: $kind") }
+                be => { err_msg = .Some("db error: ${bsqlite.error_text(be)}") }
+            }
+            tmp.close()?
+            if err_msg is .Some(m) {
+                std.sys.Stdio.eprintln("cli doctor/upgrade test failed: $m")
+                assert false
+            }
+        }
+    }
+}

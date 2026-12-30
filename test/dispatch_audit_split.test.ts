@@ -15,7 +15,8 @@ import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MCP_TOOL_CATALOG } from "../src/mcp/catalog.ts";
+import { ACTION_CATALOG } from "../src/mcp/action-catalog.ts";
+import { LEAN_TOOL_DEFINITIONS } from "../src/mcp/lean-registry.ts";
 import { dispatchToolCall } from "../src/mcp/dispatch.ts";
 import { handleAuditTool, AUDIT_TOOL_NAMES } from "../src/mcp/handlers/audit.ts";
 import type { DispatchContext } from "../src/mcp/handlers/context.ts";
@@ -55,8 +56,8 @@ describe("dispatch domain split: audit / knowledge tools", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("AUDIT_TOOL_NAMES equals the catalog's entries for exactly these eight names", () => {
-    const catalogAudit: string[] = MCP_TOOL_CATALOG.map((tool) => tool.name)
+  it("AUDIT_TOOL_NAMES equals ACTION_CATALOG's entries for exactly these eight names", () => {
+    const catalogAudit: string[] = ACTION_CATALOG.map((tool) => tool.name)
       .filter((name) => CLAIMED.includes(name))
       .sort();
     expect(catalogAudit).toEqual([...CLAIMED].sort());
@@ -64,23 +65,28 @@ describe("dispatch domain split: audit / knowledge tools", () => {
     expect(AUDIT_TOOL_NAMES.size).toBe(CLAIMED.length);
   });
 
-  it("routes every claimed name away from the dispatcher's unknown-tool default", async () => {
+  it("routes every claimed name through its lean tool binding", async () => {
+    const byInternal = new Map<string, { tool: string; action: string }>();
+    for (const def of LEAN_TOOL_DEFINITIONS) {
+      for (const [action, binding] of Object.entries(def.actions)) {
+        byInternal.set(binding.internalName, { tool: def.name, action });
+      }
+    }
     const unrouted: string[] = [];
     for (const name of AUDIT_TOOL_NAMES) {
+      const route = byInternal.get(name);
+      if (!route) { unrouted.push(name); continue; }
       try {
-        const text = (await dispatchToolCall({}, { ...ctx, name })).content[0]?.text;
-        if (text === `unknown tool ${name}`) unrouted.push(name);
+        const text = (await dispatchToolCall({ action: route.action }, { ...ctx, name: route.tool })).content[0]?.text;
+        if (text === `unknown tool ${name}` || text?.startsWith("unknown action")) unrouted.push(name);
       } catch {
-        // A handler that rejects (e.g. memory_anchor_verify with no id) has
-        // still been reached — the unknown-tool default never throws. The
-        // point here is routing, not each tool's argument validation, which
-        // the tool's own suite owns.
+        // Reaching the handler is what this routing probe verifies.
       }
     }
     expect(unrouted).toEqual([]);
   });
 
-  it("an unknown name in the module is the same unknown-tool error as the dispatcher's", async () => {
+  it("an unknown name is rejected by both module and lean dispatcher", async () => {
     const name = "memory_audit_does_not_exist";
     const direct = await handleAuditTool(name, {}, ctx);
     expect(direct.isError).toBe(true);
@@ -88,15 +94,15 @@ describe("dispatch domain split: audit / knowledge tools", () => {
 
     const viaDispatch = await dispatchToolCall({}, { ...ctx, name });
     expect(viaDispatch.isError).toBe(true);
-    expect(viaDispatch.content[0].text).toBe(`unknown tool ${name}`);
+    expect(viaDispatch.content[0].text).toContain(`unknown tool ${name}`);
   });
 
   it("a representative audit call still works end-to-end through dispatchToolCall", async () => {
-    const empty = await dispatchToolCall({}, ctx);
+    const empty = await dispatchToolCall({ action: "adr_list" }, { ...ctx, name: "memory_knowledge_read" });
     expect(empty.isError).toBeFalsy();
     expect(JSON.parse(empty.content[0].text)).toEqual({ total: 0, adrs: [] });
 
-    const audit = await dispatchToolCall({ limit: 10 }, { ...ctx, name: "memory_audit" });
+    const audit = await dispatchToolCall({ action: "audit", limit: 10 }, { ...ctx, name: "memory_verify" });
     expect(audit.isError).toBeFalsy();
     const payload = JSON.parse(audit.content[0].text);
     expect(payload.total).toBe(0);

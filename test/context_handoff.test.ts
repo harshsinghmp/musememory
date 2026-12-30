@@ -79,7 +79,7 @@ describe("T-608: recoverable compaction handoff", () => {
     const toolOutput = "FAIL auth_expiry\n" + "x".repeat(300 * 1024);
     const { dispatchToolCall } = await import("../src/mcp/dispatch.ts");
     const ctx = {
-      name: "memory_compact_handoff",
+      name: "memory_state_write",
       activeStore: store,
       activeMemoryDir: memoryDir,
       activeRoot: root,
@@ -88,6 +88,7 @@ describe("T-608: recoverable compaction handoff", () => {
     };
     const res = await dispatchToolCall(
       {
+        action: "handoff",
         ...{
           high_level_goal: INVARIANTS.highLevelGoal,
           current_architecture: INVARIANTS.currentArchitecture,
@@ -136,7 +137,7 @@ describe("T-608: recoverable compaction handoff", () => {
     const secretText = "deploy log\ntoken=ghp_123456789012345678901234567890123456";
     const { dispatchToolCall } = await import("../src/mcp/dispatch.ts");
     const ctx = {
-      name: "memory_compact_handoff",
+      name: "memory_state_write",
       activeStore: store,
       activeMemoryDir: memoryDir,
       activeRoot: root,
@@ -145,6 +146,7 @@ describe("T-608: recoverable compaction handoff", () => {
     };
     const res = await dispatchToolCall(
       {
+        action: "handoff",
         high_level_goal: INVARIANTS.highLevelGoal,
         current_architecture: INVARIANTS.currentArchitecture,
         completed_tasks: INVARIANTS.completedTasks,
@@ -178,7 +180,7 @@ describe("T-608: recoverable compaction handoff", () => {
     );
     const { dispatchToolCall } = await import("../src/mcp/dispatch.ts");
     const ctx = {
-      name: "memory_compact_handoff",
+      name: "memory_state_write",
       activeStore: store,
       activeMemoryDir: memoryDir,
       activeRoot: root,
@@ -187,6 +189,7 @@ describe("T-608: recoverable compaction handoff", () => {
     };
     const res = await dispatchToolCall(
       {
+        action: "handoff",
         high_level_goal: INVARIANTS.highLevelGoal,
         current_architecture: INVARIANTS.currentArchitecture,
         completed_tasks: INVARIANTS.completedTasks,

@@ -18,91 +18,49 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { USAGE } from "../src/cli.ts";
+import { MCP_TOOL_CATALOG } from "../src/mcp/catalog.ts";
+import { LEAN_TOOL_DEFINITIONS } from "../src/mcp/lean-registry.ts";
+import { PROFILE_TOOL_DEFINITIONS } from "../src/orchestrator/profiles.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, "..");
 const OUT = join(ROOT, "docs/cli-reference.md");
 
 /* ── MCP tools ────────────────────────────────────────────────────────────
-   Parsed from `MCP_TOOL_CATALOG` in src/mcp/catalog.ts — the single array the
-   ListTools handler serves. It is a flat array of `{ name, description,
-   inputSchema }` objects, so a targeted scan of that array is enough — and it
-   cannot disagree with the server. */
+   Derived directly from `MCP_TOOL_CATALOG` / `LEAN_TOOL_DEFINITIONS` so this
+   reference can never drift from the live `tools/list` surface. */
 interface Tool {
   name: string;
   description: string;
   required: string[];
+  safety: "RO" | "W" | "DEST";
+  actions: string[];
 }
 
-function parseTools(): Tool[] {
-  const src = readFileSync(join(ROOT, "src/mcp/catalog.ts"), "utf8");
-  const start = src.indexOf("export const MCP_TOOL_CATALOG");
-  if (start === -1) throw new Error("MCP_TOOL_CATALOG not found in src/mcp/catalog.ts");
-  const body = src.slice(start);
+const leanByName = new Map(LEAN_TOOL_DEFINITIONS.map((d) => [d.name, d]));
+const tools: Tool[] = MCP_TOOL_CATALOG.map((t) => {
+  const def = leanByName.get(t.name);
+  return {
+    name: t.name,
+    description: (t.description ?? "").replace(/\s+/g, " ").trim(),
+    required: Array.isArray(t.inputSchema?.required) ? [...t.inputSchema.required] : [],
+    safety: def?.safety ?? "DEST",
+    actions: def ? Object.keys(def.actions) : [],
+  };
+});
 
-  const tools: Tool[] = [];
-  const toolRe = /name:\s*"([a-z0-9_]+)",\s*\n\s*description:\s*"((?:[^"\\]|\\.)*)"/g;
-  let m: RegExpExecArray | null;
-  while ((m = toolRe.exec(body)) !== null) {
-    const name = m[1]!;
-    const description = m[2]!
-      .replace(/\\n/g, " ")
-      .replace(/\\"/g, '"')
-      .replace(/\s+/g, " ")
-      .trim();
-    // Required parameters are read from the inputSchema of the same object.
-    const tail = body.slice(m.index, m.index + 4000);
-    const reqMatch = tail.match(/required:\s*\[([^\]]*)\]/);
-    const required = reqMatch
-      ? [...reqMatch[1]!.matchAll(/"([a-z0-9_]+)"/g)].map((r) => r[1]!)
-      : [];
-    tools.push({ name, description, required });
-  }
-  // De-duplicate while keeping order.
-  const seen = new Set<string>();
-  return tools.filter((t) => (seen.has(t.name) ? false : (seen.add(t.name), true)));
-}
-
-const tools = parseTools();
-
-/* ── Grouping ─────────────────────────────────────────────────────────────
-   The tool names follow a convention, so the grouping can be derived rather
-   than curated — and a tool with an unrecognised prefix is reported instead
-   of being silently filed somewhere wrong. */
-const GROUPS: Array<{ title: string; match: (n: string) => boolean }> = [
-  {
-    title: "Context & recall",
-    match: (n) =>
-      /^(get_context|search|muse_context|memory_ranked_retrieval|memory_read|memory_recall|memory_tree_search|memory_wiki_search|memory_wiki_get|memory_entities_search|memory_entities_get|memory_search_transcripts|memory_get_user_profile|memory_code_intel_status|memory_code_intel_symbols|memory_code_intel_blast_radius|muse_code_for_memory|muse_memory_for_code)$/.test(n),
-  },
-  {
-    title: "Capture & lifecycle",
-    match: (n) =>
-      /^(memory_capture|memory_propose|memory_confirm|memory_supersede|memory_mark_stale|memory_reject|memory_delete|memory_restore|memory_link|memory_negative_capture|memory_harvest|memory_harvest_turn|memory_observe|memory_import|memory_import_transcript|memory_export|memory_consolidate|memory_rollup|memory_archive|memory_rehydrate|memory_lifecycle|memory_lifecycle_status|memory_compress|memory_generalize|memory_promote|memory_curate|memory_evaluate_promotion|memory_flush_pending|memory_distill|memory_distill_observations|memory_distill_route|memory_enrich|memory_feedback|memory_validate|memory_verify|memory_verify_strict|memory_trace|memory_source_add|memory_source_list|memory_claim_record|memory_claim_list|memory_current|memory_set_constraints|memory_get_constraints|memory_user|memory_set_user_profile|memory_settings_get|memory_settings_set|memory_core|memory_id|memory_audit|memory_roi|memory_resolve_conflict|memory_checkpoint|memory_compaction_check|memory_compact_handoff|memory_loops|memory_loop_record|memory_loop_status|memory_prompt_get|memory_prompt_list|memory_prompt_run|memory_freeze_run|memory_freeze_list|confirm_fix|record_session)$/.test(n),
-  },
-  {
-    title: "Code anchors, drift & decisions",
-    match: (n) => /anchor|drift|muse_health|muse_code_impact|muse_pr_context|muse_reconcile|muse_tech_debt|muse_bug_clusters|muse_why|pageindex|memory_adr/.test(n),
-  },
-  {
-    title: "Knowledge compounding",
-    match: (n) => /^(memory_wiki_compile|memory_entities|memory_extract)/.test(n) || /wiki|entities/.test(n),
-  },
-  {
-    title: "Sync, mesh & team",
-    match: (n) => /^(muse_sync|muse_mesh|memory_sync)/.test(n),
-  },
-  {
-    title: "Onboarding & environment",
-    match: (n) => /^(memory_connect|memory_detect|memory_migrate|memory_agents|memory_install|memory_setup|graph_|muse_profile_list)/.test(n),
-  },
+/* ── Grouping by safety class ───────────────────────────────────────────── */
+const GROUPS: Array<{ title: string; match: (t: Tool) => boolean }> = [
+  { title: "Read-only tools (auto-approvable)", match: (t) => t.safety === "RO" },
+  { title: "Non-destructive write tools", match: (t) => t.safety === "W" },
+  { title: "Destructive tools (isolated gate)", match: (t) => t.safety === "DEST" },
 ];
 
 const grouped = new Map<string, Tool[]>();
 for (const g of GROUPS) grouped.set(g.title, []);
 const orphans: Tool[] = [];
 for (const t of tools) {
-  const g = GROUPS.find((x) => x.match(t.name));
+  const g = GROUPS.find((x) => x.match(t));
   if (g) grouped.get(g.title)!.push(t);
   else orphans.push(t);
 }
@@ -143,16 +101,19 @@ lines.push("");
 
 lines.push("## MCP tools");
 lines.push("");
+const profileList = Object.keys(PROFILE_TOOL_DEFINITIONS)
+  .map((p) => `\`${p}\``)
+  .join(", ");
 lines.push(
-  `**${tools.length} tools** are registered, exposed through **${claims.mcpProfiles} task-focused ` +
-    `profiles** (\`core\`, \`coding\`, \`debugging\`, \`review\`, \`architecture\`, ` +
-    `\`maintenance\`, \`full\`). The authoritative machine-readable list is ` +
+  `**${tools.length} lean read/write-separated tools** are registered, exposed through **${claims.mcpProfiles} ` +
+    `profiles** (${profileList}). The authoritative machine-readable list is ` +
     `[\`mcp-tool-matrix.json\`](./mcp-tool-matrix.json).`,
 );
 lines.push("");
 lines.push(
   `Select a profile with the \`MUSE_MCP_PROFILE\` environment variable. ` +
-    `Call \`muse_profile_list\` for the live mapping.`,
+    `Call \`memory_verify(action="profiles")\` for the live mapping, and ` +
+    `\`memory_verify(action="describe", tool="<tool>", sub_action="<action>")\` for full per-action parameter schemas.`,
 );
 lines.push("");
 
@@ -161,11 +122,12 @@ for (const g of GROUPS) {
   if (list.length === 0) continue;
   lines.push(`### ${g.title}`);
   lines.push("");
-  lines.push("| Tool | Required parameters | Description |");
-  lines.push("| --- | --- | --- |");
+  lines.push("| Tool | Required | Actions | Description |");
+  lines.push("| --- | --- | --- | --- |");
   for (const t of list) {
     const req = t.required.length ? t.required.map((r) => `\`${r}\``).join(", ") : "—";
-    lines.push(`| \`${t.name}\` | ${req} | ${esc(t.description)} |`);
+    const acts = t.actions.map((a) => `\`${a}\``).join(", ");
+    lines.push(`| \`${t.name}\` | ${req} | ${acts} | ${esc(t.description)} |`);
   }
   lines.push("");
 }

@@ -22,7 +22,8 @@ import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MCP_TOOL_CATALOG } from "../src/mcp/catalog.ts";
+import { ACTION_CATALOG } from "../src/mcp/action-catalog.ts";
+import { LEAN_TOOL_DEFINITIONS } from "../src/mcp/lean-registry.ts";
 import { dispatchToolCall } from "../src/mcp/dispatch.ts";
 import { handleIngestTool, INGEST_TOOL_NAMES } from "../src/mcp/handlers/ingest.ts";
 import type { DispatchContext } from "../src/mcp/handlers/context.ts";
@@ -34,7 +35,6 @@ const CLAIMED = [
   "memory_lifecycle",
   "memory_export",
   "memory_import",
-  "confirm_fix",
   "record_session",
   "memory_validate",
   "memory_core",
@@ -72,25 +72,27 @@ describe("dispatch domain split: ingest / import / export / lifecycle-alias tool
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("INGEST_TOOL_NAMES equals the catalog's entries for exactly these fifteen names", () => {
-    const catalogIngest: string[] = MCP_TOOL_CATALOG.map((tool) => tool.name)
+  it("INGEST_TOOL_NAMES equals ACTION_CATALOG's entries with confirm_fix removed", () => {
+    const catalogIngest: string[] = ACTION_CATALOG.map((tool) => tool.name)
       .filter((name) => CLAIMED.includes(name))
       .sort();
-    // Every claimed name is a catalog tool and the catalog carries no ingest
-    // name this module does not claim (that would fall through to
-    // `unknown tool` at runtime).
     expect(catalogIngest).toEqual([...CLAIMED].sort());
     expect([...INGEST_TOOL_NAMES].sort()).toEqual([...CLAIMED].sort());
     expect(INGEST_TOOL_NAMES.size).toBe(CLAIMED.length);
-    // The five `memory_lifecycle` verbs are nested case labels, not tools: a
-    // domain set that claimed one would steal a future catalog name silently.
+    expect(INGEST_TOOL_NAMES.has("confirm_fix")).toBe(false);
     for (const verb of LIFECYCLE_VERBS) {
       expect(INGEST_TOOL_NAMES.has(verb)).toBe(false);
-      expect(MCP_TOOL_CATALOG.some((tool) => tool.name === verb)).toBe(false);
+      expect(ACTION_CATALOG.some((tool) => tool.name === verb)).toBe(false);
     }
   });
 
-  it("claims every one of the fifteen names, in the module and through the dispatcher", async () => {
+  it("claims every one of the fourteen names in the module and through the lean dispatcher", async () => {
+    const byInternal = new Map<string, { tool: string; action: string }>();
+    for (const def of LEAN_TOOL_DEFINITIONS) {
+      for (const [action, binding] of Object.entries(def.actions)) {
+        byInternal.set(binding.internalName, { tool: def.name, action });
+      }
+    }
     const unclaimedByModule: string[] = [];
     const unrouted: string[] = [];
     for (const name of INGEST_TOOL_NAMES) {
@@ -98,22 +100,22 @@ describe("dispatch domain split: ingest / import / export / lifecycle-alias tool
         const direct = await handleIngestTool(name, {}, ctx);
         if (direct.content[0]?.text === `unknown tool ${name}`) unclaimedByModule.push(name);
       } catch {
-        // A handler that rejects on missing arguments has still been reached:
-        // the module's `default` never throws.
+        // Reaching the handler is what this probe verifies.
       }
+      const route = byInternal.get(name);
+      if (!route) { unrouted.push(name); continue; }
       try {
-        const text = (await dispatchToolCall({}, { ...ctx, name })).content[0]?.text;
-        if (text === `unknown tool ${name}`) unrouted.push(name);
+        const text = (await dispatchToolCall({ action: route.action }, { ...ctx, name: route.tool })).content[0]?.text;
+        if (text === `unknown tool ${name}` || text?.startsWith("unknown action")) unrouted.push(name);
       } catch {
-        // Same reasoning: a reached case may throw on its own argument
-        // validation, which the tool's own suite owns.
+        // Reaching the handler is what this probe verifies.
       }
     }
     expect(unclaimedByModule).toEqual([]);
     expect(unrouted).toEqual([]);
   });
 
-  it("an unknown name in the module is the same unknown-tool error as the dispatcher's", async () => {
+  it("an unknown name is rejected by both module and lean dispatcher", async () => {
     const name = "memory_ingest_does_not_exist";
     const direct = await handleIngestTool(name, {}, ctx);
     expect(direct.isError).toBe(true);
@@ -121,10 +123,10 @@ describe("dispatch domain split: ingest / import / export / lifecycle-alias tool
 
     const viaDispatch = await dispatchToolCall({}, { ...ctx, name });
     expect(viaDispatch.isError).toBe(true);
-    expect(viaDispatch.content[0].text).toBe(`unknown tool ${name}`);
+    expect(viaDispatch.content[0].text).toContain(`unknown tool ${name}`);
   });
 
-  it("memory_lifecycle keeps its five verb branches, identical through module and dispatcher", async () => {
+  it("memory_lifecycle keeps its five verb branches across lifecycle_write and destructive", async () => {
     const args: Record<string, Record<string, unknown>> = {
       change: { id: "missing", replacement: "replacement" },
       end: { id: "missing" },
@@ -132,34 +134,38 @@ describe("dispatch domain split: ingest / import / export / lifecycle-alias tool
       revert: { id: "missing" },
       forget: { id: "missing" },
     };
+    const verbTool: Record<string, string> = {
+      change: "memory_lifecycle_write",
+      end: "memory_lifecycle_write",
+      correct: "memory_lifecycle_write",
+      revert: "memory_lifecycle_write",
+      forget: "memory_destructive",
+    };
     for (const verb of LIFECYCLE_VERBS) {
       const direct = await handleIngestTool("memory_lifecycle", { verb, ...args[verb] }, ctx);
       const viaDispatch = await dispatchToolCall(
-        { verb, ...args[verb] },
-        { ...ctx, name: "memory_lifecycle" },
+        { action: verb, ...args[verb] },
+        { ...ctx, name: verbTool[verb]! },
       );
       expect(direct.isError).toBe(true);
       expect(viaDispatch.isError).toBe(true);
       expect(viaDispatch.content[0].text).toBe(direct.content[0].text);
     }
 
-    // The case's own unknown-verb error is part of the same body.
-    const unknownVerb = await dispatchToolCall(
-      { verb: "not-a-verb", id: "missing" },
-      { ...ctx, name: "memory_lifecycle" },
-    );
+    const unknownVerb = await handleIngestTool("memory_lifecycle", { verb: "not-a-verb", id: "missing" }, ctx);
     expect(unknownVerb.content[0].text).toBe(
       "Unknown lifecycle verb 'not-a-verb'. Supported verbs: change, end, correct, revert, forget",
     );
   });
 
-  it("memory_harvest → memory_trace round-trips through dispatchToolCall", async () => {
+  it("memory_capture(harvest) → memory_context(trace) round-trips through lean dispatchToolCall", async () => {
     const harvested = await dispatchToolCall(
       {
+        action: "harvest",
         text: "Decision: the ingest domain moves to handlers/ingest.ts and writes only to a temp store\nFix: the router claims INGEST_TOOL_NAMES before the switch",
         project: "ingest-split",
       },
-      { ...ctx, name: "memory_harvest" },
+      { ...ctx, name: "memory_capture" },
     );
     expect(harvested.isError).toBeFalsy();
     const payload = JSON.parse(harvested.content[0].text);
@@ -167,7 +173,7 @@ describe("dispatch domain split: ingest / import / export / lifecycle-alias tool
     const id = payload.entries[0].id as string;
     expect(typeof id).toBe("string");
 
-    const traced = await dispatchToolCall({ id }, { ...ctx, name: "memory_trace" });
+    const traced = await dispatchToolCall({ action: "trace", id }, { ...ctx, name: "memory_context" });
     expect(traced.isError).toBeFalsy();
     expect(JSON.parse(traced.content[0].text).id).toBe(id);
   });

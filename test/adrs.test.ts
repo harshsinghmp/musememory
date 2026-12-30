@@ -356,12 +356,13 @@ describe("R11: Architecture Decision Records (ADRs) & Documentation Drift Engine
       const queueFile = join(codeDir, "queue.ts");
       writeFileSync(queueFile, `export function pushMessage() { return true; }\n`);
 
-      // 1. memory_adr_record
+      // 1. memory_adr_record -> memory_ops_write(action="adr_record")
       const recordRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "memory_adr_record",
+          name: "memory_ops_write",
           arguments: {
+            action: "adr_record",
             title: "Zero-Resident Background Task Queuing",
             context_and_drivers: ["Daemons cause memory leaks", "In-process queues required"],
             decision: "Use append-only tasks.jsonl without background daemons.",
@@ -381,12 +382,13 @@ describe("R11: Architecture Decision Records (ADRs) & Documentation Drift Engine
       expect(recordData.adr_number).toBe(1);
       expect(recordData.adr.title).toContain("ADR-1: Zero-Resident Background Task Queuing");
 
-      // 2. memory_adr_list
+      // 2. memory_adr_list -> memory_knowledge_read(action="adr_list")
       const listRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "memory_adr_list",
+          name: "memory_knowledge_read",
           arguments: {
+            action: "adr_list",
             dir: tmpDir,
           },
         },
@@ -397,12 +399,13 @@ describe("R11: Architecture Decision Records (ADRs) & Documentation Drift Engine
       expect(listData.total).toBe(1);
       expect(listData.adrs[0].adr_number).toBe(1);
 
-      // 3. memory_drift_audit
+      // 3. memory_drift_audit -> memory_code_read(action="drift_audit")
       const driftRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "memory_drift_audit",
+          name: "memory_code_read",
           arguments: {
+            action: "drift_audit",
             dir: tmpDir,
           },
         },
