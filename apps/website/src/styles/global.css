@@ -19,100 +19,134 @@
    Colour contract
    ---------------
    `--text-*` tokens are the ONLY tokens allowed to carry text. They are
-   audited against WCAG 2.2 AA (4.5:1) on the darkest surface they are
-   used on (`--surface-panel`). The depth palette is decorative and has no
-   contrast obligation.
+   audited against WCAG 2.2 AA (4.5:1) on every surface token they are used
+   on (white canvas, tinted panels, and dark blocks). Decorative accents
+   (green, purple, mint) are not used for small text on white.
    ══════════════════════════════════════════════════════════════════════════ */
 
 /* ─────────────────────────────────────────────────────────────────────────
    0. Typefaces
    ─────────────────────────────────────────────────────────────────────────
-   Inter is self-hosted. The vendored variable subset lives at
-   `public/fonts/inter-var.woff2` (public/, not src/assets/, because Astro does
-   not copy imported assets on its own) and is served from the site base, so
-   `dev` and production resolve the same URL. No request leaves the origin.
+   Public Sans (display/UI), STIX Two Text (editorial leads/quotes), and
+   Space Mono (code/labels) are vendored under `src/assets/fonts/` and served
+   from `public/fonts/` on the site base. No request leaves the origin.
 
-   `font-display: swap` paints immediately, and `Inter-Fallback` is a
-   size-adjusted stand-in with Arial's metrics, so the swap cannot shift
-   layout: both faces claim the same advance widths and the same ascent /
-   descent. The numbers are Inter's metrics scaled against Arial's (107.4%
-   width, 90.2% ascent, 22.48% descent) — the published pair for this exact
-   substitution. Liberation Sans and Arimo are Arial-metric clones, listed
-   because many Linux boxes carry them but not Arial itself. */
+   `font-display: swap` paints immediately, and `Public Sans-Fallback` is a
+   metric-adjusted stand-in so the swap cannot shift layout. Inter, IBM Plex
+   Mono remain vendored as legacy fallback/test assets. */
 @font-face {
-  font-family: "Inter";
+  font-family: "Public Sans";
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
-  src: url("/musememory/fonts/inter-var.woff2") format("woff2");
+  src: url("/musememory/fonts/public-sans-var.woff2") format("woff2");
 }
 
 @font-face {
-  font-family: "Inter-Fallback";
+  font-family: "Public Sans-Fallback";
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
   src: local("Arial"), local("Liberation Sans"), local("Arimo");
-  size-adjust: 107.4%;
-  ascent-override: 90.2%;
-  descent-override: 22.48%;
+  size-adjust: 105%;
+  ascent-override: 93%;
+  descent-override: 24%;
   line-gap-override: 0%;
 }
 
+@font-face {
+  font-family: "STIX Two Text";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/musememory/fonts/stix-two-text-400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Space Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/musememory/fonts/space-mono-400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Space Mono";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/musememory/fonts/space-mono-700.woff2") format("woff2");
+}
+
 /* ─────────────────────────────────────────────────────────────────────────
-   1. Tokens
+   1. Tokens — musememory brand refresh (see docs/design-guide.md)
    ───────────────────────────────────────────────────────────────────────── */
 :root {
-  /* ── Surfaces ───────────────────────────────────────────────────────── */
-  --surface-canvas: #07090f;
-  --surface-raised: #0c1019;
-  --surface-panel: #101624;
-  --surface-inset: #0a0e17;
-  --surface-glass: rgb(16 22 36 / 72%);
+  /* ── Core brand palette ─────────────────────────────────────────────── */
+  --brand-teal: #1C5D5F;
+  --brand-teal-deep: #156152;
+  --brand-green: #278968;
+  --brand-purple: #AE6EC4;
+  --brand-mint: #65B8A2;
+  --brand-navy: #283338;
+  --brand-neutral: #E4F0F1;
+  --brand-white: #FFFFFF;
+  --brand-ink: #000000;
+
+  /* ── Surfaces (flat color blocks, no shadows) ───────────────────────── */
+  --surface-canvas: #FFFFFF;
+  --surface-raised: #FFFFFF;
+  --surface-panel: #E4F0F1;
+  --surface-inset: #F3F8F8;
+  --surface-glass: #FFFFFF;
+  --surface-band: #1C5D5F;
 
   /* ── Borders ────────────────────────────────────────────────────────── */
-  --border-subtle: rgb(148 163 216 / 14%);
-  --border-strong: rgb(148 163 216 / 30%);
-  --border-accent: rgb(139 124 247 / 42%);
+  --border-subtle: #D5E5E6;
+  --border-strong: #9FBFBF;
+  --border-accent: #1C5D5F;
 
-  /* ── Text (the only text-carrying tokens) ───────────────────────────── */
-  --text-primary: #e8ecf8;
-  --text-secondary: #9aa5c3;
-  --text-tertiary: #8791ad;
+  /* ── Text (only text-carrying tokens; WCAG AA audited) ──────────────── */
+  --text-primary: #1F2A2E;
+  --text-secondary: #3E4F55;
+  --text-tertiary: #566A70;
+  --text-on-band: #FFFFFF;
+  --text-on-band-soft: #E4F0F1;
 
-  /* ── Accents ────────────────────────────────────────────────────────── */
-  --accent-primary: #8b7cf7;
-  --accent-primary-soft: rgb(139 124 247 / 16%);
-  --accent-secondary: #4fd6e0;
-  --accent-secondary-soft: rgb(79 214 224 / 12%);
-  --accent-success: #5fd39a;
-  --accent-success-soft: rgb(95 211 154 / 12%);
-  --accent-warning: #f5b455;
-  --accent-warning-soft: rgb(245 180 85 / 12%);
-  --accent-danger: #f27b7b;
-  --accent-danger-soft: rgb(242 123 123 / 12%);
+  /* ── Accents & semantic status ──────────────────────────────────────── */
+  --accent-primary: #1C5D5F;
+  --accent-primary-strong: #156152;
+  --accent-primary-soft: #E4F0F1;
+  --accent-secondary: #1C5D5F;
+  --accent-secondary-soft: #E4F0F1;
+  --accent-success: #1B6E52;
+  --accent-success-soft: #E6F3EE;
+  --accent-warning: #8A5600;
+  --accent-warning-soft: #F6EEDC;
+  --accent-danger: #A82634;
+  --accent-danger-soft: #F8E6E8;
+  --accent-purple: #AE6EC4;
+  --accent-purple-text: #6E3187;
+  --accent-purple-soft: #F1E8F5;
 
-  /* Decorative depth palette — gradients and glows only, never text. */
-  --depth-plasma: #ff7db1;
-  --depth-indigo: #5b4bd6;
-  --depth-edge-light: rgb(255 255 255 / 14%);
-  --depth-edge-dark: rgb(0 0 0 / 55%);
+  /* Decorative depth tokens — flat system; kept so old references compile. */
+  --depth-plasma: #AE6EC4;
+  --depth-indigo: #65B8A2;
+  --depth-edge-light: transparent;
+  --depth-edge-dark: transparent;
 
-  /* ── Fluid spacing scale (4px base, viewport-aware) ────────────────────
-     Each step is a clamp so it breathes on large screens and stays tight on
-     phones, while a component can reference one token instead of guessing
-     a breakpoint. */
-  --space-3xs: clamp(0.25rem, 0.22rem + 0.15vw, 0.3125rem);
-  --space-2xs: clamp(0.375rem, 0.34rem + 0.18vw, 0.5rem);
-  --space-xs: clamp(0.5rem, 0.45rem + 0.25vw, 0.6875rem);
-  --space-sm: clamp(0.75rem, 0.68rem + 0.35vw, 1rem);
-  --space-md: clamp(1rem, 0.9rem + 0.5vw, 1.375rem);
-  --space-lg: clamp(1.375rem, 1.2rem + 0.875vw, 2rem);
-  --space-xl: clamp(1.75rem, 1.5rem + 1.25vw, 2.75rem);
-  --space-2xl: clamp(2.25rem, 1.85rem + 2vw, 3.75rem);
-  --space-3xl: clamp(3rem, 2.4rem + 3vw, 5.5rem);
+  /* ── Spacing scale (4px base: 4/8/12/16/20/24/32/72) ─────────────────── */
+  --space-3xs: 0.25rem;
+  --space-2xs: 0.5rem;
+  --space-xs: 0.75rem;
+  --space-sm: 1rem;
+  --space-md: 1.25rem;
+  --space-lg: 1.5rem;
+  --space-xl: 2rem;
+  --space-2xl: clamp(2.5rem, 2rem + 2vw, 3rem);
+  --space-3xl: clamp(3rem, 2.2rem + 3.4vw, 4.5rem);
 
-  /* ── Fluid type scale (1.25 minor third, viewport-aware) ─────────────── */
+  /* ── Fluid type scale ───────────────────────────────────────────────── */
   --text-2xs: clamp(0.6875rem, 0.66rem + 0.14vw, 0.75rem);
   --text-xs: clamp(0.75rem, 0.72rem + 0.16vw, 0.8125rem);
   --text-sm: clamp(0.875rem, 0.84rem + 0.18vw, 0.9375rem);
@@ -124,27 +158,27 @@
   --text-3xl: clamp(2rem, 1.55rem + 2.25vw, 3.25rem);
   --text-4xl: clamp(2.375rem, 1.68rem + 3.47vw, 4.25rem);
 
-  /* ── Radius ─────────────────────────────────────────────────────────── */
-  --radius-xs: 6px;
-  --radius-sm: 9px;
-  --radius-md: 14px;
-  --radius-lg: 20px;
-  --radius-xl: 28px;
+  /* ── Radius: 0 (bands/cards) / 3px (controls) / full (pill) ────────── */
+  --radius-xs: 3px;
+  --radius-sm: 3px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
   --radius-full: 999px;
 
-  /* ── Elevation ──────────────────────────────────────────────────────── */
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 30%);
-  --shadow-md: 0 8px 24px rgb(0 0 0 / 34%);
-  --shadow-lg: 0 22px 50px var(--depth-edge-dark);
-  --shadow-xl: 0 32px 80px rgb(0 0 0 / 48%);
-  --shadow-glow: 0 0 0 1px rgb(139 124 247 / 24%), 0 12px 40px rgb(139 124 247 / 18%);
+  /* ── Elevation: flat color blocks only — no shadows in the UI ──────── */
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: none;
+  --shadow-xl: none;
+  --shadow-glow: none;
 
   /* ── Motion ─────────────────────────────────────────────────────────── */
   --duration-instant: 80ms;
   --duration-fast: 140ms;
   --duration-base: 220ms;
   --duration-slow: 420ms;
-  --duration-reveal: 700ms;
+  --duration-reveal: 560ms;
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -153,8 +187,8 @@
   /* ── Layout ─────────────────────────────────────────────────────────── */
   --container: 76rem;
   --container-narrow: 52rem;
-  --gutter: clamp(1.1rem, 0.7rem + 2vw, 2rem);
-  --measure: 68ch;   /* comfortable reading width */
+  --gutter: clamp(1.25rem, 0.8rem + 2.2vw, 2rem);
+  --measure: 68ch;
   --measure-tight: 46ch;
 
   /* ── Z-index scale ──────────────────────────────────────────────────── */
@@ -163,11 +197,12 @@
   --z-sticky: 50;
   --z-overlay: 100;
 
-  /* ── Typeface ───────────────────────────────────────────────────────── */
-  --font-sans: "Inter", "Inter-Fallback", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  /* ── Typefaces ──────────────────────────────────────────────────────── */
+  --font-sans: "Public Sans", "Public Sans-Fallback", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "STIX Two Text", Georgia, "Times New Roman", serif;
+  --font-mono: "Space Mono", "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 /* ─────────────────────────────────────────────────────────────────────────
@@ -213,8 +248,8 @@ video {
 }
 
 h1, h2, h3, h4 {
-  line-height: 1.12;
-  letter-spacing: -0.02em;
+  line-height: 1.16;
+  letter-spacing: -0.025em;
   font-weight: 700;
   text-wrap: balance;
 }
@@ -244,8 +279,8 @@ li a:not([class]):hover {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent-secondary);
-  outline-offset: 3px;
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
   border-radius: var(--radius-xs);
 }
 
@@ -291,7 +326,7 @@ main {
 }
 
 .section--raised {
-  background: var(--surface-raised);
+  background: var(--surface-panel);
   border-block: 1px solid var(--border-subtle);
 }
 
@@ -309,18 +344,19 @@ main {
   display: inline-flex;
   align-items: center;
   gap: 0.5em;
+  font-family: var(--font-mono);
   font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.14em;
+  font-weight: 700;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--accent-secondary);
+  color: var(--accent-primary);
   margin-block-end: var(--space-sm);
 }
 .eyebrow::before {
   content: "";
   inline-size: 1.6em;
-  block-size: 1px;
-  background: linear-gradient(90deg, var(--accent-secondary), transparent);
+  block-size: 2px;
+  background: var(--brand-purple);
 }
 
 /* Answer-first block: a self-contained, quotable answer directly under a
@@ -344,7 +380,9 @@ main {
 .plain strong { color: var(--text-primary); }
 
 .lede {
-  font-size: var(--text-md);
+  font-family: var(--font-serif);
+  font-size: clamp(1.125rem, 1.02rem + 0.45vw, 1.375rem);
+  line-height: 1.5;
   color: var(--text-secondary);
   max-width: var(--measure);
 }
@@ -353,23 +391,19 @@ main {
    4. Surfaces & components
    ───────────────────────────────────────────────────────────────────────── */
 .panel {
-  background: linear-gradient(180deg, rgb(255 255 255 / 5%), transparent 42%), var(--surface-panel);
+  background: var(--surface-panel);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  box-shadow: inset 0 1px 0 var(--depth-edge-light), var(--shadow-md);
 }
 
 .panel--flush {
-  box-shadow: none;
   background: var(--surface-panel);
 }
 
 .glass {
-  background: linear-gradient(180deg, rgb(255 255 255 / 5%), transparent 42%), var(--surface-glass);
+  background: var(--surface-raised);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  box-shadow: inset 0 1px 0 var(--depth-edge-light), var(--shadow-lg);
-  backdrop-filter: blur(10px);
 }
 
 .inset {
@@ -383,45 +417,49 @@ main {
   align-items: center;
   justify-content: center;
   gap: 0.55em;
-  padding: 0.78em 1.5em;
+  min-block-size: 2.75rem;
+  padding: 0.72em 1.5em;
   border-radius: var(--radius-full);
+  font-family: var(--font-sans);
   font-weight: 600;
   font-size: var(--text-sm);
   border: 1px solid transparent;
   cursor: pointer;
   white-space: nowrap;
   transition:
-    transform var(--duration-fast) var(--ease-out),
-    box-shadow var(--duration-fast) var(--ease-out),
     background-color var(--duration-fast) var(--ease-standard),
-    border-color var(--duration-fast) var(--ease-standard);
+    border-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 .btn:hover {
   text-decoration: none;
-  transform: translateY(-1px);
 }
-.btn:active {
-  transform: translateY(0);
-  transition-duration: var(--duration-instant);
+.btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 .btn-primary {
-  background: linear-gradient(135deg, var(--accent-primary), #6d5cf0);
+  background: var(--brand-teal);
+  border-color: var(--brand-teal);
   color: #fff;
-  box-shadow: 0 8px 28px rgb(139 124 247 / 32%);
 }
 .btn-primary:hover {
-  box-shadow: 0 10px 34px rgb(139 124 247 / 45%);
+  background: var(--brand-teal-deep);
+  border-color: var(--brand-teal-deep);
+  color: #fff;
 }
 .btn-ghost {
   border-color: var(--border-strong);
   color: var(--text-primary);
-  background: rgb(255 255 255 / 3%);
+  background: transparent;
 }
 .btn-ghost:hover {
-  background: rgb(255 255 255 / 7%);
+  background: var(--surface-panel);
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
 }
 .btn-lg {
-  padding: 1em 1.9em;
+  padding: 0.9em 1.9em;
   font-size: var(--text-base);
 }
 
@@ -437,8 +475,8 @@ main {
   padding: 0.32em 0.8em;
   white-space: nowrap;
 }
-.chip-violet { background: var(--accent-primary-soft); color: var(--accent-primary); }
-.chip-cyan   { background: var(--accent-secondary-soft); color: var(--accent-secondary); }
+.chip-violet { background: var(--accent-purple-soft); color: var(--accent-purple-text); }
+.chip-cyan   { background: var(--accent-primary-soft); color: var(--accent-primary); }
 .chip-amber  { background: var(--accent-warning-soft); color: var(--accent-warning); }
 .chip-green  { background: var(--accent-success-soft); color: var(--accent-success); }
 .chip-red    { background: var(--accent-danger-soft); color: var(--accent-danger); }
@@ -459,7 +497,8 @@ main {
 code {
   font-family: var(--font-mono);
   font-size: 0.9em;
-  background: rgb(139 124 247 / 10%);
+  background: var(--surface-panel);
+  color: var(--accent-primary);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-xs);
   padding: 0.12em 0.45em;
@@ -483,10 +522,9 @@ kbd {
   text-align: start;
   background: var(--surface-inset);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-xs);
   padding: var(--space-md) var(--space-lg);
   overflow: hidden;
-  box-shadow: var(--shadow-lg);
 }
 .term code {
   background: none;
@@ -514,7 +552,7 @@ kbd {
   color: var(--text-secondary);
   background: var(--surface-panel);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-full);
   cursor: pointer;
   transition:
     color var(--duration-fast) var(--ease-standard),
@@ -528,7 +566,7 @@ kbd {
 }
 .copy[data-copied="true"] {
   color: var(--accent-success);
-  border-color: rgb(95 211 154 / 40%);
+  border-color: var(--accent-success);
 }
 
 /* ── Data tables ───────────────────────────────────────────────────────── */
@@ -536,7 +574,7 @@ kbd {
   overflow-x: auto;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  background: var(--surface-raised);
   /* A scrollable region must be keyboard reachable (axe:
      scrollable-region-focusable). */
   overscroll-behavior-x: contain;
@@ -557,14 +595,14 @@ thead th {
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--text-secondary);
-  background: rgb(139 124 247 / 5%);
+  background: var(--surface-panel);
 }
 tbody th {
   font-weight: 500;
   color: var(--text-primary);
 }
 tbody tr:last-child :is(th, td) { border-block-end: none; }
-tbody tr:hover :is(th, td) { background: rgb(139 124 247 / 4%); }
+tbody tr:hover :is(th, td) { background: var(--surface-inset); }
 
 .sr-only {
   position: absolute;
@@ -588,11 +626,10 @@ tbody tr:hover :is(th, td) { background: rgb(139 124 247 / 4%); }
    mosaic on a desktop and a plain readable stack on a phone — no card needs
    its own breakpoint.
 
-   The card is a LAYERED surface, not one flat colour: `--surface-raised` is
-   the base, a white gradient lifts the top 42%, and `--depth-edge-light`
-   draws the 1px inner highlight along the top edge. Those three layers are
-   what read as "raised" on the dark canvas. `--radius-lg` (20px) carries the
-   card silhouette.
+   Flat color-block surfaces only: cards use `--surface-panel` on white
+   sections (and `--surface-raised` on neutral bands), separated by a 1px
+   hairline border. No gradient, no shadow, 0px radius (see
+   docs/design-guide.md).
 
    Interaction: the lift is gated on a fine pointer (a touch device fires a
    synthetic hover that would leave the card stuck in its lifted state), and
@@ -633,17 +670,14 @@ tbody tr:hover :is(th, td) { background: rgb(139 124 247 / 4%); }
   gap: var(--space-sm);
   padding: var(--space-lg);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / 6%), transparent 42%),
-    var(--surface-raised);
-  box-shadow:
-    inset 0 1px 0 var(--depth-edge-light),
-    var(--shadow-sm);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
   transition:
-    translate var(--duration-base) var(--ease-out),
     border-color var(--duration-base) var(--ease-standard),
-    box-shadow var(--duration-base) var(--ease-out);
+    background-color var(--duration-base) var(--ease-standard);
+}
+.section--raised .bento-card {
+  background: var(--surface-raised);
 }
 
 /* A card that is ALSO a scroll-reveal target needs both transition sets: the
@@ -657,9 +691,8 @@ tbody tr:hover :is(th, td) { background: rgb(139 124 247 / 4%); }
   transition:
     opacity var(--duration-reveal) var(--ease-out) var(--reveal-delay, 0ms),
     transform var(--duration-reveal) var(--ease-out) var(--reveal-delay, 0ms),
-    translate var(--duration-base) var(--ease-out),
     border-color var(--duration-base) var(--ease-standard),
-    box-shadow var(--duration-base) var(--ease-out);
+    background-color var(--duration-base) var(--ease-standard);
 }
 
 /* A card that holds a link or a button lifts the whole surface on focus, so
@@ -667,19 +700,11 @@ tbody tr:hover :is(th, td) { background: rgb(139 124 247 / 4%); }
 .bento-card:focus-within,
 .bento-card:has(:focus-visible) {
   border-color: var(--border-accent);
-  box-shadow:
-    inset 0 1px 0 var(--depth-edge-light),
-    0 0 0 2px var(--accent-primary-soft),
-    var(--shadow-lg);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .bento-card:hover {
-    translate: 0 -3px;
     border-color: var(--border-accent);
-    box-shadow:
-      inset 0 1px 0 var(--depth-edge-light),
-      var(--shadow-lg);
   }
 }
 
@@ -720,7 +745,7 @@ tbody tr:hover :is(th, td) { background: rgb(139 124 247 / 4%); }
   padding: 0.3em 0.8em;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-full);
-  background: var(--surface-panel);
+  background: var(--surface-raised);
   color: var(--text-secondary);
   font-family: var(--font-mono);
   font-size: var(--text-2xs);
@@ -810,43 +835,17 @@ tbody tr:hover :is(th, td) { background: rgb(139 124 247 / 4%); }
   transform: translateY(0);
 }
 
-/* Ambient mesh behind a section.
-   The softness comes from the gradient stops, NOT from a `filter: blur()`:
-   an animated transform on a blurred element re-rasterises the blur on
-   every frame, which is the classic jank trap. Radial gradients with
-   transparent edges are already soft and animate on the compositor. */
+/* Flat node-dot field behind a section (human/network motif).
+   No glows or animated blobs: a static dot grid faded with a mask. */
 .mesh {
   position: absolute;
-  inset: -20% 0;
+  inset: 0;
   pointer-events: none;
   z-index: -1;
-  background:
-    radial-gradient(38rem 24rem at 18% 22%, rgb(139 124 247 / 22%), transparent 62%),
-    radial-gradient(32rem 22rem at 82% 18%, rgb(79 214 224 / 16%), transparent 64%),
-    radial-gradient(30rem 20rem at 62% 88%, rgb(255 125 177 / 12%), transparent 66%);
-  animation: mesh-drift 26s var(--ease-in-out) infinite;
-  will-change: transform;
-}
-@keyframes mesh-drift {
-  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-  50% { transform: translate3d(-2%, 2%, 0) scale(1.06); }
-}
-
-/* Ambient orbs. Same rule as the mesh: the glow is a radial gradient, so
-   the element can drift on the compositor without a per-frame re-blur. */
-.synapse-orb {
-  position: absolute;
-  border-radius: 50%;
-  opacity: 0.42;
-  pointer-events: none;
-  animation: orb-drift 18s var(--ease-in-out) infinite;
-  will-change: transform;
-  z-index: -1;
-}
-@keyframes orb-drift {
-  0%   { transform: translate3d(0, 0, 0) scale(1); }
-  50%  { transform: translate3d(3%, -2%, 0) scale(1.06); }
-  100% { transform: translate3d(0, 0, 0) scale(1); }
+  background-image: radial-gradient(rgb(28 93 95 / 14%) 1.4px, transparent 1.4px);
+  background-size: 28px 28px;
+  -webkit-mask-image: linear-gradient(180deg, #000, transparent 78%);
+  mask-image: linear-gradient(180deg, #000, transparent 78%);
 }
 
 /* Pointer-tracked sheen on a card. */
@@ -854,20 +853,7 @@ tbody tr:hover :is(th, td) { background: rgb(139 124 247 / 4%); }
   position: relative;
   overflow: hidden;
 }
-.card-sheen::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(
-    420px circle at var(--mx, 50%) var(--my, 50%),
-    rgb(139 124 247 / 14%),
-    transparent 42%
-  );
-  opacity: 0;
-  transition: opacity var(--duration-base) var(--ease-standard);
-  pointer-events: none;
-}
-.card-sheen:hover::after { opacity: 1; }
+.card-sheen::after { content: none; }
 
 /* Card hover lift. Gated on a fine pointer: a touch device fires a
    synthetic hover on tap, which would leave the card stuck in its lifted
@@ -880,9 +866,7 @@ tbody tr:hover :is(th, td) { background: rgb(139 124 247 / 4%); }
       box-shadow var(--duration-base) var(--ease-out);
   }
   .hoverable:hover {
-    transform: translateY(-3px);
     border-color: var(--border-accent);
-    box-shadow: inset 0 1px 0 var(--depth-edge-light), var(--shadow-lg);
   }
 }
 
@@ -890,7 +874,7 @@ tbody tr:hover :is(th, td) { background: rgb(139 124 247 / 4%); }
 .marquee {
   overflow: hidden;
   border-block: 1px solid var(--border-subtle);
-  background: var(--surface-raised);
+  background: var(--surface-panel);
   padding-block: var(--space-sm);
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
   mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
@@ -952,8 +936,7 @@ tbody tr:hover :is(th, td) { background: rgb(139 124 247 / 4%); }
   }
   .reveal { opacity: 1; transform: none; }
   .mesh,
-  .marquee-track,
-  .synapse-orb { animation: none; }
+  .marquee-track { animation: none; }
   .marquee { -webkit-mask-image: none; mask-image: none; }
 }
 

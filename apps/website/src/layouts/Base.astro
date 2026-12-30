@@ -59,8 +59,9 @@ const motionScript = initMotion();
         only preventable from a header-delivered policy).
 
         What the policy has to admit, and why:
-          - 'self' for the bundled CSS, the Inter woff2 files and every
-            same-origin asset under /musememory/;
+          - 'self' for the bundled CSS, the self-hosted Public Sans / STIX Two
+            Text / Space Mono woff2 files and every same-origin asset under
+            /musememory/;
           - 'unsafe-inline' for the inlined motion runtime, the JSON-LD blocks,
             the playground's inline tab script and the per-element style
             attributes Astro emits;
@@ -68,8 +69,8 @@ const motionScript = initMotion();
             sql.js (WebAssembly compilation is otherwise blocked);
           - data: images for the inline SVG/data-URI artwork;
           - connect-src 'self' for the wasm fetch.
-        There are no third-party origins left to allow: Inter is self-hosted
-        from public/fonts/, so font-src stays 'self'. */}
+        There are no third-party origins left to allow: every typeface is
+        self-hosted from public/fonts/, so font-src stays 'self'. */}
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
@@ -82,8 +83,8 @@ const motionScript = initMotion();
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
     <meta name="robots" content={robots} />
-    <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#07090f" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#1C5D5F" />
     <meta name="generator" content={Astro.generator} />
 
     <meta property="og:site_name" content="musememory" />
@@ -110,15 +111,16 @@ const motionScript = initMotion();
     <link rel="apple-touch-icon" sizes="180x180" href={`${base}/apple-touch-icon.png`} />
     <link rel="manifest" href={`${base}/site.webmanifest`} />
 
-    {/* Inter is self-hosted from `public/fonts/`, so no page load touches a
-        third-party origin — which is what makes the site's "nothing is
-        uploaded" claim true. Preloading the vendored subset lets the swap land
-        on first paint instead of after a round trip. `crossorigin` is required
-        even same-origin: font fetches are always CORS-mode, and a preload
-        without it does not match the real request and is fetched twice. */}
+    {/* Public Sans is self-hosted from `public/fonts/`, so no page load
+        touches a third-party origin — which is what makes the site's "nothing
+        is uploaded" claim true. Preloading the primary variable face lets the
+        swap land on first paint instead of after a round trip. `crossorigin`
+        is required even same-origin: font fetches are always CORS-mode, and a
+        preload without it does not match the real request and is fetched
+        twice. */}
     <link
       rel="preload"
-      href={`${base}/fonts/inter-var.woff2`}
+      href={`${base}/fonts/public-sans-var.woff2`}
       as="font"
       type="font/woff2"
       crossorigin

@@ -24,24 +24,24 @@ const workDir = join(siteDir, ".gif-build");
 
 // --- Brand tokens (mirrors apps/website/src/styles/global.css) --------------
 const C = {
-  bg: "#07090f",
-  panel: "#101624",
-  raised: "#0c1019",
-  line: "#24304a",
-  text: "#e8ecf8",
-  dim: "#9aa5c3",
-  faint: "#64708f",
-  violet: "#8b7cf7",
-  cyan: "#4fd6e0",
-  amber: "#f5b455",
-  green: "#5fd39a",
-  red: "#f27b7b",
+  bg: "#ffffff",
+  panel: "#ffffff",
+  raised: "#e4f0f1",
+  line: "#a9c7c7",
+  text: "#1f2a2e",
+  dim: "#3e4f55",
+  faint: "#566a70",
+  violet: "#5c346e",
+  cyan: "#1c5d5f",
+  amber: "#8a5600",
+  green: "#1b6e52",
+  red: "#a82634",
 };
 
 const W = 1000;
 const H = 460;
 const FS = 15; // font-size
-const CW = 9; // monospace advance width (JetBrains Mono ~0.6em)
+const CW = 9; // monospace advance width (Space Mono ~0.6em)
 const LH = 21; // line-height
 const PAD = 26;
 const TITLEBAR = 46;
@@ -50,7 +50,7 @@ const TOP = TITLEBAR + PAD + 6;
 /** Hard cap on rendered lines — anything beyond scrolls off like a real terminal. */
 const MAX_LINES = Math.floor((H - 74 - TOP) / LH);
 
-const FONT = "JetBrains Mono, DejaVu Sans Mono, monospace";
+const FONT = "Space Mono, DejaVu Sans Mono, monospace";
 
 // --- Types ------------------------------------------------------------------
 type LineKind = "cmd" | "out" | "dim" | "cyan" | "ok" | "warn" | "accent" | "blank" | "rule";
@@ -250,22 +250,14 @@ function frameSvg(allBuffer: { kind: LineKind; text: string }[], caption?: strin
     `<text x="${W - PAD}" y="${footY + 24}" text-anchor="end" font-family="${FONT}" font-size="13" fill="${C.faint}">muse memory · local-first · zero daemons</text>`;
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-  <defs>
-    <linearGradient id="sheen" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="${C.violet}" stop-opacity="0.16"/>
-      <stop offset="55%" stop-color="${C.cyan}" stop-opacity="0.05"/>
-      <stop offset="100%" stop-color="${C.bg}" stop-opacity="0"/>
-    </linearGradient>
-  </defs>
   <rect width="${W}" height="${H}" fill="${C.bg}"/>
-  <rect x="14" y="10" width="${W - 28}" height="${H - 20}" rx="14" fill="${C.panel}" stroke="${C.line}"/>
-  <path d="M14 24a14 14 0 0 1 14-14h${W - 28 - 20}a14 14 0 0 1 14 14v${TITLEBAR - 24}H14z" fill="${C.raised}"/>
+  <rect x="14" y="10" width="${W - 28}" height="${H - 20}" rx="6" fill="${C.panel}" stroke="${C.line}"/>
+  <path d="M14 16a6 6 0 0 1 6-6h${W - 28 - 12}a6 6 0 0 1 6 6v${TITLEBAR - 16}H14z" fill="${C.raised}"/>
   <line x1="14" y1="${TITLEBAR}" x2="${W - 14}" y2="${TITLEBAR}" stroke="${C.line}"/>
-  <circle cx="36" cy="23" r="5" fill="${C.red}" opacity="0.85"/>
-  <circle cx="54" cy="23" r="5" fill="${C.amber}" opacity="0.85"/>
-  <circle cx="72" cy="23" r="5" fill="${C.green}" opacity="0.85"/>
+  <circle cx="36" cy="23" r="5" fill="${C.red}"/>
+  <circle cx="54" cy="23" r="5" fill="${C.amber}"/>
+  <circle cx="72" cy="23" r="5" fill="${C.green}"/>
   <text x="${W / 2}" y="27" text-anchor="middle" font-family="${FONT}" font-size="12" fill="${C.faint}">~/payments — memory</text>
-  <rect x="14" y="${TITLEBAR}" width="${W - 28}" height="120" fill="url(#sheen)"/>
   ${body.join("\n  ")}
   ${captionSvg}
 </svg>`;
@@ -305,34 +297,28 @@ function assertLayout(): void {
 function endCardSvg(): string {
   const cx = W / 2;
   // Layout is tuned for the current H; every element must sit inside the
-  // rounded window (x 14..W-14, y 10..H-10) or the text gets clipped.
+  // flat canvas or the text gets clipped.
   const cy = 150;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-  <defs>
-    <radialGradient id="glow" cx="50%" cy="42%" r="55%">
-      <stop offset="0%" stop-color="${C.violet}" stop-opacity="0.22"/>
-      <stop offset="60%" stop-color="${C.cyan}" stop-opacity="0.06"/>
-      <stop offset="100%" stop-color="${C.bg}" stop-opacity="0"/>
-    </radialGradient>
-  </defs>
   <rect width="${W}" height="${H}" fill="${C.bg}"/>
-  <rect width="${W}" height="${H}" fill="url(#glow)"/>
+  <rect width="${W}" height="8" fill="${C.cyan}"/>
+  <rect x="${W - 300}" y="8" width="300" height="96" fill="${C.raised}"/>
 
-  <g>
-    <circle cx="${cx}" cy="${cy}" r="42" fill="none" stroke="${C.violet}" stroke-width="1.6" opacity="0.85"/>
-    <circle cx="${cx}" cy="${cy}" r="27" fill="none" stroke="${C.cyan}" stroke-width="1.2" opacity="0.7"/>
-    <circle cx="${cx}" cy="${cy}" r="13" fill="none" stroke="${C.amber}" stroke-width="1.2" opacity="0.8"/>
-    <circle cx="${cx}" cy="${cy - 42}" r="4.5" fill="${C.cyan}"/>
-    <circle cx="${cx + 42}" cy="${cy}" r="4" fill="${C.violet}"/>
-    <circle cx="${cx - 29}" cy="${cy + 25}" r="3.5" fill="${C.green}"/>
+  <g fill="none" stroke="${C.cyan}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="${cx - 36},${cy + 26} ${cx - 18},${cy - 20} ${cx},${cy + 12} ${cx + 18},${cy - 20} ${cx + 36},${cy + 26}"/>
   </g>
+  <circle cx="${cx - 36}" cy="${cy + 26}" r="4.5" fill="${C.cyan}"/>
+  <circle cx="${cx - 18}" cy="${cy - 20}" r="4.5" fill="#ae6ec4"/>
+  <circle cx="${cx + 18}" cy="${cy - 20}" r="4.5" fill="#278968"/>
+  <circle cx="${cx + 36}" cy="${cy + 26}" r="4.5" fill="${C.cyan}"/>
+  <circle cx="${cx}" cy="${cy + 12}" r="5.5" fill="#283338"/>
 
-  <text x="${cx}" y="256" text-anchor="middle" font-family="${FONT}" font-size="36" font-weight="700" fill="${C.text}">Muse Memory</text>
+  <text x="${cx}" y="256" text-anchor="middle" font-family="${FONT}" font-size="36" font-weight="700" fill="${C.text}">musememory</text>
   <text x="${cx}" y="290" text-anchor="middle" font-family="${FONT}" font-size="16" fill="${C.dim}">Memory that outlives the session.</text>
   <text x="${cx}" y="314" text-anchor="middle" font-family="${FONT}" font-size="16" fill="${C.dim}">Local-first · Zero daemons · MCP-native</text>
 
-  <rect x="${cx - 152}" y="338" width="304" height="50" rx="10" fill="${C.raised}" stroke="${C.violet}" stroke-width="1.3"/>
-  <text x="${cx}" y="369" text-anchor="middle" font-family="${FONT}" font-size="19" fill="${C.violet}">npm i -g musememory</text>
+  <rect x="${cx - 152}" y="338" width="304" height="50" rx="25" fill="${C.cyan}"/>
+  <text x="${cx}" y="369" text-anchor="middle" font-family="${FONT}" font-size="19" fill="#ffffff">npm i -g musememory</text>
 
   <text x="${cx}" y="424" text-anchor="middle" font-family="${FONT}" font-size="14" fill="${C.faint}">github.com/harshsinghmp/musememory</text>
 </svg>`;

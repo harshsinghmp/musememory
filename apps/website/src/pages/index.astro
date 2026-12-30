@@ -354,8 +354,6 @@ const jsonLd = [
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-bg" aria-hidden="true">
         <div class="mesh"></div>
-        <div class="synapse-orb orb-a"></div>
-        <div class="synapse-orb orb-b"></div>
       </div>
 
       <div class="container">
@@ -892,24 +890,7 @@ const jsonLd = [
       z-index: -1;
       pointer-events: none;
     }
-    .orb-a {
-      inline-size: 34rem;
-      block-size: 34rem;
-      inset-block-start: -12rem;
-      inset-inline-start: 8%;
-      background: radial-gradient(circle, rgb(139 124 247 / 55%) 0%, rgb(139 124 247 / 0%) 70%);
-    }
-    .orb-b {
-      inline-size: 28rem;
-      block-size: 28rem;
-      inset-block-start: -6rem;
-      inset-inline-end: 6%;
-      background: radial-gradient(circle, rgb(79 214 224 / 45%) 0%, rgb(79 214 224 / 0%) 70%);
-      animation-delay: -7s;
-    }
-    @media (max-width: 640px) {
-      .orb-a, .orb-b { display: none; }
-    }
+    .orb-a, .orb-b { display: none; }
 
     .hero-bento { align-items: center; }
     .hero-copy {
@@ -922,12 +903,9 @@ const jsonLd = [
       max-width: 17ch;
       margin-block-end: var(--space-sm);
       font-size: var(--text-4xl);
-      line-height: 1.04;
-      letter-spacing: -0.035em;
-      background: linear-gradient(96deg, #fff 34%, var(--accent-primary) 82%, var(--accent-secondary));
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      color: var(--text-primary);
     }
     @media (max-width: 900px) {
       .hero-title { max-width: 24ch; }
@@ -937,8 +915,10 @@ const jsonLd = [
     }
     .hero-sub {
       max-width: 54ch;
+      font-family: var(--font-serif);
       color: var(--text-secondary);
       font-size: var(--text-md);
+      line-height: 1.5;
       margin-block-end: var(--space-lg);
     }
     .hero-cta {
@@ -1246,9 +1226,7 @@ const jsonLd = [
     .cta-final {
       padding-block: var(--space-3xl);
       text-align: center;
-      background:
-        radial-gradient(40rem 20rem at 50% 120%, rgb(139 124 247 / 18%), transparent 65%),
-        var(--surface-raised);
+      background: var(--surface-panel);
       border-block-start: 1px solid var(--border-subtle);
     }
     .cta-inner h2 { margin-block-end: var(--space-sm); }

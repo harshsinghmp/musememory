@@ -72,47 +72,47 @@ function contrast(fg: string, bg: string): number {
 
 // ─── Token pairs actually used on the site (from global.css + page styles) ──
 const PAIRS: Array<{ label: string; fg: string; bg: string; min: number; where: string }> = [
-  // Body text on canvases
-  { label: "body text", fg: "#e8ecf8", bg: "#07090f", min: 4.5, where: "body on --bg" },
-  { label: "body text raised", fg: "#e8ecf8", bg: "#0c1019", min: 4.5, where: "text on --bg-raised" },
-  { label: "body text panel", fg: "#e8ecf8", bg: "#101624", min: 4.5, where: "text on --bg-panel (cards, terms)" },
-  // Dim text (descriptions, notes) — used at 0.9-1rem = normal size
-  { label: "dim text", fg: "#9aa5c3", bg: "#07090f", min: 4.5, where: "sub/lede text on bg" },
-  { label: "dim text raised", fg: "#9aa5c3", bg: "#0c1019", min: 4.5, where: "dim text on raised" },
-  { label: "dim text panel", fg: "#9aa5c3", bg: "#101624", min: 4.5, where: "dim text on panel (card body)" },
-  // Faint text — lightened token; used for small meta text
-  { label: "faint text", fg: "#8791ad", bg: "#07090f", min: 4.5, where: "meta/notes on bg" },
-  { label: "faint text raised", fg: "#8791ad", bg: "#0c1019", min: 4.5, where: "meta on raised" },
-  { label: "faint text panel", fg: "#8791ad", bg: "#101624", min: 4.5, where: "card-stat / bench-note on panel" },
-  // Accents as text
-  { label: "cyan link", fg: "#4fd6e0", bg: "#07090f", min: 4.5, where: "links on bg" },
-  { label: "cyan link raised", fg: "#4fd6e0", bg: "#0c1019", min: 4.5, where: "links on raised" },
-  { label: "cyan eyebrow", fg: "#4fd6e0", bg: "#0c1019", min: 4.5, where: "eyebrow on section-alt" },
-  { label: "violet chip", fg: "#8b7cf7", bg: "#101624", min: 4.5, where: "chip text on panel" },
-  { label: "cyan chip", fg: "#4fd6e0", bg: "#101624", min: 4.5, where: "chip text on panel" },
-  { label: "amber chip", fg: "#f5b455", bg: "#101624", min: 4.5, where: "chip text on panel" },
-  { label: "green chip", fg: "#5fd39a", bg: "#101624", min: 4.5, where: "chip text on panel" },
-  { label: "red chip", fg: "#f27b7b", bg: "#101624", min: 4.5, where: "chip text on panel" },
+  // Body text on canvases (light theme)
+  { label: "body text", fg: "#1F2A2E", bg: "#FFFFFF", min: 4.5, where: "body on --surface-canvas" },
+  { label: "body text panel", fg: "#1F2A2E", bg: "#E4F0F1", min: 4.5, where: "text on --surface-panel (cards, terms)" },
+  { label: "body text inset", fg: "#1F2A2E", bg: "#F3F8F8", min: 4.5, where: "text on --surface-inset (code, inputs)" },
+  // Secondary text (descriptions, leads)
+  { label: "secondary text", fg: "#3E4F55", bg: "#FFFFFF", min: 4.5, where: "sub/lede text on canvas" },
+  { label: "secondary text panel", fg: "#3E4F55", bg: "#E4F0F1", min: 4.5, where: "card body on panel" },
+  { label: "secondary text inset", fg: "#3E4F55", bg: "#F3F8F8", min: 4.5, where: "meta text on inset" },
+  // Tertiary text (small meta)
+  { label: "tertiary text", fg: "#566A70", bg: "#FFFFFF", min: 4.5, where: "meta/captions on canvas" },
+  { label: "tertiary text panel", fg: "#566A70", bg: "#E4F0F1", min: 4.5, where: "meta on panel" },
+  { label: "tertiary text inset", fg: "#566A70", bg: "#F3F8F8", min: 4.5, where: "meta on inset" },
+  // Links & accents as text
+  { label: "teal link", fg: "#1C5D5F", bg: "#FFFFFF", min: 4.5, where: "links on canvas" },
+  { label: "teal link panel", fg: "#1C5D5F", bg: "#E4F0F1", min: 4.5, where: "links/code on panel" },
+  { label: "teal eyebrow", fg: "#1C5D5F", bg: "#FFFFFF", min: 4.5, where: "eyebrow on canvas" },
+  { label: "purple chip", fg: "#6E3187", bg: "#F1E8F5", min: 4.5, where: "chip-violet text on soft purple" },
+  { label: "teal chip", fg: "#1C5D5F", bg: "#E4F0F1", min: 4.5, where: "chip-cyan text on panel" },
+  { label: "amber chip", fg: "#8A5600", bg: "#F6EEDC", min: 4.5, where: "chip-amber text on soft warning" },
+  { label: "green chip", fg: "#1B6E52", bg: "#E6F3EE", min: 4.5, where: "chip-green text on soft success" },
+  { label: "red chip", fg: "#A82634", bg: "#F8E6E8", min: 4.5, where: "chip-red text on soft danger" },
   // Table cells
-  { label: "table yes", fg: "#5fd39a", bg: "#101624", min: 4.5, where: "✓ cells on panel" },
-  { label: "table no", fg: "#8791ad", bg: "#101624", min: 4.5, where: "✕ cells on panel" },
-  { label: "table part", fg: "#f5b455", bg: "#101624", min: 4.5, where: "~ cells on panel (compare page)" },
-  { label: "th label", fg: "#9aa5c3", bg: "#101624", min: 4.5, where: "thead on panel (th bg is 5% violet over panel)" },
-  // Primary button (white on violet gradient ~ #8b7cf7..#6d5cf0; worst case darker end)
-  { label: "btn-primary text", fg: "#ffffff", bg: "#6d5cf0", min: 4.5, where: "white on primary gradient end" },
-  // Bento surfaces. The card's top edge carries a 6% white gradient over
-  // --surface-raised (#0c1019 -> ~#161a22); these pairs use that lightened
-  // value, which is the worst case for every bit of text inside a card.
-  { label: "bento body", fg: "#9aa5c3", bg: "#161a22", min: 4.5, where: "bento card body text (top of card)" },
-  { label: "bento title", fg: "#e8ecf8", bg: "#161a22", min: 4.5, where: "bento card title (top of card)" },
-  { label: "bento faint", fg: "#8791ad", bg: "#161a22", min: 4.5, where: "bento foot / metric chip label" },
-  // Command preview sits on --surface-inset.
-  { label: "cmd text", fg: "#e8ecf8", bg: "#0a0e17", min: 4.5, where: "command preview inside a bento card" },
-  { label: "metric number", fg: "#4fd6e0", bg: "#101624", min: 4.5, where: "metric chip number" },
-  // Nav link dim on translucent nav over bg
-  { label: "nav dim", fg: "#9aa5c3", bg: "#07090f", min: 4.5, where: "nav links" },
-  // Footer dim
-  { label: "footer dim", fg: "#9aa5c3", bg: "#0c1019", min: 4.5, where: "footer text" },
+  { label: "table yes", fg: "#1B6E52", bg: "#FFFFFF", min: 4.5, where: "✓ cells on table surface" },
+  { label: "table no", fg: "#566A70", bg: "#FFFFFF", min: 4.5, where: "✕ cells on table surface" },
+  { label: "table part", fg: "#8A5600", bg: "#FFFFFF", min: 4.5, where: "~ cells on table surface (compare page)" },
+  { label: "th label", fg: "#3E4F55", bg: "#E4F0F1", min: 4.5, where: "thead on panel" },
+  // Buttons and color-block bands
+  { label: "btn-primary text", fg: "#FFFFFF", bg: "#1C5D5F", min: 4.5, where: "white on primary teal" },
+  { label: "btn-primary hover", fg: "#FFFFFF", bg: "#156152", min: 4.5, where: "white on deep teal hover" },
+  { label: "band text", fg: "#FFFFFF", bg: "#1C5D5F", min: 4.5, where: "white on teal hero/footer band" },
+  { label: "band soft text", fg: "#E4F0F1", bg: "#1C5D5F", min: 4.5, where: "soft white on teal band" },
+  { label: "band outline pill", fg: "#E4F0F1", bg: "#1C5D5F", min: 4.5, where: "hero eyebrow pill text on teal" },
+  // Surfaces & chrome
+  { label: "bento body", fg: "#3E4F55", bg: "#E4F0F1", min: 4.5, where: "bento card body text on panel" },
+  { label: "bento title", fg: "#1F2A2E", bg: "#E4F0F1", min: 4.5, where: "bento card title on panel" },
+  { label: "bento faint", fg: "#566A70", bg: "#E4F0F1", min: 4.5, where: "bento foot / metric chip label on panel" },
+  { label: "cmd text", fg: "#1F2A2E", bg: "#F3F8F8", min: 4.5, where: "command preview on inset" },
+  { label: "metric number", fg: "#1C5D5F", bg: "#FFFFFF", min: 4.5, where: "metric number on card" },
+  { label: "nav dim", fg: "#3E4F55", bg: "#FFFFFF", min: 4.5, where: "nav links on white bar" },
+  { label: "footer link", fg: "#FFFFFF", bg: "#1C5D5F", min: 4.5, where: "footer links on teal band" },
+  { label: "footer dim", fg: "#E4F0F1", bg: "#1C5D5F", min: 4.5, where: "footer meta on teal band" },
 ];
 
 // ─── Static server ───────────────────────────────────────────────────────────
