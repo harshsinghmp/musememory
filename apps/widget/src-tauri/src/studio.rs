@@ -116,10 +116,7 @@ impl StudioManager {
             .to_str()
             .ok_or_else(|| "Directory path contains invalid UTF-8".to_string())?;
 
-        let mut args = vec!["studio", "--dir", dir_str, "--port", "0"];
-        if scope == "global" {
-            args.push("--global");
-        }
+        let args = vec!["studio", "--dir", dir_str, "--port", "0"];
 
         let mut child = Command::new(&bin)
             .args(&args)

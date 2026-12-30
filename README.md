@@ -169,7 +169,7 @@ Measured on `linux-x86_64` (details in [`docs/benchmarks.md`](./docs/benchmarks.
 | Metric | `v3.7.1` (TS/Bun) | `v4.x` (Pure Blood port) |
 | :--- | :--- | :--- |
 | Runtime dependency | Node.js >= 18 or Bun >= 1.2 | None (native binary) |
-| Binary size | `dist/index.js` + runtime | 6.1 MB stripped ELF |
+| Distribution | `dist/index.js` + runtime | Single native binary (no JS runtime) |
 | Cold start | ~310 ms (2k store open) | 2 ms (`--version`), 14 ms (15.4 MB legacy DB open) |
 | Static site build | Astro + `node_modules` | 4 ms (10 files, zero JS toolchain) |
 | Background daemons | 0 | 0 |

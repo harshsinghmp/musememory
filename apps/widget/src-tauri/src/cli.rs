@@ -1,7 +1,8 @@
+use crate::registry::{resolve_registry_path, RawProjectEntry, RawRegistry};
 use std::env;
 use std::ffi::OsStr;
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -84,9 +85,9 @@ pub fn resolve_cli_bin() -> Result<PathBuf, String> {
     resolve_cli_bin_with(muse_bin.as_deref(), path_env.as_deref())
 }
 
-/// Spawn `musememory projects add <path>` using an argv array (never a shell)
-/// so only the CLI mutates `~/.config/musememory/projects.json`.
-pub fn run_projects_add(folder_path: &Path) -> Result<String, String> {
+/// Atomically register a project directory in `~/.config/musememory/projects.json`
+/// without requiring the legacy `musememory projects add` CLI command.
+pub fn run_projects_add_at(registry_path: &Path, folder_path: &Path) -> Result<String, String> {
     if !folder_path.is_absolute() {
         return Err(format!(
             "Project path must be absolute: {}",
@@ -99,31 +100,75 @@ pub fn run_projects_add(folder_path: &Path) -> Result<String, String> {
             folder_path.display()
         ));
     }
-    let bin = resolve_cli_bin()?;
     let path_str = folder_path
         .to_str()
         .ok_or_else(|| "Project path contains invalid UTF-8".to_string())?;
+    let mem_dir = folder_path.join(".memory");
+    let mem_str = mem_dir
+        .to_str()
+        .ok_or_else(|| "Memory directory path contains invalid UTF-8".to_string())?;
+    let name = folder_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("project")
+        .to_string();
 
-    let output = Command::new(&bin)
-        .args(["projects", "add", path_str])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .map_err(|e| format!("Failed to spawn {}: {e}", bin.display()))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        let detail = if !stderr.is_empty() { stderr } else { stdout };
-        return Err(if detail.is_empty() {
-            format!("`projects add` exited with status {}", output.status)
-        } else {
-            detail
+    let mut reg = match fs::read_to_string(registry_path) {
+        Ok(raw) => serde_json::from_str::<RawRegistry>(&raw).unwrap_or_default(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => RawRegistry {
+            version: Some(1),
+            projects: Some(Vec::new()),
+        },
+        Err(e) => {
+            return Err(format!(
+                "Failed to read registry {}: {e}",
+                registry_path.display()
+            ));
+        }
+    };
+    if reg.version.is_none() {
+        reg.version = Some(1);
+    }
+    let projects = reg.projects.get_or_insert_with(Vec::new);
+    if !projects
+        .iter()
+        .any(|p| p.memory_dir.as_deref() == Some(mem_str))
+    {
+        projects.push(RawProjectEntry {
+            name: Some(name.clone()),
+            path: Some(path_str.to_string()),
+            memory_dir: Some(mem_str.to_string()),
+            scope: Some("project".to_string()),
         });
     }
 
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    if let Some(parent) = registry_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| {
+            format!(
+                "Failed to create registry dir {}: {e}",
+                parent.display()
+            )
+        })?;
+    }
+    let json = serde_json::to_string_pretty(&reg)
+        .map_err(|e| format!("Failed to serialize projects registry: {e}"))?;
+    let tmp = registry_path.with_extension(format!("json.tmp.{}", std::process::id()));
+    fs::write(&tmp, format!("{json}\n"))
+        .map_err(|e| format!("Failed to write temp registry {}: {e}", tmp.display()))?;
+    fs::rename(&tmp, registry_path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!(
+            "Failed to replace registry {}: {e}",
+            registry_path.display()
+        )
+    })?;
+    Ok(format!("Registered project {name} ({path_str})"))
+}
+
+pub fn run_projects_add(folder_path: &Path) -> Result<String, String> {
+    let reg_path = resolve_registry_path();
+    run_projects_add_at(&reg_path, folder_path)
 }
 
 #[cfg(test)]
@@ -204,6 +249,25 @@ mod tests {
         let bad = tmp.join("does-not-exist");
         let err2 = resolve_cli_bin_with(Some(bad.to_str().unwrap()), Some(tmp.as_os_str())).unwrap_err();
         assert!(err2.contains("MUSE_BIN"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn registers_and_deduplicates_project_in_registry_json() {
+        let tmp = make_temp_dir("reg-add");
+        let reg = tmp.join("cfg").join("projects.json");
+        let proj = tmp.join("my-app");
+        fs::create_dir_all(&proj).unwrap();
+
+        run_projects_add_at(&reg, &proj).unwrap();
+        run_projects_add_at(&reg, &proj).unwrap();
+
+        let raw = fs::read_to_string(&reg).unwrap();
+        let items = crate::registry::parse_registry_json(&raw);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].name, "my-app");
+        assert_eq!(items[0].path, proj.to_string_lossy());
 
         let _ = fs::remove_dir_all(&tmp);
     }

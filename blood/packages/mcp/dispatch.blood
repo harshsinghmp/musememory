@@ -144,6 +144,58 @@ priv fn escape_sql_prefix(s: str) -> str {
 
 // ── Read-Only Handlers (never open a writable DB handle) ────────────────────
 
+/// Converts local deterministic 256-dim trigram vector (`muse.retrieval.embed_trigram`) into `Vec<f64>`.
+priv fn local_embedding_f64(text: str) -> Vec<f64> {
+    let raw = muse.retrieval.embed_trigram(text)
+    let out: Vec<f64> = Vec.with_capacity(raw.len())
+    for v in raw {
+        out.push(v.to_f64())
+    }
+    out
+}
+
+priv fn run_vector_search(
+    project_dir: str,
+    q_vec: [f64],
+    limit: u64,
+    min_sim: f64,
+    mode_label: str,
+) -> mcp.Tool.Result needs { std.sys.Fs } {
+    let .Some(db_path) = resolve_read_db_path(project_dir) else {
+        return make_structured_result(
+            muse.retrieval.INSUFFICIENT_EVIDENCE_MESSAGE,
+            "{\"hits\":[],\"count\":0,\"abstained\":true,\"reason\":\"no_database\"}",
+        )
+    }
+    let db = match try muse.storage.open_ro_db(db_path) {
+        .Ok(d) => d,
+        .Err(e) => return mcp.Tool.Result.error("Failed to open store read-only at '$db_path': ${bsqlite.error_text(e)}"),
+    }
+    let knn_res = try muse.storage.search_embeddings_knn(mut db, q_vec, limit)
+    db.close()
+    match knn_res {
+        .Ok(hits) => {
+            let kept_json: Vec<str> = []
+            let lines: Vec<str> = []
+            for h in hits {
+                if h.1 < min_sim { continue }
+                kept_json.push("{\"id\":${std.json.encode(h.0)},\"similarity\":${h.1}}")
+                lines.push("- ${h.0} (sim=${h.1})")
+            }
+            if kept_json.is_empty() {
+                make_structured_result(
+                    muse.retrieval.INSUFFICIENT_EVIDENCE_MESSAGE,
+                    "{\"hits\":[],\"count\":0,\"abstained\":true,\"reason\":\"no_vector_matches\"}",
+                )
+            } else {
+                let text = muse.context.select_budgeted_view(std.text.join(lines, "\n"), .McpText, .None).text
+                make_structured_result(text, "{\"hits\":[${std.text.join(kept_json, ",")}],\"count\":${kept_json.len()},\"abstained\":false,\"mode\":${std.json.encode(mode_label)}}")
+            }
+        }
+        .Err(e) => mcp.Tool.Result.error("Vector search failed: ${bsqlite.error_text(e)}"),
+    }
+}
+
 priv fn handle_context_ro(action: str, args_raw: str, project_dir: str) -> mcp.Tool.Result
     needs { std.sys.Fs }
 {
@@ -183,6 +235,7 @@ priv fn handle_context_ro(action: str, args_raw: str, project_dir: str) -> mcp.T
     if action == "search" || action == "recall" || action == "ranked" {
         let query = opt_arg_str(args_raw, "query") ?? ""
         let limit = opt_arg_u64(args_raw, "limit", 10)
+        let mode = opt_arg_str(args_raw, "mode") ?? "hybrid"
         let vec_opt: Option<str> = match opt_arg_str(args_raw, "embedding") {
             .Some(v) => .Some(v),
             .None => opt_arg_str(args_raw, "query_vector"),
@@ -190,43 +243,16 @@ priv fn handle_context_ro(action: str, args_raw: str, project_dir: str) -> mcp.T
         if vec_opt is .Some(vec_csv) {
             let qv = muse.storage.decode_vec_text(std.bytes.of_str(vec_csv))
             if !qv.is_empty() {
-                let .Some(db_path) = resolve_read_db_path(project_dir) else {
-                    return make_structured_result(
-                        muse.retrieval.INSUFFICIENT_EVIDENCE_MESSAGE,
-                        "{\"hits\":[],\"count\":0,\"abstained\":true,\"reason\":\"no_database\"}",
-                    )
-                }
-                let db = match try muse.storage.open_ro_db(db_path) {
-                    .Ok(d) => d,
-                    .Err(e) => return mcp.Tool.Result.error("Failed to open store read-only at '$db_path': ${bsqlite.error_text(e)}"),
-                }
-                let knn_res = try muse.storage.search_embeddings_knn(mut db, qv, limit)
-                db.close()
-                return match knn_res {
-                    .Ok(hits) => {
-                        let kept_json: Vec<str> = []
-                        let lines: Vec<str> = []
-                        for h in hits {
-                            kept_json.push("{\"id\":${std.json.encode(h.0)},\"similarity\":${h.1}}")
-                            lines.push("- ${h.0} (sim=${h.1})")
-                        }
-                        if kept_json.is_empty() {
-                            make_structured_result(
-                                muse.retrieval.INSUFFICIENT_EVIDENCE_MESSAGE,
-                                "{\"hits\":[],\"count\":0,\"abstained\":true,\"reason\":\"no_vector_matches\"}",
-                            )
-                        } else {
-                            let text = muse.context.select_budgeted_view(std.text.join(lines, "\n"), .McpText, .None).text
-                            make_structured_result(text, "{\"hits\":[${std.text.join(kept_json, ",")}],\"count\":${kept_json.len()},\"abstained\":false,\"mode\":\"knn\"}")
-                        }
-                    }
-                    .Err(e) => mcp.Tool.Result.error("Vector search failed: ${bsqlite.error_text(e)}"),
-                }
+                return run_vector_search(project_dir, qv, limit, 0.0, "knn")
             }
         }
         let clean_q = muse.retrieval.sanitize_search_query(query, [], false)
         if clean_q.is_empty() {
             return mcp.Tool.Result.error("memory_context(action='$action') requires non-empty 'query'")
+        }
+        if mode == "vector" {
+            let qv = local_embedding_f64(clean_q)
+            return run_vector_search(project_dir, qv, limit, 0.0, "trigram_knn")
         }
         let .Some(db_path) = resolve_read_db_path(project_dir) else {
             return make_structured_result(
@@ -256,6 +282,17 @@ priv fn handle_context_ro(action: str, args_raw: str, project_dir: str) -> mcp.T
                     lines.push("- ${h.id}: ${h.title} (${h.project})")
                 }
                 if kept_json.is_empty() {
+                    if mode == "hybrid" {
+                        let qv = local_embedding_f64(clean_q)
+                        let vec_res = run_vector_search(project_dir, qv, limit, 0.25, "trigram_fallback")
+                        let vtxt = match vec_res.content.get_view(0) {
+                            .Some(mcp.Content.Text { text }) => text.clone(),
+                            _ => "",
+                        }
+                        if !vec_res.is_error() && !vtxt.contains(muse.retrieval.INSUFFICIENT_EVIDENCE_MESSAGE) {
+                            return vec_res
+                        }
+                    }
                     return make_structured_result(
                         muse.retrieval.INSUFFICIENT_EVIDENCE_MESSAGE,
                         "{\"hits\":[],\"count\":0,\"abstained\":true,\"reason\":\"${muse.retrieval.INSUFFICIENT_EVIDENCE_REASON}\"}",
@@ -683,11 +720,15 @@ priv fn handle_capture_write(action: str, args_raw: str, project_dir: str) -> mc
     }
     let write_res = try {
         muse.storage.upsert_memory(mut db, rec)?
-        if opt_arg_str(args_raw, "embedding") is .Some(vec_csv) {
-            let emb = muse.storage.decode_vec_text(std.bytes.of_str(vec_csv))
-            if !emb.is_empty() {
-                muse.storage.upsert_embedding(mut db, id, emb)?
+        let emb: Vec<f64> = match opt_arg_str(args_raw, "embedding") {
+            .Some(vec_csv) => {
+                let parsed = muse.storage.decode_vec_text(std.bytes.of_str(vec_csv))
+                if parsed.is_empty() { local_embedding_f64(combined) } else { parsed }
             }
+            .None => local_embedding_f64(combined),
+        }
+        if !emb.is_empty() {
+            muse.storage.upsert_embedding(mut db, id, emb)?
         }
         let _ = muse.storage.rebuild_fts(mut db)?
     }

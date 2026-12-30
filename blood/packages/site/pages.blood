@@ -24,7 +24,7 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
     <section class="hero">
       <span class="hero__eyebrow">Local-first · Zero daemons · Pure Blood v${claims.blood_version}</span>
       <h1 class="hero__title">Memory that stays on your machine.</h1>
-      <p class="hero__lead">Persistent, secret-scanned, read/write-separated memory for ${claims.agent_platforms} AI coding agents. One ${claims.blood_binary_mb} native binary, ${claims.blood_cold_start_ms} cold start, ${claims.mcp_tools} lean MCP tools, and ${claims.mcp_profiles} safe profiles.</p>
+      <p class="hero__lead">Persistent, secret-scanned, read/write-separated memory for ${claims.agent_platforms} AI coding agents. One dependency-free native binary, ${claims.blood_cold_start_ms} cold start, ${claims.mcp_tools} lean MCP tools, and ${claims.mcp_profiles} safe profiles.</p>
       <div class="hero__install">
         <code>curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh | sh</code>
         <button class="btn btn--sm no-print" type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText('curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh | sh')">Copy</button>
@@ -49,7 +49,7 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
       <h2 class="section__title">Measured Proof</h2>
       <div class="card-grid">
         <article class="card"><span class="card__kicker">MCP Surface</span><p class="card__value">${claims.mcp_tools} tools</p><p class="card__body">7 read-only, 4 write, 1 isolated destructive gate across ${claims.mcp_profiles} profiles.</p></article>
-        <article class="card"><span class="card__kicker">Native Binary</span><p class="card__value">${claims.blood_binary_mb}</p><p class="card__body">Stripped x86-64 ELF binary with embedded Studio HTTP/SSE API.</p></article>
+        <article class="card"><span class="card__kicker">Distribution</span><p class="card__value">1 binary</p><p class="card__body">Dependency-free native binary with embedded Studio HTTP/SSE API.</p></article>
         <article class="card"><span class="card__kicker">Cold Start</span><p class="card__value">${claims.blood_cold_start_ms}</p><p class="card__body">Down from 310.4 ms TS/Bun cold open; zero background daemons.</p></article>
         <article class="card"><span class="card__kicker">Vibeguard</span><p class="card__value">${claims.credential_rules} rules</p><p class="card__body">Fail-closed inline credential scanner covering AI keys, GitHub, AWS, DB URLs.</p></article>
       </div>
@@ -133,7 +133,7 @@ pub fn render_compare_page(claims: SiteClaims) -> str fails { html.Error } {
           <thead><tr><th class="data-table__th">Metric</th><th class="data-table__th">TS/Bun v${claims.version}</th><th class="data-table__th">Pure Blood (${claims.blood_version})</th></tr></thead>
           <tbody>
             <tr><td class="data-table__td">Runtime required</td><td class="data-table__td">Node / Bun</td><td class="data-table__td"><span class="pill pill--ok">None (native binary)</span></td></tr>
-            <tr><td class="data-table__td">Binary size</td><td class="data-table__td">dist/index.js + runtime</td><td class="data-table__td">${claims.blood_binary_mb} stripped</td></tr>
+            <tr><td class="data-table__td">Distribution</td><td class="data-table__td">dist/index.js + runtime</td><td class="data-table__td">Single native binary</td></tr>
             <tr><td class="data-table__td">Cold start</td><td class="data-table__td">310.4 ms (2k open)</td><td class="data-table__td">${claims.blood_cold_start_ms} (--version)</td></tr>
             <tr><td class="data-table__td">MCP tools / profiles</td><td class="data-table__td">${claims.mcp_tools} / ${claims.mcp_profiles}</td><td class="data-table__td">${claims.mcp_tools} / ${claims.mcp_profiles}</td></tr>
             <tr><td class="data-table__td">Read-only safety</td><td class="data-table__td">Runtime annotations</td><td class="data-table__td">Compile-time typed effects</td></tr>
@@ -253,7 +253,7 @@ pub fn render_llms_txt(claims: SiteClaims) -> str {
     - Profiles: ${claims.mcp_profiles} (readonly, core, full)
     - Supported agents: ${claims.agent_platforms}
     - Background daemons: ${claims.background_daemons}
-    - Binary size: ${claims.blood_binary_mb} stripped (${claims.blood_cold_start_ms} cold start)
+    - Distribution: single dependency-free native binary (${claims.blood_cold_start_ms} cold start)
 
     ## Routes
     - $base/

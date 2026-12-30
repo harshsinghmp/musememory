@@ -120,12 +120,18 @@ priv fn run_full_parity_e2e(tmp: str)
     assert !muse.mcp.dispatch_tool_call(ctx, "memory_verify", "{\"action\":\"detect_agents\"}").is_error()
     assert !muse.mcp.dispatch_tool_call(ctx, "memory_verify", "{\"action\":\"detect_providers\"}").is_error()
 
-    // 3b. MCP embedding capture + KNN vector search wiring
+    // 3b. MCP embedding capture + KNN vector search wiring (explicit + local 256-dim trigram)
     assert !muse.mcp.dispatch_tool_call(ctx, "memory_capture", "{\"action\":\"entry\",\"title\":\"Vector note\",\"content\":\"Pure Blood KNN vector\",\"embedding\":\"0.0,0.0,1.0\"}").is_error()
     let vres = muse.mcp.dispatch_tool_call(ctx, "memory_context", "{\"action\":\"search\",\"query_vector\":\"0.0,0.0,0.9\",\"limit\":1}")
     assert !vres.is_error()
     let vtxt = match vres.content.get_view(0) { .Some(mcp.Content.Text { text }) => text.clone(), _ => "" }
     assert vtxt.contains("sim=")
+    // Auto-generated local 256-dim trigram embedding (no explicit vector supplied)
+    assert !muse.mcp.dispatch_tool_call(ctx, "memory_capture", "{\"action\":\"entry\",\"title\":\"Offline embeddings\",\"content\":\"Deterministic trigram vectors work without network\"}").is_error()
+    let lres = muse.mcp.dispatch_tool_call(ctx, "memory_context", "{\"action\":\"search\",\"query\":\"deterministic trigram vector\",\"mode\":\"vector\",\"limit\":1}")
+    assert !lres.is_error()
+    let ltxt = match lres.content.get_view(0) { .Some(mcp.Content.Text { text }) => text.clone(), _ => "" }
+    assert ltxt.contains("sim=")
 
     // 4. MCP resources/* and prompts/*
     let session = muse.mcp.create_session(ctx)?
