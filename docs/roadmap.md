@@ -39,15 +39,16 @@ records the deliberate deferrals rather than leaving them as untriaged issues.
 
 - *(none — no confirmed feature is waiting on this line.)*
 
-## Active `v4.x.x` Milestone (Draft PR #668)
+## Shipped `v4.0.0` Milestone (2026-12-30)
 
-Upgrading from **`v3.7.1`** → **`v4.0.0`** (`v4.x.x`, major release only):
-- **Lean 12-tool MCP surface (#667, landed on `dev`):** 130 flat tools → 12 read/write-separated tools (`7 RO`, `4 W`, `1 DEST`); 7 profiles → 3 (`readonly`, `core`, `full`).
-- **Pure Blood rewrite (`feat/blood-port`, Draft PR #668):** dependency-free native binary (Option A, no npm launcher), zero-loss `memory upgrade` from `v3.7.1`, Pure Blood SSG site + Wasm playground, and upgraded Studio Dashboard UI. Single source of truth: **[`blood/README.md`](../blood/README.md)**.
+Upgraded **`v3.7.1`** → **`v4.0.0`** (tag `v4.0.0`, [release](https://github.com/harshsinghmp/musememory/releases/tag/v4.0.0)):
+- **Lean 12-tool MCP surface (#667):** 130 flat tools → 12 read/write-separated tools (`7 RO`, `4 W`, `1 DEST`); 7 profiles → 3 (`readonly`, `core`, `full`).
+- **Pure Blood native binary + OpenSSL 3 `libcrypto` (#668, #670, #671, #672):** zero JS runtime, zero-loss `memory upgrade` from `v3.7.1`, offline trigram embeddings, local-only PageIndex, Pure Blood SSG site + `playground.wasm`, Tauri 2 tray widget updates, and 20 signed cross-platform release assets. Single source of truth: **[`blood/README.md`](../blood/README.md)**.
 
-## ⚡ Phase 3 — In progress
+## ⚡ Phase 3 — Next / Post-Cutover
 
-- Browser visual/a11y QA and cross-platform CI runs for the `v4.x.x` Pure Blood port (see [`blood/README.md`](../blood/README.md#6-blood-release-watch-checklist--pre-v40-backlog)).
+- Post-cutover legacy TS/Bun/Astro retirement (Destructive Command Gate — awaiting dogfood soak + explicit approval).
+- Optional CI `axe-core` JS ruleset check and evaluating Blood post-1.0 native Windows runner (see [`blood/README.md`](../blood/README.md#6-blood-release-watch-checklist--pre-v40-backlog)).
 
 > **Closed as decided (2026-12-02):** #612 (the memory-row write contract is the boundary), #500
 > (no consumer for OKF/MIF), #502 (candidate stage of #498), #503 (needs a local model), #496/#497/#499

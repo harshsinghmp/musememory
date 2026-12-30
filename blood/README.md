@@ -1,8 +1,8 @@
 # musememory Pure Blood Port (`v4.x.x`)
 
-> **Single source of truth** for the Pure Blood port on branch `feat/blood-port` (Draft PR #668).
-> Upgrading from **`v3.7.1`** → **`v4.0.0`** (`v4.x.x`, **major release only** — no minor/patch cut).
-> Last verified: **2026-12-29** on `linux-x86_64` with **Blood `0.0.26 (#9278c48e)`**, `clang 19.1.7`, and `lld 19.1.7` (`wasm-ld`).
+> **Single source of truth** for the Pure Blood **`v4.0.0`** release (landed via PR #668, #670, #671, #672; tag `v4.0.0`).
+> Upgraded from **`v3.7.1`** → **`v4.0.0`** (`v4.x.x`, **major release only** — no minor/patch cut).
+> Last verified: **2026-12-30** across **`linux-x64`**, **`linux-arm64`**, and **`darwin-arm64`** with **Blood `0.0.26 (#9278c48e)`** + OpenSSL 3 `libcrypto` (`crypto_shim.c`).
 
 ---
 
@@ -10,8 +10,8 @@
 
 | Decision | Choice | Why |
 | :--- | :--- | :--- |
-| **Target version** | **`v4.x.x`** (major release from `v3.7.1`) | Forward-only rewrite with zero runtime backward compatibility. Held on Draft PR #668 until porting, browser QA, and bug fixes finish. |
-| **Language & runtime** | **Track 3: Pure Blood** (zero Rust/C FFI) | Single compiler and toolchain across core engine, storage, MCP server, CLI, Studio API/UI, website SSG, and Wasm playground. |
+| **Version** | **`v4.0.0`** (released from `v3.7.1`) | Forward-only major release. Live on [GitHub Releases](https://github.com/harshsinghmp/musememory/releases/tag/v4.0.0) with 20 signed assets. |
+| **Language & runtime** | **Pure Blood + OpenSSL 3 `libcrypto` shim** | Single compiler across core engine, storage, MCP server, CLI, Studio API/UI, website SSG, and Wasm playground; audited OpenSSL 3 `libcrypto` via `crypto_shim.c`. |
 | **Distribution** | **Option A: 100% dependency-free native binary** | No npm launcher, no `optionalDependencies`, no Node or Bun required. Shipped via GitHub Releases + [`blood/install.sh`](./install.sh) (`SHA256SUMS` fail-closed + optional Cosign). |
 | **MCP surface** | **12 lean tools, 3 profiles** (from `dev` #667) | `7 RO` + `4 W` + `1 DEST`; profiles `readonly` (7), `core` (11), `full` (12); `openWorldHint: false` on all 12. No legacy 130-tool aliases or 7-profile names. |
 | **Data guarantee** | **Zero-loss `memory upgrade`** | Replaces the TS/Bun app with the native Blood binary without losing any learned memory, provenance, constraints, user profile, case file, or POSIX ACL mask. |
@@ -117,7 +117,9 @@ Run this checklist on every `anomalyco/blood` bump until Blood stabilizes:
   - **Zero-stub MCP + protocol parity:** eliminated all `"registered"`/`"acknowledged"`/outbox-only fallbacks in `dispatch.blood` and `handlers_ext.blood`; fixed `knowledge_statements` `NOT NULL` insert bug in `claim_record`; wired `originals/` + `memory_more`, `query_rows_json`, OKF `v0.2` export, pure-Blood cosine KNN embeddings, `reconcile_anchors`, `freeze_run`, `mesh_link`, `settings.json`, `HOT.md` rollup, `audit.jsonl`, and MCP `resources/{list,read}` + `prompts/{list,get}` (stdio & Streamable HTTP).
   - **Cross-impl crypto vectors + `SIGKILL` WAL + upgrade safety:** verified byte-for-byte parity vs Node/Bun `node:crypto` for SHA-256, AES-256-GCM seal/open, and RFC 8032 Ed25519 sign/verify; verified `SIGKILL` WAL crash recovery (`doctor --json` healthy, `memoryCount=1`); added 2× store disk-space check & legacy `MUSE_MCP_PROFILE` config notice to `upgrade --dry-run`.
   - **Verified:** `blood check --all-errors` → `ok: check` · `blood test` → **`36/36` pass**.
-- [ ] **BLOCKED — First live cross-platform CI run of `.github/workflows/blood-release.yml`:** `gh workflow list` confirms the workflow is not registered on the default branch yet (lives only on Draft PR #668). Runs on merge + `workflow_dispatch` / `v4.0.0` tag.
+- [x] **First live cross-platform CI run & `v4.0.0` release publish (2026-12-30):**
+  - `workflow_dispatch` run [`52746552681`](https://github.com/harshsinghmp/musememory/actions/runs/52746552681): **`4/4` pass** (`linux-x64`, `linux-arm64`, `darwin-arm64`, Pure Blood SSG site + `playground.wasm`). Caught & fixed upstream `install.sh` `0.0.28` drift (PR #671) and macOS Homebrew OpenSSL include path (PR #672).
+  - Tag-triggered release run [`52747127117`](https://github.com/harshsinghmp/musememory/actions/runs/52747127117): **`5/5` pass** — signed & uploaded **20 assets** to [`v4.0.0`](https://github.com/harshsinghmp/musememory/releases/tag/v4.0.0) (`musememory-{linux-x64,linux-arm64,darwin-arm64}`, `SHA256SUMS` + `.bundle`, `blood-sbom.cdx.json` + `.bundle`, `bom.cdx.json` + `.bundle`, `playground.wasm`, 7 SSG HTML pages, `styles.css`, `llms*.txt`).
 - [x] **Audited crypto backend swap (2026-12-30):** replaced Blood `0.0.26` `std.crypto` in `muse.security` with OpenSSL 3 `libcrypto` via `crypto_shim.c` (`EVP_sha256`, `CRYPTO_memcmp`, `RAND_bytes`, `EVP_PKEY_ED25519`, `EVP_aes_256_gcm`); `doctor` reports `audited (OpenSSL 3 libcrypto via FFI)`.
 - [x] **10k-entry shadow migration, `std.Tape` property tests, and live Studio widget smoke test (2026-12-30):**
   - 10,000-entry `v11` → Blood `v1` shadow run: **`10,000/10,000` hashes matched (`missing=0, extra=0`)**, `user_version=1001`, full backup+migrate+FTS5 in **`1,369 ms`**, exact FTS5 counts (`openssl=1000`, `token_42=40`), `doctor --json` healthy (`audited (OpenSSL 3 libcrypto via FFI)`), cold CLI search in **`10 ms`** (`m_42`, `m_292`, `m_542`, ...).
