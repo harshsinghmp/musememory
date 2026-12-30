@@ -82,6 +82,60 @@ pub fn prepare_acl_db_files(db_path: str) needs { std.sys.Fs } fails { std.sys.I
     muse.security.ensure_shared_files(paths)?
 }
 
+priv fn busy_backoff(attempt: u64) {
+    let spins: u64 = (attempt + 1) * 20000
+    let acc: u64 = 0
+    for i in 0..spins {
+        acc = acc.wrapping_add(i)
+    }
+    if acc == 0xffffffffffffffff {
+        // unreachable fence keeping optimizer from eliding backoff
+        let _ = acc
+    }
+}
+
+priv fn open_rw_with_retry(db_path: str) -> bsqlite.Database
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let attempt: u64 = 0
+    loop {
+        let res = try bsqlite.Database.open_rw(db_path)
+        let err = match res {
+            .Ok(db) => return db,
+            .Err(e) => e,
+        }
+        match err {
+            .Busy if attempt < 400 => {
+                busy_backoff(attempt)
+                attempt += 1
+            }
+            other => fail other,
+        }
+    }
+}
+
+priv fn open_ro_with_retry(db_path: str) -> bsqlite.Database
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let attempt: u64 = 0
+    loop {
+        let res = try bsqlite.Database.open(db_path)
+        let err = match res {
+            .Ok(db) => return db,
+            .Err(e) => e,
+        }
+        match err {
+            .Busy if attempt < 400 => {
+                busy_backoff(attempt)
+                attempt += 1
+            }
+            other => fail other,
+        }
+    }
+}
+
 /// Opens a writable Blood-native `v1` database with ACL-safe file pre-creation,
 /// WAL mode, `busy_timeout = 5000ms`, foreign keys, and Blood-native `v1` schema.
 pub fn open_native_rw_db(db_path: str) -> bsqlite.Database
@@ -89,7 +143,7 @@ pub fn open_native_rw_db(db_path: str) -> bsqlite.Database
     fails { bsqlite.Error, std.sys.IoError }
 {
     prepare_acl_db_files(db_path)?
-    let db = bsqlite.Database.open_rw(db_path)?
+    let db = open_rw_with_retry(db_path)?
     let init_res = try init_native_schema(mut db)
     match init_res {
         .Ok(_) => db,
@@ -100,26 +154,34 @@ pub fn open_native_rw_db(db_path: str) -> bsqlite.Database
     }
 }
 
-/// Opens an existing database read-only (never modifies files or sidecars).
+/// Opens an existing database read-only with `busy_timeout = 5000ms` (never modifies files or sidecars).
 pub fn open_ro_db(db_path: str) -> bsqlite.Database
     needs { std.sys.Fs }
     fails { bsqlite.Error }
 {
-    bsqlite.Database.open(db_path)?
+    let db = open_ro_with_retry(db_path)?
+    let _ = try db.query("PRAGMA busy_timeout = 5000")
+    db
 }
 
-/// Applies WAL, `busy_timeout`, Blood-native `v1` schema DDL, and `user_version = 1001`.
+/// Applies `busy_timeout`, WAL, Blood-native `v1` schema DDL, and `user_version = 1001`.
+/// Skips write DDL when the database is already at `BLOOD_SCHEMA_VERSION` so concurrent
+/// multi-process opens do not contend on schema locks.
 pub fn init_native_schema(mut db: bsqlite.Database)
     needs { std.sys.Fs }
     fails { bsqlite.Error }
 {
-    let _ = db.query("PRAGMA journal_mode = WAL")?
     let _ = db.query("PRAGMA busy_timeout = 5000")?
     let _ = db.query("PRAGMA foreign_keys = ON")?
+    let uv = muse.core.BLOOD_SCHEMA_VERSION
+    let cur = db.query("PRAGMA user_version")?
+    if cur.len() > 0 && row_i64(cur, 0, 0) == uv {
+        return
+    }
+    let _ = db.query("PRAGMA journal_mode = WAL")?
     for stmt in muse.core.native_schema_statements() {
         let _ = db.exec(stmt)?
     }
-    let uv = muse.core.BLOOD_SCHEMA_VERSION
     let _ = db.query("PRAGMA user_version = $uv")?
 }
 
@@ -184,29 +246,75 @@ pub fn upsert_memory(mut db: bsqlite.Database, rec: muse.core.MemoryRecord)
     )?
 }
 
-/// Rebuilds the Blood-native `memories_fts` index from scratch from `memories`.
+/// Rebuilds the Blood-native `memories_fts` index atomically inside a transaction
+/// so concurrent readers never observe a missing `memories_fts` table.
 /// Note: `bsqlite 0.1.0` does not implement `DELETE FROM <ext-content>` or
-/// `VALUES('rebuild')`, so we drop & recreate the virtual table cleanly.
+/// `VALUES('rebuild')`, so we drop & recreate the virtual table inside `BEGIN IMMEDIATE`.
 pub fn rebuild_fts(mut db: bsqlite.Database) -> u64
     needs { std.sys.Fs }
     fails { bsqlite.Error }
 {
-    let _ = db.exec("DROP TABLE IF EXISTS memories_fts")?
-    let _ = db.exec(
-        """
-        CREATE VIRTUAL TABLE memories_fts USING fts5(
-            title,
-            content,
-            tags,
-            content='memories',
-            content_rowid='rowid',
-            tokenize='porter unicode61'
-        )
-        """,
-    )?
-    let _ = db.exec("INSERT INTO memories_fts(rowid, title, content, tags) SELECT rowid, title, content, tags FROM memories")?
-    let rows = db.query("SELECT count(*) FROM memories")?
-    row_i64(rows, 0, 0).to_u64()
+    let attempt: u64 = 0
+    loop {
+        match try db.exec("BEGIN IMMEDIATE") {
+            .Ok(_) => break,
+            .Err(.Busy) if attempt < 400 => {
+                busy_backoff(attempt)
+                attempt += 1
+            }
+            .Err(e) => fail e,
+        }
+    }
+    let res: Result<u64, bsqlite.Error> = try {
+        let _ = db.exec("DROP TABLE IF EXISTS memories_fts")?
+        let _ = db.exec(
+            """
+            CREATE VIRTUAL TABLE memories_fts USING fts5(
+                title,
+                content,
+                tags,
+                content='memories',
+                content_rowid='rowid',
+                tokenize='porter unicode61'
+            )
+            """,
+        )?
+        let _ = db.exec("INSERT INTO memories_fts(rowid, title, content, tags) SELECT rowid, title, content, tags FROM memories")?
+        let rows = db.query("SELECT count(*) FROM memories")?
+        row_i64(rows, 0, 0).to_u64()
+    }
+    match res {
+        .Ok(n) => {
+            let _ = db.exec("COMMIT")?
+            n
+        }
+        .Err(e) => {
+            let _ = try db.exec("ROLLBACK")
+            fail e
+        }
+    }
+}
+
+/// Quotes arbitrary user search text into safe FTS5 terms so hyphens, colons,
+/// and operator characters (e.g. `openbot-1-item-0`) never trigger FTS5 syntax errors.
+pub fn quote_fts_query(raw: str) -> str {
+    let terms: Vec<str> = []
+    let cur = std.bytes.Bytes.new()
+    for b in std.bytes.of_str(raw) {
+        let is_word = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b >= 128
+        if is_word {
+            cur.push_byte(b)
+        } else if cur.len() > 0 {
+            let tok = cur.into_str_lossy()
+            terms.push("\"$tok\"")
+            cur = std.bytes.Bytes.new()
+        }
+    }
+    if cur.len() > 0 {
+        let tok = cur.into_str_lossy()
+        terms.push("\"$tok\"")
+    }
+    std.text.join(terms, " ")
 }
 
 /// Single FTS5 BM25 search hit returned from `search_fts`.
@@ -225,8 +333,12 @@ pub fn search_fts(mut db: bsqlite.Database, query: str, limit: u64) -> Vec<FtsHi
     needs { std.sys.Fs }
     fails { bsqlite.Error }
 {
+    let safe_query = quote_fts_query(query)
+    if safe_query.is_empty() {
+        return []
+    }
     let params: Vec<bsqlite.OwnedVal> = [
-        bsqlite.OwnedVal.text(query),
+        bsqlite.OwnedVal.text(safe_query),
         bsqlite.OwnedVal.Int(limit.to_i64()),
     ]
     let rows = db.query_params(
