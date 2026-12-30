@@ -4,11 +4,6 @@ on:
   push:
     branches: [main, master]
   workflow_dispatch:
-    inputs:
-      rebuild-showreel:
-        description: "Re-render the showreel from the HyperFrames composition in CI"
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -30,52 +25,31 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          # Deliberately unpinned, as in ci.yml: a pinned Bun broke CI once and
-          # gained nothing, because the build inputs that matter (the lockfile,
-          # the action SHAs) are pinned instead.
-          bun-version: latest
+      - name: Install OpenSSL 3 development libraries
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev
 
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      # ── Showreel freshness gate (hash-verified) ──────────────────────────
-      # The committed showreel.mp4 is rendered from the composition in
-      # apps/website/showreel/ — the render is done locally via
-      # `bun run site:showreel`, never during deploy. The hash of every
-      # input to that render is stored beside the video; a mismatch fails
-      # the deploy fast so the video can never drift from its source.
-      #
-      # The hash is computed by a SCRIPT, not by an inline shell command.
-      # It used to be duplicated between the workflow and a maintainer's
-      # shell, and the two disagreed because `sha256sum` embeds the file
-      # name — so the deploy failed on a freshly rendered video. One
-      # implementation, called from both places, removes the whole class.
-      - name: Verify the showreel matches its inputs
-        if: inputs.rebuild-showreel != true
-        run: bun run scripts/showreel-hash.ts --check
-
-      - name: Rebuild showreel in CI (dispatched)
-        if: inputs.rebuild-showreel == true
+      - name: Install pinned Blood toolchain (0.0.26)
+        env:
+          BLOOD_TAG: "0.0.26"
         run: |
-          cd apps/website
-          bun scripts/build-showreel.ts
-          cd ../..
-          bun run scripts/showreel-hash.ts --write
-          echo "⚠ Commit the regenerated showreel + updated .showreel-hash." >> "$GITHUB_STEP_SUMMARY"
+          curl -fsSL "https://blood-lang.org/install.sh" -o /tmp/blood-install.sh
+          sh /tmp/blood-install.sh
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood toolchain install "${BLOOD_TAG}"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
-      - name: Generate brand assets (favicon, OG card, banner, icons)
-        run: bun run --cwd apps/website brand
-
-      - name: Build website
-        run: bun run site:build
+      - name: Build Pure Blood SSG site and Wasm playground
+        run: |
+          cd blood
+          blood build --release -o /tmp/musememory-blood packages/cli
+          /tmp/musememory-blood site build --out ../release-site
+          cd wasm
+          blood build --target wasm32-unknown-unknown --release --opt z --emit cdylib -o ../../release-site/playground.wasm
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
-          path: apps/website/dist
+          path: release-site
 
       # The artifact API is eventually consistent. deploy-pages queries the run
       # immediately after upload finalizes and has intermittently found zero
