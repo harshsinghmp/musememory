@@ -1,6 +1,6 @@
 namespace muse.cli
 
-pub const VERSION_LINE: str = "musememory v4.0.0-blood (blood 0.0.26, schema v1/1001, 12 lean tools, 3 profiles)"
+pub const VERSION_LINE: str = "musememory v4.0.0 (blood 0.0.26, schema v1/1001, 12 lean tools, 3 profiles)"
 
 priv fn env_opt(name: str) -> Option<str> needs { std.sys.Env } {
     match try std.os.env(name) {

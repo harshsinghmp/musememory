@@ -248,7 +248,7 @@ pub fn render_llms_txt(claims: SiteClaims) -> str {
 
     > Local-first memory for AI coding agents — Pure Blood port (blood ${claims.blood_version}).
 
-    - Version: v${claims.version} (Blood port target: v4.0.0-blood)
+    - Version: v${claims.version} (Pure Blood native binary)
     - MCP tools: ${claims.mcp_tools} read/write-separated (7 RO, 4 W, 1 DEST)
     - Profiles: ${claims.mcp_profiles} (readonly, core, full)
     - Supported agents: ${claims.agent_platforms}
