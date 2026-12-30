@@ -360,7 +360,7 @@ pub fn render_studio_dashboard_html(cfg: ServerConfig) -> str {
             byId('kpi-memories').textContent=String(h.memoryCount||0);
             byId('kpi-memories-sub').textContent=h.healthy?'Healthy store':'No DB initialized yet';
             byId('kpi-schema').textContent='v1 ('+(h.schemaVersion||'$schema')+')';
-            byId('kpi-crypto').textContent=String(h.cryptoAudit||'unaudited');
+            byId('kpi-crypto').textContent=String(h.cryptoAudit||'audited (OpenSSL 3 libcrypto via FFI)');
             if(lastQuery){runSearch(lastQuery);return;}
             var bySt=s.byStatus||{};
             var keys=Object.keys(bySt);

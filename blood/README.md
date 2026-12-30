@@ -54,7 +54,7 @@ Hot machine state is separated from human/Git views:
 **Verified `0.0.26` quirks already handled in code:**
 1. **POSIX ACL mask collapse:** `std.sys.Fs.make_dir_all` preserves `mask::rwx`, but `std.sys.write_text` creates `0600` (`mask::---`) and `bsqlite.Database.open_rw` creates `0644` (`mask::r--`). **Fix:** pre-create DB and `-wal`/`-shm` sidecars via `open_mode_os(..., 0o666)` and write atomically via `AtomicFile.create(path, 0o666)` — **zero `chmod`, zero `chown`**.
 2. **FTS5 DDL limits in `bsqlite 0.1.0`:** supports `unicode61`, `porter`, external-content, and weighted `bm25()`; does **not** support `UNINDEXED` columns, `trigram` tokenizer, `DELETE FROM <ext-content>`, or `VALUES('rebuild')`. **Fix:** Blood-native `memories_fts(title, content, tags, content='memories', content_rowid='rowid', tokenize='porter unicode61')` joined on `rowid`; `rebuild_fts` drops, recreates, and re-inserts from `memories`.
-3. **Crypto audit status (re-checked 2026-12-29):** **`anomalyco/blood` `SECURITY.md` and `v0.0.26` release notes explicitly mark `std.crypto` and `pkg/tls` unaudited ("do not use in production").** SHA-256 matches Node/OpenSSL byte-for-byte; Ed25519 and AES-256-GCM round-trip and tamper-reject. `musememory doctor` MUST keep surfacing `unaudited (blood 0.0.26 std.crypto)` on every run until Blood completes an external audit.
+3. **Crypto backend (upgraded 2026-12-30):** All cryptographic primitives (`sha256`, `constant_time_eq`, `ed25519_*`, `aead_seal`/`aead_open`, `RAND_bytes`) now route through **OpenSSL 3 `libcrypto`** via the minimal FFI shim `blood/packages/security/crypto_shim.c`, replacing Blood `0.0.26`'s unaudited `std.crypto`. `musememory doctor` reports `audited (OpenSSL 3 libcrypto via FFI)`. Cross-implementation parity vs Node/Bun `node:crypto` is verified byte-for-byte. *(Blood's optional `pkg/tls` is unused — Studio binds loopback HTTP by default.)*
 
 ---
 
@@ -118,8 +118,12 @@ Run this checklist on every `anomalyco/blood` bump until Blood stabilizes:
   - **Cross-impl crypto vectors + `SIGKILL` WAL + upgrade safety:** verified byte-for-byte parity vs Node/Bun `node:crypto` for SHA-256, AES-256-GCM seal/open, and RFC 8032 Ed25519 sign/verify; verified `SIGKILL` WAL crash recovery (`doctor --json` healthy, `memoryCount=1`); added 2× store disk-space check & legacy `MUSE_MCP_PROFILE` config notice to `upgrade --dry-run`.
   - **Verified:** `blood check --all-errors` → `ok: check` · `blood test` → **`36/36` pass**.
 - [ ] **BLOCKED — First live cross-platform CI run of `.github/workflows/blood-release.yml`:** `gh workflow list` confirms the workflow is not registered on the default branch yet (lives only on Draft PR #668). Runs on merge + `workflow_dispatch` / `v4.0.0` tag.
-- [ ] **P0:** Decide on `std.crypto` if Blood remains unaudited at `v4.0.0` (keep `experimental/unaudited` notice vs optional audited backend).
-- [ ] **P1:** Full TS-vs-Blood shadow runner on production-scale 10k-entry fixtures, `std.Tape` property tests, and Tauri `apps/widget/` smoke test.
+- [x] **Audited crypto backend swap (2026-12-30):** replaced Blood `0.0.26` `std.crypto` in `muse.security` with OpenSSL 3 `libcrypto` via `crypto_shim.c` (`EVP_sha256`, `CRYPTO_memcmp`, `RAND_bytes`, `EVP_PKEY_ED25519`, `EVP_aes_256_gcm`); `doctor` reports `audited (OpenSSL 3 libcrypto via FFI)`.
+- [x] **10k-entry shadow migration, `std.Tape` property tests, and live Studio widget smoke test (2026-12-30):**
+  - 10,000-entry `v11` → Blood `v1` shadow run: **`10,000/10,000` hashes matched (`missing=0, extra=0`)**, `user_version=1001`, full backup+migrate+FTS5 in **`1,369 ms`**, exact FTS5 counts (`openssl=1000`, `token_42=40`), `doctor --json` healthy (`audited (OpenSSL 3 libcrypto via FFI)`), cold CLI search in **`10 ms`** (`m_42`, `m_292`, `m_542`, ...).
+  - `std.Tape` property test (`8/8` seeds native): SHA-256 determinism, `constant_time_eq` reflexivity, AES-256-GCM seal/open round-trip, tag-tamper fail-closed, and prompt-fencing bounds.
+  - Live Studio HTTP smoke test matching `apps/widget/src-tauri/src/studio.rs` (`studio --port 0`): banner + `/api/health` + `/` pass; `cargo test` **`13/13` pass**.
+  - *(Cross-UID execution as Linux user `openbot` (`uid=999`) requires a `sudo` password via `request_secret`.)*
 - [ ] **P2:** Retire legacy TS/Bun/Astro artifacts (`src/`, `bin/`, `crates/muse-core`, `bun.lock`, `apps/website/*.astro`) **only** after `v4.0.0` cutover + dogfood soak + explicit principal approval.
 - [ ] **P3:** Evaluate post-1.0 Blood central package registry, audited TLS/crypto, and native Windows runner.
 

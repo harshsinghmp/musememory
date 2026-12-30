@@ -35,36 +35,38 @@ priv fn copy12(xs: [u8]) -> [u8; 12] {
 /// (SHA-256, AES-256-GCM seal+open, and RFC 8032 Ed25519 sign+verify).
 test "cross-impl crypto vectors match node:crypto byte-for-byte"
 {
-    let msg = "musememory-v4-cross-impl-vector"
-    let sha = muse.security.sha256_text_hex(msg)?
-    assert sha == "8ec418c5bb1401753eaa496630fc9293878f1757b8454a5befab43ab02247695"
+    provide { muse.security.OpenSslSys } {
+        let msg = "musememory-v4-cross-impl-vector"
+        let sha = muse.security.sha256_text_hex(msg)?
+        assert sha == "8ec418c5bb1401753eaa496630fc9293878f1757b8454a5befab43ab02247695"
 
-    // AES-256-GCM seal & open parity (deterministic test vector, not a secret)
-    let key = copy32(decode_hex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"))
-    let nonce = copy12(decode_hex("a0a1a2a3a4a5a6a7a8a9aaab"))
-    let aad = std.bytes.of_str("muse:enclave:v1")
-    let plain = std.bytes.of_str("enclave-test-payload")
-    let sealed = std.bytes.Bytes.with_capacity(64)
-    muse.security.aead_seal(key, nonce, aad, plain, mut sealed)?
-    assert muse.security.hex_encode(sealed.view_of())? == "83761f4124bd67921600f4a72a0aa1a71cc338742b9c2f71580883875a5b61a84d966dee"
+        // AES-256-GCM seal & open parity (deterministic test vector, not a secret)
+        let key = copy32(decode_hex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"))
+        let nonce = copy12(decode_hex("a0a1a2a3a4a5a6a7a8a9aaab"))
+        let aad = std.bytes.of_str("muse:enclave:v1")
+        let plain = std.bytes.of_str("enclave-test-payload")
+        let sealed = std.bytes.Bytes.with_capacity(64)
+        muse.security.aead_seal(key, nonce, aad, plain, mut sealed)?
+        assert muse.security.hex_encode(sealed.view_of())? == "83761f4124bd67921600f4a72a0aa1a71cc338742b9c2f71580883875a5b61a84d966dee"
 
-    let opened = std.bytes.Bytes.with_capacity(64)
-    muse.security.aead_open(key, nonce, aad, sealed.view_of(), mut opened)?
-    assert opened.to_str()? == "enclave-test-payload"
+        let opened = std.bytes.Bytes.with_capacity(64)
+        muse.security.aead_open(key, nonce, aad, sealed.view_of(), mut opened)?
+        assert opened.to_str()? == "enclave-test-payload"
 
-    // Ed25519 sign & verify parity (deterministic RFC 8032 test seed)
-    let seed = copy32(decode_hex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"))
-    let pubkey = copy32(decode_hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"))
-    let sig = muse.security.ed25519_sign(seed, std.bytes.of_str(msg))
-    assert muse.security.hex_encode(sig)? == "d0eb547bbe3e82094af60eeeff00905437ca8c8c1253b9f0e022ff24da1443c9c9d02736efd69faff8b81a00f63915f49c59be5b36eab3ce4c1880d3e531de08"
-    assert muse.security.ed25519_verify(pubkey, std.bytes.of_str(msg), sig)
-    assert !muse.security.ed25519_verify(pubkey, std.bytes.of_str("tampered"), sig)
+        // Ed25519 sign & verify parity (deterministic RFC 8032 test seed)
+        let seed = copy32(decode_hex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"))
+        let pubkey = copy32(decode_hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"))
+        let sig = muse.security.ed25519_sign(seed, std.bytes.of_str(msg))
+        assert muse.security.hex_encode(sig)? == "d0eb547bbe3e82094af60eeeff00905437ca8c8c1253b9f0e022ff24da1443c9c9d02736efd69faff8b81a00f63915f49c59be5b36eab3ce4c1880d3e531de08"
+        assert muse.security.ed25519_verify(pubkey, std.bytes.of_str(msg), sig)
+        assert !muse.security.ed25519_verify(pubkey, std.bytes.of_str("tampered"), sig)
+    }
 }
 
 /// Consolidated E2E parity test: storage extras (originals, KNN, OKF v0.2, claims NOT NULL fix,
 /// anchors), zero-stub MCP actions, resources/* & prompts/*, and all 5 consolidated Studio routes.
 priv fn run_full_parity_e2e(tmp: str)
-    needs { std.sys.Fs, std.sys.Clock }
+    needs { std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys }
     fails { std.sys.IoError, bsqlite.Error, std.Malformed, mcp.Error }
 {
     let cfg = ServerConfig { project_dir: tmp.clone(), profile: .Full }
@@ -164,9 +166,11 @@ priv fn run_full_parity_e2e(tmp: str)
 
 test "consolidated full parity e2e (storage, mcp, resources, prompts, studio routes)" {
     provide { std.sys.Host } {
-        let tmp = std.r#test.TempDir.with_prefix("muse-parity-")?
-        let ok: Option<u64> = try { run_full_parity_e2e(tmp.path())?; 1 }
-        tmp.close()?
-        assert ok is .Some(1)
+        provide { muse.security.OpenSslSys } {
+            let tmp = std.r#test.TempDir.with_prefix("muse-parity-")?
+            let ok: Option<u64> = try { run_full_parity_e2e(tmp.path())?; 1 }
+            tmp.close()?
+            assert ok is .Some(1)
+        }
     }
 }

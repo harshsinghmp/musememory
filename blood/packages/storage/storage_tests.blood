@@ -149,7 +149,7 @@ priv fn seed_legacy_v11_fixture(legacy_db: str)
 }
 
 priv fn run_migration_roundtrip(tmp_path: str)
-    needs { std.sys.Fs }
+    needs { std.sys.Fs, muse.security.OpenSslSys }
     fails { bsqlite.Error, std.sys.IoError, std.Malformed }
 {
     let mem_dir = std.path.join(tmp_path, ".memory")
@@ -184,19 +184,21 @@ priv fn run_migration_roundtrip(tmp_path: str)
 
 test "storage: migrate_v11_store backs up, verifies zero-loss parity, and rebuilds FTS5" {
     provide { std.sys.Host } {
-        let tmp = std.r#test.TempDir.with_prefix("muse-p1-migrate-")?
-        let err_msg = try {
-            run_migration_roundtrip(tmp.path())?
-            ""
-        } catch {
-            std.sys.IoError { path, kind } => "io: $path $kind"
-            std.Malformed { .. } => "std.Malformed"
-            e => "db: ${bsqlite.error_text(e)}"
-        }
-        tmp.close()?
-        if !err_msg.is_empty() {
-            dbg(err_msg)
-            assert false
+        provide { muse.security.OpenSslSys } {
+            let tmp = std.r#test.TempDir.with_prefix("muse-p1-migrate-")?
+            let err_msg = try {
+                run_migration_roundtrip(tmp.path())?
+                ""
+            } catch {
+                std.sys.IoError { path, kind } => "io: $path $kind"
+                std.Malformed { .. } => "std.Malformed"
+                e => "db: ${bsqlite.error_text(e)}"
+            }
+            tmp.close()?
+            if !err_msg.is_empty() {
+                dbg(err_msg)
+                assert false
+            }
         }
     }
 }

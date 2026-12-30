@@ -4,8 +4,8 @@ Package {
     caps: [.Clock, .Fs, .Stdio, .Random, .Env, .Process]
     deps: [
         Dep { name: "muse.core", source: .Path { path: "../core" }, caps: [] }
-        Dep { name: "muse.security", source: .Path { path: "../security" }, caps: [.Fs, .Random, .Process, .Env] }
-        Dep { name: "muse.storage", source: .Path { path: "../storage" }, caps: [.Clock, .Fs, .Stdio, .Random, .Env, .Process] }
+        Dep { name: "muse.security", source: .Path { path: "../security" }, caps: [.Fs, .Random, .Process, .Env], allow_ffi: true }
+        Dep { name: "muse.storage", source: .Path { path: "../storage" }, caps: [.Clock, .Fs, .Stdio, .Random, .Env, .Process], allow_ffi: true }
         Dep { name: "muse.retrieval", source: .Path { path: "../retrieval" }, caps: [] }
         Dep { name: "muse.cognition", source: .Path { path: "../cognition" }, caps: [] }
         Dep { name: "muse.context", source: .Path { path: "../context" }, caps: [.Fs] }

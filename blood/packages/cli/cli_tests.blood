@@ -19,7 +19,7 @@ test "cli: upgrade re-exec guard prevents recursion" {
 }
 
 priv fn run_doctor_and_upgrade_tests(root: str)
-    needs { std.sys.Fs, std.sys.Process }
+    needs { std.sys.Fs, std.sys.Process, muse.security.OpenSslSys }
     fails { bsqlite.Error, std.sys.IoError }
 {
     let mem_dir = std.path.join(root, ".memory")
@@ -43,12 +43,12 @@ priv fn run_doctor_and_upgrade_tests(root: str)
     db.close()
     init_res?
 
-    // 1. doctor reports legacy v11, unaudited crypto, and legacy profile hint
+    // 1. doctor reports legacy v11, audited OpenSSL crypto backend, and legacy profile hint
     let doc = run_doctor(root, .Some("coding"))
     assert doc.healthy
     assert doc.schema_version == .Some(11)
     assert doc.memory_count == 1
-    assert doc.crypto_audit.contains("unaudited")
+    assert doc.crypto_audit.contains("audited (OpenSSL 3")
     let doc_json = format_doctor_json(doc)
     assert doc_json.contains("\"schemaVersion\":11")
     assert doc_json.contains("switch to 'core'")
@@ -75,16 +75,18 @@ priv fn run_doctor_and_upgrade_tests(root: str)
 
 test "cli: doctor --json, upgrade --dry-run, migrate, and rollback round-trip" {
     provide { std.sys.Host } {
-        let tmp = std.r#test.TempDir.with_prefix("muse-p3-cli-")?
-        let err_msg: Option<str> = .None
-        run_doctor_and_upgrade_tests(tmp.path()) catch {
-            std.sys.IoError { path, kind } => { err_msg = .Some("io error at $path: $kind") }
-            be => { err_msg = .Some("db error: ${bsqlite.error_text(be)}") }
-        }
-        tmp.close()?
-        if err_msg is .Some(m) {
-            std.sys.Stdio.eprintln("cli doctor/upgrade test failed: $m")
-            assert false
+        provide { muse.security.OpenSslSys } {
+            let tmp = std.r#test.TempDir.with_prefix("muse-p3-cli-")?
+            let err_msg: Option<str> = .None
+            run_doctor_and_upgrade_tests(tmp.path()) catch {
+                std.sys.IoError { path, kind } => { err_msg = .Some("io error at $path: $kind") }
+                be => { err_msg = .Some("db error: ${bsqlite.error_text(be)}") }
+            }
+            tmp.close()?
+            if err_msg is .Some(m) {
+                std.sys.Stdio.eprintln("cli doctor/upgrade test failed: $m")
+                assert false
+            }
         }
     }
 }

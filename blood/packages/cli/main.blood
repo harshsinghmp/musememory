@@ -45,7 +45,7 @@ priv fn usage_text() -> str {
 }
 
 priv fn dispatch_cli_tool(project_dir: str, profile: muse.core.Profile, tool: str, args_json: str) -> u8
-    needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock }
+    needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys }
     fails { std.sys.IoError }
 {
     let ctx = muse.mcp.ServerContext { project_dir: project_dir.clone(), profile, description_mode: .Full }
@@ -58,8 +58,8 @@ priv fn dispatch_cli_tool(project_dir: str, profile: muse.core.Profile, tool: st
     if res.is_error() { 1 } else { 0 }
 }
 
-pub fn main()
-    needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Net }
+priv fn run_main()
+    needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Net, muse.security.OpenSslSys }
     fails { std.sys.IoError, mcp.Error, html.Error, std.Malformed, std.Overflow }
 {
     let args = std.os.args()
@@ -310,4 +310,13 @@ pub fn main()
 
     std.sys.Stdio.write_out("Unknown command '$cmd'.\n${usage_text()}\n")?
     std.sys.Process.exit(1)
+}
+
+pub fn main()
+    needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Net }
+    fails { std.sys.IoError, mcp.Error, html.Error, std.Malformed, std.Overflow }
+{
+    provide { muse.security.OpenSslSys } {
+        run_main()?
+    }
 }

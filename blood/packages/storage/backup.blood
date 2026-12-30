@@ -2,7 +2,7 @@ namespace muse.storage
 
 /// Copies a single file into `dst` with ACL-safe mode `0o666` and returns its backup manifest entry.
 priv fn backup_one_file(src: str, dst: str, rel_path: str) -> muse.core.BackupFileEntry
-    needs { std.sys.Fs }
+    needs { std.sys.Fs, muse.security.OpenSslSys }
     fails { std.sys.IoError, std.Malformed }
 {
     let bytes = std.sys.Fs.read(src)?
@@ -21,7 +21,7 @@ priv fn backup_dir_recursive(
     dst_root: str,
     rel_prefix: str,
     mut entries: Vec<muse.core.BackupFileEntry>,
-) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+) needs { std.sys.Fs, muse.security.OpenSslSys } fails { std.sys.IoError, std.Malformed } {
     if !std.sys.Fs.exists(src_root)? {
         return
     }
@@ -52,7 +52,7 @@ priv fn backup_dir_recursive(
 /// Creates an immutable, SHA-256-manifested backup snapshot at `<memory_dir>/.backup-pre-blood-<stamp>/`
 /// BEFORE any migration write touches the store. Uses ACL-safe `0o775`/`0o666` modes (no `chmod`).
 pub fn create_backup_snapshot(memory_dir: str, stamp: str) -> (str, u64)
-    needs { std.sys.Fs }
+    needs { std.sys.Fs, muse.security.OpenSslSys }
     fails { std.sys.IoError, std.Malformed }
 {
     let backup_dir = std.path.join(memory_dir, ".backup-pre-blood-${stamp}")

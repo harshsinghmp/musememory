@@ -2,4 +2,14 @@ Package {
     name: "muse.security"
     version: "0.1.0"
     caps: [.Fs, .Random, .Process, .Env]
+    ffi: Ffi {
+        symbols: ["muse_crypto_*"]
+        common: Link {
+            c_sources: ["crypto_shim.c"]
+            libs: ["crypto"]
+        }
+        macos: Link {
+            ld_flags: ["-L/opt/homebrew/lib", "-L/usr/local/lib"]
+        }
+    }
 }

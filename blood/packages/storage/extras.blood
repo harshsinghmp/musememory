@@ -55,7 +55,7 @@ pub fn put_original(
     content: str,
     stamp: str,
 ) -> OriginalRecord
-    needs { std.sys.Fs }
+    needs { std.sys.Fs, muse.security.OpenSslSys }
     fails { bsqlite.Error, std.sys.IoError, std.Malformed }
 {
     let hash = muse.security.sha256_text_hex(content)?

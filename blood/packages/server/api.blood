@@ -65,7 +65,7 @@ pub fn query_param(query: str, key: str) -> Option<str> {
 }
 
 priv fn call_mcp_json(cfg: ServerConfig, tool_name: str, args_json: str) -> (bool, str)
-    needs { std.sys.Fs, std.sys.Clock }
+    needs { std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys }
 {
     let ctx = muse.mcp.ServerContext {
         project_dir: cfg.project_dir.clone(),
@@ -87,7 +87,7 @@ priv fn call_mcp_json(cfg: ServerConfig, tool_name: str, args_json: str) -> (boo
 }
 
 priv fn run_streamable_mcp(cfg: ServerConfig, body: str) -> (u16, str)
-    needs { std.sys.Fs, std.sys.Clock }
+    needs { std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys }
 {
     let ctx = muse.mcp.ServerContext {
         project_dir: cfg.project_dir.clone(),
@@ -127,7 +127,7 @@ pub fn route_request(
     host: Option<str>,
     auth_header: Option<str>,
     body: str,
-) -> ApiReply needs { std.sys.Fs, std.sys.Clock } {
+) -> ApiReply needs { std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys } {
     // 1. Origin deny-by-default (#511)
     let orig_dec = muse.mcp.validate_origin(origin, cfg.allowed_origins)
     if !orig_dec.allowed {

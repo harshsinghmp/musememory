@@ -1,7 +1,7 @@
 namespace muse.mcp
 
 priv fn init_session_for_test(ctx: ServerContext) -> mcp.Session
-    needs { std.sys.Fs, std.sys.Clock }
+    needs { std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys }
     fails { mcp.Error, std.Malformed }
 {
     let session = create_session(ctx)?
@@ -57,14 +57,16 @@ test "mcp: HTTP guards enforce origin deny-by-default, host allowlist, and const
         PeerToken { peer_id: "alice", token: "tok_alpha_secret" },
         PeerToken { peer_id: "bob", token: "tok_bravo_secret" },
     ]
-    let auth_ok = validate_bearer_auth(.Some("Bearer tok_bravo_secret"), tokens, "0.0.0.0", BindAuthPolicy { require_auth: true, allow_insecure_bind: false })
-    assert auth_ok.authenticated && auth_ok.peer_id == .Some("bob")
-    let auth_bad = validate_bearer_auth(.Some("Bearer wrong"), tokens, "0.0.0.0", BindAuthPolicy { require_auth: true, allow_insecure_bind: false })
-    assert !auth_bad.authenticated && auth_bad.status == 401
-    let no_tok_public = validate_bearer_auth(.None, [], "0.0.0.0", BindAuthPolicy {})
-    assert !no_tok_public.authenticated && no_tok_public.status == 401
-    let loopback_open = validate_bearer_auth(.None, [], "127.0.0.1", BindAuthPolicy {})
-    assert loopback_open.authenticated
+    provide { muse.security.OpenSslSys } {
+        let auth_ok = validate_bearer_auth(.Some("Bearer tok_bravo_secret"), tokens, "0.0.0.0", BindAuthPolicy { require_auth: true, allow_insecure_bind: false })
+        assert auth_ok.authenticated && auth_ok.peer_id == .Some("bob")
+        let auth_bad = validate_bearer_auth(.Some("Bearer wrong"), tokens, "0.0.0.0", BindAuthPolicy { require_auth: true, allow_insecure_bind: false })
+        assert !auth_bad.authenticated && auth_bad.status == 401
+        let no_tok_public = validate_bearer_auth(.None, [], "0.0.0.0", BindAuthPolicy {})
+        assert !no_tok_public.authenticated && no_tok_public.status == 401
+        let loopback_open = validate_bearer_auth(.None, [], "127.0.0.1", BindAuthPolicy {})
+        assert loopback_open.authenticated
+    }
 }
 
 test "mcp: read-only SQL guard rejects writes and stacked statements" {
@@ -76,7 +78,7 @@ test "mcp: read-only SQL guard rejects writes and stacked statements" {
 }
 
 priv fn run_end_to_end(root: str)
-    needs { std.sys.Fs, std.sys.Clock }
+    needs { std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys }
     fails { mcp.Error, std.Malformed }
 {
     let ctx = ServerContext {
@@ -119,10 +121,10 @@ priv fn run_end_to_end(root: str)
     let sr_out = handle_message(mut session, ctx, std.bytes.of_str(sr_call))?
     assert sr_out[0].contains("Never chmod ACL stores")
 
-    // 6. Health reports unaudited crypto notice explicitly
+    // 6. Health reports audited OpenSSL crypto backend explicitly
     let health_call = "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\":{\"name\":\"memory_verify\",\"arguments\":{\"action\":\"health\"}}}"
     let health_out = handle_message(mut session, ctx, std.bytes.of_str(health_call))?
-    assert health_out[0].contains("unaudited")
+    assert health_out[0].contains("audited (OpenSSL 3")
     assert health_out[0].contains("\"memoryCount\":1")
 
     // 7. Specialized tools: MessagePack export (wires encode/decode), ADR write/list, preflight guard
@@ -150,16 +152,18 @@ priv fn run_end_to_end(root: str)
 
 test "mcp: end-to-end stdio JSON-RPC round-trip against Blood v1 store" {
     provide { std.sys.Host } {
-        let tmp = std.r#test.TempDir.with_prefix("muse-p3-mcp-")?
-        let err_msg: Option<str> = .None
-        run_end_to_end(tmp.path()) catch {
-            std.Malformed { .. } => { err_msg = .Some("malformed utf8") }
-            me => { err_msg = .Some("mcp error: ${me.message}") }
-        }
-        tmp.close()?
-        if err_msg is .Some(m) {
-            std.sys.Stdio.eprintln("end-to-end mcp test failed: $m")
-            assert false
+        provide { muse.security.OpenSslSys } {
+            let tmp = std.r#test.TempDir.with_prefix("muse-p3-mcp-")?
+            let err_msg: Option<str> = .None
+            run_end_to_end(tmp.path()) catch {
+                std.Malformed { .. } => { err_msg = .Some("malformed utf8") }
+                me => { err_msg = .Some("mcp error: ${me.message}") }
+            }
+            tmp.close()?
+            if err_msg is .Some(m) {
+                std.sys.Stdio.eprintln("end-to-end mcp test failed: $m")
+                assert false
+            }
         }
     }
 }

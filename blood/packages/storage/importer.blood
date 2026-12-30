@@ -227,7 +227,7 @@ pub fn migrate_v11_store(
     backup_stamp: str,
     target_db_name: str,
 ) -> muse.core.MigrationReport
-    needs { std.sys.Fs }
+    needs { std.sys.Fs, muse.security.OpenSslSys }
     fails { bsqlite.Error, std.sys.IoError, std.Malformed }
 {
     let (backup_dir, backup_files) = create_backup_snapshot(memory_dir, backup_stamp)?

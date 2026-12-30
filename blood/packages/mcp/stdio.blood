@@ -13,7 +13,7 @@ pub fn handle_message(
     mut session: mcp.Session,
     ctx: ServerContext,
     message: [u8],
-) -> Vec<str> needs { std.sys.Fs, std.sys.Clock } fails { std.Malformed } {
+) -> Vec<str> needs { std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys } fails { std.Malformed } {
     if maybe_handle_ext_rpc(ctx, message) is .Some(reply) {
         return [reply]
     }
@@ -46,7 +46,7 @@ priv fn write_outbound(mut session: mcp.Session)
 
 /// Runs the native stdio MCP JSON-RPC 2.0 loop until EOF.
 pub fn run_stdio_server(ctx: ServerContext)
-    needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock }
+    needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys }
     fails { mcp.Error, std.sys.IoError }
 {
     let session = create_session(ctx)?

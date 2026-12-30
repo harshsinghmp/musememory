@@ -116,7 +116,7 @@ pub fn validate_bearer_auth(
     configured: [PeerToken],
     bind_host: str,
     policy: BindAuthPolicy,
-) -> AuthDecision {
+) -> AuthDecision needs { muse.security.OpenSslSys } {
     let must_auth = policy.require_auth || configured.len() > 0 || (!is_loopback_host(bind_host) && !policy.allow_insecure_bind)
     if !must_auth {
         return AuthDecision {

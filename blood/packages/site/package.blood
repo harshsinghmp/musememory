@@ -5,7 +5,7 @@ Package {
     test_caps: [.Env]
     deps: [
         Dep { name: "muse.core", source: .Path { path: "../core" }, caps: [] }
-        Dep { name: "muse.security", source: .Path { path: "../security" }, caps: [.Fs, .Random, .Process, .Env] }
+        Dep { name: "muse.security", source: .Path { path: "../security" }, caps: [.Fs, .Random, .Process, .Env], allow_ffi: true }
         Dep { name: "muse.retrieval", source: .Path { path: "../retrieval" }, caps: [] }
         Dep { name: "html", source: .Blood, caps: [] }
     ]

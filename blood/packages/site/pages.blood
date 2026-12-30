@@ -115,8 +115,8 @@ pub fn render_docs_page(claims: SiteClaims) -> str fails { html.Error } {
     </section>
 
     <section class="section">
-      <h2 class="section__title">Security &amp; Crypto Disclosure</h2>
-      <p class="card__body">Blood <code>${claims.blood_version}</code> marks its built-in <code>std.crypto</code> and TLS packages unaudited. SHA-256 matches Node/OpenSSL byte-for-byte, and <code>musememory doctor</code> surfaces this disclosure explicitly on every health check until Blood completes an external audit.</p>
+      <h2 class="section__title">Security &amp; Crypto Backend</h2>
+      <p class="card__body">All cryptographic primitives (SHA-256, CSPRNG, Ed25519, AES-256-GCM, and constant-time compare) route through <strong>OpenSSL 3 <code>libcrypto</code></strong> via a minimal C FFI shim (<code>crypto_shim.c</code>), replacing Blood <code>${claims.blood_version}</code>'s unaudited <code>std.crypto</code>. <code>musememory doctor</code> reports this backend explicitly on every health check.</p>
     </section>
     """
     render_page("Documentation", "Lean 12-tool MCP contract, 3 profiles, POSIX ACL safety, and zero-loss upgrade docs.", "/docs", body, claims)?

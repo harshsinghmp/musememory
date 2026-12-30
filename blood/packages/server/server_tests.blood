@@ -13,7 +13,7 @@ priv fn make_test_cfg(root: str) -> ServerConfig {
     }
 }
 
-priv fn run_server_routes_test(root: str) needs { std.sys.Fs, std.sys.Clock } {
+priv fn run_server_routes_test(root: str) needs { std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys } {
     let cfg = make_test_cfg(root)
 
     // 1. Security guards: Origin deny-by-default & DNS rebinding Host allowlist
@@ -38,7 +38,7 @@ priv fn run_server_routes_test(root: str) needs { std.sys.Fs, std.sys.Clock } {
     let unauth = route_request(pub_cfg, "GET", "/api/health", .None, .Some("0.0.0.0:7777"), .None, "")
     assert unauth.status == 401
     let authed = route_request(pub_cfg, "GET", "/api/health", .None, .Some("0.0.0.0:7777"), .Some("Bearer secret123"), "")
-    assert authed.status == 200 && authed.body.contains("unaudited")
+    assert authed.status == 200 && authed.body.contains("audited (OpenSSL 3")
 
     // 3. Vibeguard blocks secret capture via POST /api/propose
     let bad_cap = route_request(cfg, "POST", "/api/propose", .None, .Some("127.0.0.1:7777"), .None, "{\"title\":\"Leak\",\"content\":\"sk-proj-1234567890abcdefghijklmnop\"}")
@@ -80,8 +80,10 @@ priv fn run_server_routes_test(root: str) needs { std.sys.Fs, std.sys.Clock } {
 
 test "server: Studio /api/*, SSE, Streamable HTTP /mcp, and security guards" {
     provide { std.sys.Host } {
-        let tmp = std.r#test.TempDir.with_prefix("muse-p3b-srv-")?
-        run_server_routes_test(tmp.path())
-        tmp.close()?
+        provide { muse.security.OpenSslSys } {
+            let tmp = std.r#test.TempDir.with_prefix("muse-p3b-srv-")?
+            run_server_routes_test(tmp.path())
+            tmp.close()?
+        }
     }
 }

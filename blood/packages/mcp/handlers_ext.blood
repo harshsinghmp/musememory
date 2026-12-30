@@ -335,7 +335,7 @@ priv fn handle_provenance_ro(action: str, args_raw: str, project_dir: str) -> mc
 }
 
 priv fn handle_ops_write(action: str, args_raw: str, project_dir: str) -> mcp.Tool.Result
-    needs { std.sys.Fs, std.sys.Clock }
+    needs { std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys }
 {
     if action == "adr_record" || action == "playbook_record" {
         let mtype = if action == "adr_record" { "adr" } else { "playbook" }

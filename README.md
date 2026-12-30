@@ -174,10 +174,16 @@ Measured on `linux-x86_64` (details in [`docs/benchmarks.md`](./docs/benchmarks.
 | Static site build | Astro + `node_modules` | 4 ms (10 files, zero JS toolchain) |
 | Background daemons | 0 | 0 |
 
-Test suite baseline (`v3.7.1`, `bun test`):
+Test suite baseline (`v3.7.1`, legacy TS/Bun):
 
-```text
-2318 pass, 0 fail, 135364 assertions across 344 files
+```bash
+bun test  # 2318 pass, 0 fail, 135,364 assertions across 344 files
+```
+
+Docker host UID/GID mapping for private `0700` bind mounts:
+
+```bash
+docker run --rm -i --user "$(id -u):$(id -g)" -v "$PWD/.memory:/data/.memory" musememory mcp
 ```
 
 ---
@@ -231,7 +237,7 @@ rm -rf .memory "${HOME}/.memory"
 
 - **Secret defense:** Vibeguard scans writes inline against 8 credential rule families and fails closed on matches.
 - **No external network by default:** all 12 MCP tools declare `openWorldHint: false`.
-- **Blood crypto notice:** Blood `0.0.26` marks `std.crypto` and TLS unaudited; `musememory doctor` reports this explicitly on every run until audited.
+- **Audited crypto backend:** SHA-256, CSPRNG, Ed25519, AES-256-GCM, and constant-time compare route through OpenSSL 3 `libcrypto` via FFI (`crypto_shim.c`), replacing Blood `0.0.26`'s unaudited `std.crypto`. `musememory doctor` reports the active backend on every run.
 - **Security reports:** see [SECURITY.md](./SECURITY.md) (please do not post vulnerabilities in public issues).
 - **Contributions:** see [CONTRIBUTING.md](./CONTRIBUTING.md).
 

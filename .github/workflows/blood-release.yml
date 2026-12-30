@@ -37,6 +37,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Install OpenSSL 3 development libraries
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            sudo apt-get update && sudo apt-get install -y libssl-dev
+          elif [ "$RUNNER_OS" = "macOS" ]; then
+            brew install openssl@3
+            OSSL="$(brew --prefix openssl@3)"
+            mkdir -p /opt/homebrew/include /opt/homebrew/lib
+            ln -sf "$OSSL/include/openssl" /opt/homebrew/include/openssl
+            ln -sf "$OSSL/lib/libcrypto."* /opt/homebrew/lib/
+          fi
+
       - name: Install Blood toolchain
         env:
           BLOOD_TAG: ${{ inputs.blood_version || '0.0.26' }}
@@ -65,6 +77,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install OpenSSL 3 development libraries
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev
 
       - name: Install Blood toolchain
         run: |

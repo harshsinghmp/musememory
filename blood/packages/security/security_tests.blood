@@ -35,30 +35,31 @@ test "security: prompt fencing neutralizes closing tag breakout" {
 }
 
 test "security: crypto SHA-256 parity, constant_time_eq, Ed25519, AES-GCM" {
-    let h = sha256_text_hex("musememory")?
-    assert h == "e08d73c6890239b7ebe73827675f72ba1078e205cab86a398b3711c76143deef"
-    assert constant_time_eq(std.bytes.of_str("bearer-abc"), std.bytes.of_str("bearer-abc"))
-    assert !constant_time_eq(std.bytes.of_str("bearer-abc"), std.bytes.of_str("bearer-abd"))
-    assert !constant_time_eq(std.bytes.of_str("short"), std.bytes.of_str("longer"))
+    provide { OpenSslSys } {
+        let h = sha256_text_hex("musememory")?
+        assert h == "e08d73c6890239b7ebe73827675f72ba1078e205cab86a398b3711c76143deef"
+        assert constant_time_eq(std.bytes.of_str("bearer-abc"), std.bytes.of_str("bearer-abc"))
+        assert !constant_time_eq(std.bytes.of_str("bearer-abc"), std.bytes.of_str("bearer-abd"))
+        assert !constant_time_eq(std.bytes.of_str("short"), std.bytes.of_str("longer"))
 
-    provide { std.sys.Host } {
         let seed = ed25519_keygen()?
-        let pk = std.crypto.ed25519_public(seed)
+        let pk = ed25519_public(seed)?
         let msg = std.bytes.of_str("sync-packet")
         let sig = ed25519_sign(seed, msg)
         assert ed25519_verify(pk, msg, sig)
         assert !ed25519_verify(pk, std.bytes.of_str("tampered"), sig)
-    }
 
-    let key: [u8; 32] = [0x11; 32]
-    let nonce: [u8; 12] = [0x22; 12]
-    let aad = std.bytes.of_str("vault:alpha")
-    let plain = std.bytes.of_str("enclave secret")
-    let sealed = std.bytes.Bytes.new()
-    aead_seal(key, nonce, aad, plain, mut sealed)?
-    let out = std.bytes.Bytes.new()
-    aead_open(key, nonce, aad, sealed.view_of(), mut out)?
-    assert out.to_str()? == "enclave secret"
+        let key: [u8; 32] = [0x11; 32]
+        let nonce: [u8; 12] = [0x22; 12]
+        let aad = std.bytes.of_str("vault:alpha")
+        let plain = std.bytes.of_str("enclave secret")
+        let sealed = std.bytes.Bytes.new()
+        aead_seal(key, nonce, aad, plain, mut sealed)?
+        let out = std.bytes.Bytes.new()
+        aead_open(key, nonce, aad, sealed.view_of(), mut out)?
+        assert out.to_str()? == "enclave secret"
+        assert openssl_version()?.starts_with("OpenSSL 3")
+    }
 }
 
 test "security: parse_getfacl flags mask collapse and preserves healthy ACLs" {
@@ -115,5 +116,38 @@ test "security: write_shared_text and ensure_shared_file preserve ACL mask::rw-"
         let res = try run_acl_file_roundtrip(tmp.path())
         tmp.close()?
         res?
+    }
+}
+
+test "security property: sha256, constant_time_eq, aead roundtrip, and fencing invariants" (seed: u64, mut t: std.Tape) {
+    let raw = t.bytes(128)
+    let label = t.ascii(16)
+    let payload = t.utf8(64)
+    let fenced = fence_untrusted(label, payload)
+    assert fenced.starts_with("<muse-untrusted label=\"")
+    assert fenced.ends_with("</muse-untrusted>")
+
+    provide { OpenSslSys } {
+        let h1 = sha256_hex(raw)?
+        let h2 = sha256_hex(raw)?
+        assert h1 == h2 && h1.len() == 64
+        assert constant_time_eq(raw, raw)
+
+        let key = ed25519_keygen()?
+        let nonce: [u8; 12] = [0x42; 12]
+        let aad = std.bytes.of_str("prop:aad")
+        let sealed = std.bytes.Bytes.new()
+        aead_seal(key, nonce, aad, raw, mut sealed)?
+        let opened = std.bytes.Bytes.new()
+        aead_open(key, nonce, aad, sealed.view_of(), mut opened)?
+        assert constant_time_eq(raw, opened.view_of())
+
+        // Mutating any byte in the authentication tag must fail closed
+        let tampered: Vec<u8> = []
+        for b in sealed.view_of() { tampered.push(b) }
+        tampered[tampered.len() - 1] = tampered[tampered.len() - 1] ^ 0xff
+        let out_bad = std.bytes.Bytes.new()
+        let bad_res = try aead_open(key, nonce, aad, tampered, mut out_bad)
+        assert bad_res is .Err(_)
     }
 }

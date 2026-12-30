@@ -72,7 +72,7 @@ pub fn run_upgrade(
     mode: UpgradeMode,
     stamp: str,
     env_profile: Option<str>,
-) -> (u8, str) needs { std.sys.Fs, std.sys.Process } {
+) -> (u8, str) needs { std.sys.Fs, std.sys.Process, muse.security.OpenSslSys } {
     if mode is .Rollback {
         return match try rollback_latest_backup(project_dir) {
             .Ok(msg) => {
