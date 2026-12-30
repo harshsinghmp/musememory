@@ -1,0 +1,353 @@
+namespace muse.storage
+
+/// Content-addressed `originals/` blob metadata persisted in `context_originals`.
+@derive(Eq, Show)
+pub struct OriginalRecord {
+    pub handle: str
+    pub content_hash: str
+    pub bytes: u64
+    pub content_path: str
+}
+
+/// Converts a single `bsqlite.OwnedVal` cell into valid JSON literal syntax.
+pub fn val_to_json(v: view bsqlite.OwnedVal) -> str {
+    if v.is_null() { return "null" }
+    if v.as_bool() is .Some(b) { return if b { "true" } else { "false" } }
+    if v.as_i64() is .Some(n) { return "$n" }
+    if v.as_f64() is .Some(f) { return "$f" }
+    if v.as_str() is .Some(s) { return std.json.encode(s) }
+    if v.as_blob() is .Some(b) { return "\"<blob:${b.len()}B>\"" }
+    "null"
+}
+
+/// Executes a read-only SQL query and returns `(row_count, json_array_of_arrays)`.
+/// Caps output at `max_rows` to protect agent context budgets.
+pub fn query_rows_json(mut db: bsqlite.Database, sql: str, max_rows: u64) -> (u64, str)
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let rows = db.query(sql)?
+    let total = rows.len()
+    let cap = if max_rows == 0 || total < max_rows { total } else { max_rows }
+    let out_rows: Vec<str> = []
+    for r in 0..cap {
+        let cells: Vec<str> = []
+        let c: u64 = 0
+        while c < 64 {
+            match rows.cell(r, c) {
+                .Some(v) => cells.push(val_to_json(v)),
+                .None => break,
+            }
+            c += 1
+        }
+        out_rows.push("[${std.text.join(cells, ",")}]")
+    }
+    (total, "[${std.text.join(out_rows, ",")}]")
+}
+
+/// Stores raw text in the content-addressed `.memory/originals/<2-hex>/<sha256>.txt` blob store
+/// (ACL-safe `0o775`/`0o666`) and records its handle in `context_originals`.
+pub fn put_original(
+    mut db: bsqlite.Database,
+    mem_dir: str,
+    source: str,
+    project: str,
+    content: str,
+    stamp: str,
+) -> OriginalRecord
+    needs { std.sys.Fs }
+    fails { bsqlite.Error, std.sys.IoError, std.Malformed }
+{
+    let hash = muse.security.sha256_text_hex(content)?
+    let shard = if hash.len() >= 2 { hash[0..2].clone() } else { "00" }
+    let orig_dir = std.path.join(std.path.join(mem_dir, "originals"), shard)
+    muse.security.ensure_shared_dir(orig_dir)?
+    let blob_path = std.path.join(orig_dir, "$hash.txt")
+    if !std.sys.Fs.exists(blob_path)? {
+        muse.security.write_shared_text(blob_path, content)?
+    }
+    let handle = "orig_${hash[0..12]}"
+    let size = content.len()
+    let params: Vec<bsqlite.OwnedVal> = [
+        bsqlite.OwnedVal.text(handle.clone()),
+        bsqlite.OwnedVal.text(hash.clone()),
+        bsqlite.OwnedVal.Int(size.to_i64()),
+        bsqlite.OwnedVal.text(stamp.clone()),
+        bsqlite.OwnedVal.text("9999-12-31T00:00:00Z"),
+        bsqlite.OwnedVal.text(stamp),
+        bsqlite.OwnedVal.text(project),
+        bsqlite.OwnedVal.text(source),
+        bsqlite.OwnedVal.text(content),
+        bsqlite.OwnedVal.text(blob_path.clone()),
+    ]
+    let _ = db.exec_params(
+        """
+        INSERT OR REPLACE INTO context_originals (
+            handle, content_hash, bytes, created_at, expires_at, renewed_at,
+            project, source, content, content_path
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        params,
+    )?
+    OriginalRecord { handle, content_hash: hash, bytes: size, content_path: blob_path }
+}
+
+/// Recovers a slice `[offset .. offset+max_chars]` from an `originals/` handle (`memory_more`).
+pub fn get_original_slice(
+    mut db: bsqlite.Database,
+    handle: str,
+    offset: u64,
+    max_chars: u64,
+) -> Option<str>
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let params: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.text(handle)]
+    let rows = db.query_params("SELECT content, content_path FROM context_originals WHERE handle = ?1 LIMIT 1", params)?
+    if rows.len() == 0 { return .None }
+    let inline = row_str(rows, 0, 0)
+    let raw = if !inline.is_empty() {
+        inline
+    } else {
+        let p = row_str(rows, 0, 1)
+        if p.is_empty() { return .None }
+        std.sys.Fs.read_text(p) catch {
+            std.sys.IoError { .. } => return .None,
+            std.Malformed { .. } => return .None,
+        }
+    }
+    let len = raw.len()
+    if offset >= len { return .Some("") }
+    let end = if max_chars == 0 || offset + max_chars >= len { len } else { offset + max_chars }
+    .Some(raw[offset..end].clone())
+}
+
+/// Appends one JSONL audit entry to `<mem_dir>/audit.jsonl` using ACL-safe atomic write.
+pub fn log_audit_event(mem_dir: str, event: str, detail: str, stamp: str)
+    needs { std.sys.Fs }
+    fails { std.sys.IoError }
+{
+    muse.security.ensure_shared_dir(mem_dir)?
+    let path = std.path.join(mem_dir, "audit.jsonl")
+    let prev = if std.sys.Fs.exists(path)? {
+        std.sys.Fs.read_text(path) catch {
+            std.sys.IoError { .. } => "",
+            std.Malformed { .. } => "",
+        }
+    } else {
+        ""
+    }
+    let line = "{\"ts\":${std.json.encode(stamp)},\"event\":${std.json.encode(event)},\"detail\":${std.json.encode(detail)}}\n"
+    muse.security.write_shared_text(path, "$prev$line")?
+}
+
+/// Computes pure-Blood cosine similarity between two `f32`/`f64` vectors.
+pub fn cosine_similarity(a: [f64], b: [f64]) -> f64 {
+    if a.len() == 0 || a.len() != b.len() { return 0.0 }
+    let dot: f64 = 0.0
+    let na: f64 = 0.0
+    let nb: f64 = 0.0
+    for i in 0..a.len() {
+        dot = dot + a[i] * b[i]
+        na = na + a[i] * a[i]
+        nb = nb + b[i] * b[i]
+    }
+    if na <= 0.0 || nb <= 0.0 { return 0.0 }
+    let denom = std.f64.sqrt(na) * std.f64.sqrt(nb)
+    if denom <= 0.0 { 0.0 } else { dot / denom }
+}
+
+/// Encodes an `f64` vector as comma-separated UTF-8 bytes stored in `memory_embeddings.vector`
+/// (portable acrossendianness, zero unsafe casts, directly inspectable in SQLite).
+pub fn encode_vec_text(vec: [f64]) -> Vec<u8> {
+    let parts: Vec<str> = []
+    for x in vec { parts.push("$x") }
+    let s = std.text.join(parts, ",")
+    let out: Vec<u8> = []
+    for b in std.bytes.of_str(s) { out.push(b) }
+    out
+}
+
+/// Decodes a vector encoded by `encode_vec_text`.
+pub fn decode_vec_text(raw: [u8]) -> Vec<f64> {
+    let out: Vec<f64> = []
+    let buf = std.bytes.Bytes.with_capacity(raw.len())
+    buf.push_bytes(raw)
+    let txt = buf.into_str_lossy()
+    for part in txt.split(",") {
+        let t = part.trim()
+        if t.is_empty() { continue }
+        match try std.num.parse_f64(t) {
+            .Ok(v) => out.push(v),
+            .Err(_) => {},
+        }
+    }
+    out
+}
+
+/// Inserts or updates a memory embedding row in `memory_embeddings`.
+pub fn upsert_embedding(mut db: bsqlite.Database, id: str, vec: [f64])
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let blob = encode_vec_text(vec)
+    let params: Vec<bsqlite.OwnedVal> = [
+        bsqlite.OwnedVal.text(id),
+        bsqlite.OwnedVal.blob(blob.view_of()),
+        bsqlite.OwnedVal.Int(vec.len().to_i64()),
+    ]
+    let _ = db.exec_params("INSERT OR REPLACE INTO memory_embeddings (id, vector, dims) VALUES (?, ?, ?)", params)?
+}
+
+/// Brute-force pure-Blood cosine KNN search over `memory_embeddings`.
+pub fn search_embeddings_knn(mut db: bsqlite.Database, query_vec: [f64], limit: u64) -> Vec<(str, f64)>
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let rows = db.query("SELECT id, vector FROM memory_embeddings")?
+    let scored: Vec<(str, f64)> = []
+    for i in 0..rows.len() {
+        let id = row_str(rows, i, 0)
+        let vec_bytes = match rows.cell(i, 1) {
+            .Some(v) => match v.as_blob() {
+                .Some(b) => b,
+                .None => continue,
+            },
+            .None => continue,
+        }
+        let v = decode_vec_text(vec_bytes)
+        let sim = cosine_similarity(query_vec, v)
+        if sim > 0.0 {
+            scored.push((id, sim))
+        }
+    }
+    // Simple insertion sort descending by similarity (keeps dependencies zero).
+    let n = scored.len()
+    for i in 1..n {
+        let j = i
+        while j > 0 && scored[j].1 > scored[j - 1].1 {
+            let tmp = scored[j - 1].clone()
+            let cur = scored[j].clone()
+            scored[j - 1] = cur
+            scored[j] = tmp
+            j -= 1
+        }
+    }
+    let cap = if limit == 0 || n < limit { n } else { limit }
+    let top: Vec<(str, f64)> = []
+    for i in 0..cap { top.push(scored[i].clone()) }
+    top
+}
+
+/// Fixes `knowledge_statements` insertion (passes NOT NULL `memory_id` & `masked_excerpt`, lets SQLite assign INTEGER `id`).
+pub fn record_claim_row(
+    mut db: bsqlite.Database,
+    memory_id: str,
+    project: str,
+    platform: str,
+    statement: str,
+    source_hash: str,
+    stamp: str,
+) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let excerpt = if statement.len() > 140 { "${statement[0..140]}..." } else { statement.clone() }
+    let params: Vec<bsqlite.OwnedVal> = [
+        bsqlite.OwnedVal.text(memory_id),
+        bsqlite.OwnedVal.text(project),
+        bsqlite.OwnedVal.text(platform),
+        bsqlite.OwnedVal.text(source_hash),
+        bsqlite.OwnedVal.text(statement),
+        bsqlite.OwnedVal.text(excerpt),
+        bsqlite.OwnedVal.text(stamp.clone()),
+        bsqlite.OwnedVal.text(stamp),
+    ]
+    let _ = db.exec_params(
+        """
+        INSERT OR REPLACE INTO knowledge_statements (
+            memory_id, project, source_platform, ingestion_method, source_hash,
+            statement, masked_excerpt, status, version, created_at, updated_at
+        ) VALUES (?, ?, ?, 'mcp', ?, ?, ?, 'proposed', 1, ?, ?)
+        """,
+        params,
+    )?
+}
+
+/// Exports a portable OKF v0.2 JSON snapshot containing active memories and table counts.
+pub fn export_okf_json(mut db: bsqlite.Database) -> str
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let counts = read_table_counts(mut db)?
+    let rows = db.query("SELECT id, title, content, project, type, status, tags, created_at, updated_at, content_hash FROM memories ORDER BY rowid")?
+    let items: Vec<str> = []
+    for i in 0..rows.len() {
+        items.push(
+            "{\"id\":${std.json.encode(row_str(rows, i, 0))},\"title\":${std.json.encode(row_str(rows, i, 1))},\"content\":${std.json.encode(row_str(rows, i, 2))},\"project\":${std.json.encode(row_str(rows, i, 3))},\"type\":${std.json.encode(row_str(rows, i, 4))},\"status\":${std.json.encode(row_str(rows, i, 5))},\"tags\":${std.json.encode(row_str(rows, i, 6))},\"created_at\":${std.json.encode(row_str(rows, i, 7))},\"updated_at\":${std.json.encode(row_str(rows, i, 8))},\"content_hash\":${std.json.encode(row_str(rows, i, 9))}}",
+        )
+    }
+    "{\"okf\":\"0.2\",\"engine\":\"blood\",\"schemaVersion\":${muse.core.BLOOD_SCHEMA_VERSION},\"counts\":{\"memories\":${counts.memories},\"cases\":${counts.cases},\"conflicts\":${counts.conflicts},\"factProvenance\":${counts.fact_provenance},\"knowledgeStatements\":${counts.knowledge_statements}},\"memories\":[${std.text.join(items, ",")}]}"
+}
+
+/// Reconciles `mem_path` anchors against the filesystem; when `prune == true`, clears missing paths.
+pub fn reconcile_anchors(mut db: bsqlite.Database, prune: bool) -> (u64, u64, u64)
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let rows = db.query("SELECT id, mem_path FROM memories WHERE mem_path IS NOT NULL AND mem_path != '' AND deleted_at IS NULL")?
+    let checked = rows.len()
+    let drifted: u64 = 0
+    let pruned: u64 = 0
+    for i in 0..checked {
+        let id = row_str(rows, i, 0)
+        let mp = row_str(rows, i, 1)
+        if (try std.sys.Fs.exists(mp)) is .Ok(false) {
+            drifted += 1
+            if prune {
+                let p: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.text(id)]
+                let _ = db.exec_params("UPDATE memories SET mem_path = NULL WHERE id = ?1", p)?
+                pruned += 1
+            }
+        }
+    }
+    (checked, drifted, pruned)
+}
+
+/// Inserts a case file record into `cases`.
+pub fn record_case_row(
+    mut db: bsqlite.Database,
+    title: str,
+    memory_ids_json: str,
+    observations: str,
+    conclusion: str,
+    unresolved: str,
+    stamp: str,
+) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let params: Vec<bsqlite.OwnedVal> = [
+        bsqlite.OwnedVal.text(title),
+        bsqlite.OwnedVal.text(memory_ids_json),
+        bsqlite.OwnedVal.text(observations),
+        bsqlite.OwnedVal.text(conclusion),
+        bsqlite.OwnedVal.text(unresolved),
+        bsqlite.OwnedVal.text(stamp.clone()),
+        bsqlite.OwnedVal.text(stamp),
+    ]
+    let _ = db.exec_params(
+        "INSERT INTO cases (title, memory_ids, observations, conclusion, unresolved, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'open', ?, ?)",
+        params,
+    )?
+}
+
+/// Lists up to `limit` conflicts from the `conflicts` table as JSON.
+pub fn list_conflicts_json(mut db: bsqlite.Database, limit: u64) -> (u64, str)
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let params: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.Int(limit.to_i64())]
+    let rows = db.query_params("SELECT id, memory_a_id, memory_b_id, status, conflict_type, reason FROM conflicts ORDER BY updated_at DESC LIMIT ?1", params)?
+    let items: Vec<str> = []
+    for i in 0..rows.len() {
+        items.push(
+            "{\"id\":${std.json.encode(row_str(rows, i, 0))},\"memoryA\":${std.json.encode(row_str(rows, i, 1))},\"memoryB\":${std.json.encode(row_str(rows, i, 2))},\"status\":${std.json.encode(row_str(rows, i, 3))},\"type\":${std.json.encode(row_str(rows, i, 4))},\"reason\":${std.json.encode(row_str(rows, i, 5))}}",
+        )
+    }
+    (items.len(), "[${std.text.join(items, ",")}]")
+}

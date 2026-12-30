@@ -92,17 +92,23 @@ pub fn run_upgrade(
             .Some(v) => "$v",
             .None => "none",
         }
+        let need_bytes = estimate_store_bytes(doc.store_dir) * 2
+        let legacy_refs = scan_legacy_profile_note(project_dir, env_profile)
         let lines: Vec<str> = [
             "musememory upgrade --dry-run (zero writes performed)",
             "  store: ${doc.store_dir}",
             "  source schema: $src_ver (memories=${doc.memory_count})",
             "  target schema: ${muse.core.BLOOD_SCHEMA_VERSION} (memory.blood.db)",
             "  backup dir: ${std.path.join(doc.store_dir, ".backup-pre-blood-$stamp")}",
+            "  min free disk (2x store): $need_bytes bytes",
             "  acl healthy: true",
             "  crypto audit: ${doc.crypto_audit}",
         ]
         if doc.profile_notice is .Some(pn) {
             lines.push("  profile migration note: $pn")
+        }
+        if !legacy_refs.is_empty() {
+            lines.push("  legacy profile refs: $legacy_refs")
         }
         return (0, std.text.join(lines, "\n"))
     }
@@ -129,4 +135,44 @@ pub fn run_upgrade(
     } else {
         (1, "UPGRADE FAILED (backup intact at ${report.backup_dir}): ${report.parity.reason}")
     }
+}
+
+/// Estimates total byte size of regular files directly inside `dir` (for 2x pre-upgrade disk check).
+pub fn estimate_store_bytes(dir: str) -> u64 needs { std.sys.Fs } {
+    let items = match try std.sys.Fs.list(dir) {
+        .Ok(xs) => xs,
+        .Err(_) => return 0,
+    }
+    let total: u64 = 0
+    for item in items {
+        if item.name.starts_with(".backup-pre-blood-") { continue }
+        let p = std.path.join(dir, item.name)
+        match try std.sys.Fs.stat(p) {
+            .Ok(m) => { total += m.len }
+            .Err(_) => {},
+        }
+    }
+    total
+}
+
+/// Checks legacy profile env/config values and returns a concise diff-preview note when migration is needed.
+pub fn scan_legacy_profile_note(project_dir: str, env_profile: Option<str>) -> str needs { std.sys.Fs } {
+    let notes: Vec<str> = []
+    if env_profile is .Some(p) {
+        if p == "minimal" || p == "slim" || p == "standard" || p == "developer" || p == "power" || p == "admin" {
+            let mapped = if p == "minimal" || p == "slim" { "readonly" } else if p == "admin" || p == "power" { "full" } else { "core" }
+            notes.push("env MUSE_MCP_PROFILE=$p -> $mapped")
+        }
+    }
+    let mcp_cfg = std.path.join(project_dir, ".mcp.json")
+    if (try std.sys.Fs.exists(mcp_cfg)) is .Ok(true) {
+        let txt = std.sys.Fs.read_text(mcp_cfg) catch {
+            std.sys.IoError { .. } => "",
+            std.Malformed { .. } => "",
+        }
+        if txt.contains("MUSE_MCP_PROFILE") {
+            notes.push(".mcp.json references MUSE_MCP_PROFILE (review for readonly|core|full)")
+        }
+    }
+    std.text.join(notes, "; ")
 }

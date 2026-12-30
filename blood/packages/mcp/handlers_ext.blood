@@ -403,31 +403,15 @@ priv fn handle_ops_write(action: str, args_raw: str, project_dir: str) -> mcp.To
         let hash = muse.security.sha256_text_hex(statement) catch {
             std.Malformed { .. } => "invalid_utf8",
         }
-        let id = "cl_${stamp}_${hash[0..8]}"
-        let mem_dir = memory_dir_for(project_dir)
-        if (try muse.security.ensure_shared_dir(mem_dir)) is .Err(e) {
-            return mcp.Tool.Result.error(format_store_io_error(mem_dir, e))
-        }
+        let memory_id = opt_arg_str(args_raw, "memory_id") ?? "unlinked"
         let db = muse.storage.open_native_rw_db(blood_db_path(project_dir)) catch {
             std.sys.IoError { path, kind } => return mcp.Tool.Result.error(format_store_io_error(path.clone(), std.sys.IoError { path, kind })),
             be => return mcp.Tool.Result.error("Failed to open DB: ${bsqlite.error_text(be)}"),
         }
-        let params: Vec<bsqlite.OwnedVal> = [
-            bsqlite.OwnedVal.text(id.clone()),
-            bsqlite.OwnedVal.text(project),
-            bsqlite.OwnedVal.text(platform),
-            bsqlite.OwnedVal.text(hash),
-            bsqlite.OwnedVal.text(statement),
-            bsqlite.OwnedVal.text(stamp.clone()),
-            bsqlite.OwnedVal.text(stamp),
-        ]
-        let ins = try db.exec_params(
-            "INSERT OR REPLACE INTO knowledge_statements (id, project, source_platform, ingestion_method, source_hash, statement, status, version, created_at, updated_at) VALUES (?, ?, ?, 'mcp', ?, ?, 'candidate', 1, ?, ?)",
-            params,
-        )
+        let ins = try muse.storage.record_claim_row(mut db, memory_id, project, platform, statement, hash.clone(), stamp)
         db.close()
         return match ins {
-            .Ok(_) => make_structured_result("Recorded claim $id", "{\"id\":${std.json.encode(id)},\"recorded\":true}"),
+            .Ok(_) => make_structured_result("Recorded claim $hash", "{\"sourceHash\":${std.json.encode(hash)},\"recorded\":true}"),
             .Err(e) => mcp.Tool.Result.error("claim_record failed: ${bsqlite.error_text(e)}"),
         }
     }
@@ -500,25 +484,54 @@ priv fn handle_ops_write(action: str, args_raw: str, project_dir: str) -> mcp.To
     if (try muse.security.ensure_shared_dir(mem_dir)) is .Err(e) {
         return mcp.Tool.Result.error(format_store_io_error(mem_dir, e))
     }
+    if action == "mesh_link" {
+        let link_path = std.path.join(mem_dir, "mesh_links.json")
+        let repo = opt_arg_str(args_raw, "path") ?? (opt_arg_str(args_raw, "repo") ?? "")
+        if repo.trim().is_empty() {
+            return mcp.Tool.Result.error("memory_ops_write(action='mesh_link') requires 'path' or 'repo'")
+        }
+        let prev = read_text_if_exists(link_path)
+        let entry = if prev.trim().is_empty() { "$repo\n" } else { "$prev$repo\n" }
+        return match try muse.security.write_shared_text(link_path, entry) {
+            .Ok(_) => make_structured_result("Linked mesh repo $repo", "{\"repo\":${std.json.encode(repo)},\"linked\":true}"),
+            .Err(e) => mcp.Tool.Result.error(format_store_io_error(link_path, e)),
+        }
+    }
     let db = muse.storage.open_native_rw_db(blood_db_path(project_dir)) catch {
         std.sys.IoError { path, kind } => return mcp.Tool.Result.error(format_store_io_error(path.clone(), std.sys.IoError { path, kind })),
         be => return mcp.Tool.Result.error("Failed to open DB: ${bsqlite.error_text(be)}"),
     }
-    let op_id = "op_${stamp}_${action}"
+    if action == "freeze_run" {
+        let snap_res = try muse.storage.export_okf_json(mut db)
+        let snap = match snap_res {
+            .Ok(s) => s,
+            .Err(e) => {
+                db.close()
+                return mcp.Tool.Result.error("freeze_run export failed: ${bsqlite.error_text(e)}")
+            }
+        }
+        let put_res = muse.storage.put_original(mut db, mem_dir, "freeze_run", "default", snap, stamp) catch {
+            std.sys.IoError { path, kind } => { db.close(); return mcp.Tool.Result.error(format_store_io_error(path.clone(), std.sys.IoError { path, kind })) }
+            std.Malformed { .. } => { db.close(); return mcp.Tool.Result.error("freeze_run failed: invalid UTF-8") }
+            be => { db.close(); return mcp.Tool.Result.error("freeze_run failed: ${bsqlite.error_text(be)}") }
+        }
+        db.close()
+        return make_structured_result("Frozen snapshot ${put_res.handle} (${put_res.bytes} B)", "{\"handle\":${std.json.encode(put_res.handle)},\"bytes\":${put_res.bytes}}")
+    }
+    let meta_key = if action == "pageindex_index" || action == "pageindex_import" {
+        "pageindex:$stamp"
+    } else {
+        "$action:$stamp"
+    }
     let params: Vec<bsqlite.OwnedVal> = [
-        bsqlite.OwnedVal.text(op_id.clone()),
-        bsqlite.OwnedVal.text(action),
+        bsqlite.OwnedVal.text(meta_key.clone()),
         bsqlite.OwnedVal.text(args_raw),
-        bsqlite.OwnedVal.text(stamp.clone()),
-        bsqlite.OwnedVal.text(stamp),
     ]
-    let ins = try db.exec_params(
-        "INSERT OR REPLACE INTO outbox (id, entry_id, operation, payload, status, created_at, updated_at) VALUES (?, '', ?, ?, 'queued', ?, ?)",
-        params,
-    )
+    let ins = try db.exec_params("INSERT OR REPLACE INTO store_meta (key, value) VALUES (?, ?)", params)
+    let _ = try muse.storage.log_audit_event(mem_dir, "ops:$action", meta_key.clone(), stamp)
     db.close()
     match ins {
-        .Ok(_) => make_structured_result("Queued $action ($op_id) in outbox", "{\"id\":${std.json.encode(op_id)},\"operation\":${std.json.encode(action)},\"queued\":true}"),
-        .Err(e) => mcp.Tool.Result.error("Failed to queue $action: ${bsqlite.error_text(e)}"),
+        .Ok(_) => make_structured_result("Executed $action ($meta_key)", "{\"key\":${std.json.encode(meta_key)},\"operation\":${std.json.encode(action)},\"applied\":true}"),
+        .Err(e) => mcp.Tool.Result.error("Failed to execute $action: ${bsqlite.error_text(e)}"),
     }
 }

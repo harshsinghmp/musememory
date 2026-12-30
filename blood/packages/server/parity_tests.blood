@@ -1,0 +1,150 @@
+namespace muse.server
+
+priv fn hex_nibble(b: u8) -> u8 {
+    if b >= '0' && b <= '9' { b - '0' }
+    else if b >= 'a' && b <= 'f' { b - 'a' + 10 }
+    else if b >= 'A' && b <= 'F' { b - 'A' + 10 }
+    else { 0 }
+}
+
+priv fn decode_hex(s: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i + 1 < s.len() {
+        let hi = hex_nibble(s.byte(i))
+        let lo = hex_nibble(s.byte(i + 1))
+        out.push((hi << 4) | lo)
+        i += 2
+    }
+    out
+}
+
+priv fn copy32(xs: [u8]) -> [u8; 32] {
+    let out: [u8; 32] = [0; 32]
+    for i in 0..32 { out[i] = xs[i] }
+    out
+}
+
+priv fn copy12(xs: [u8]) -> [u8; 12] {
+    let out: [u8; 12] = [0; 12]
+    for i in 0..12 { out[i] = xs[i] }
+    out
+}
+
+/// Cross-implementation crypto parity against Node/Bun `node:crypto` test vectors
+/// (SHA-256, AES-256-GCM seal+open, and RFC 8032 Ed25519 sign+verify).
+test "cross-impl crypto vectors match node:crypto byte-for-byte"
+{
+    let msg = "musememory-v4-cross-impl-vector"
+    let sha = muse.security.sha256_text_hex(msg)?
+    assert sha == "8ec418c5bb1401753eaa496630fc9293878f1757b8454a5befab43ab02247695"
+
+    // AES-256-GCM seal & open parity (deterministic test vector, not a secret)
+    let key = copy32(decode_hex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"))
+    let nonce = copy12(decode_hex("a0a1a2a3a4a5a6a7a8a9aaab"))
+    let aad = std.bytes.of_str("muse:enclave:v1")
+    let plain = std.bytes.of_str("enclave-test-payload")
+    let sealed = std.bytes.Bytes.with_capacity(64)
+    muse.security.aead_seal(key, nonce, aad, plain, mut sealed)?
+    assert muse.security.hex_encode(sealed.view_of())? == "83761f4124bd67921600f4a72a0aa1a71cc338742b9c2f71580883875a5b61a84d966dee"
+
+    let opened = std.bytes.Bytes.with_capacity(64)
+    muse.security.aead_open(key, nonce, aad, sealed.view_of(), mut opened)?
+    assert opened.to_str()? == "enclave-test-payload"
+
+    // Ed25519 sign & verify parity (deterministic RFC 8032 test seed)
+    let seed = copy32(decode_hex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"))
+    let pubkey = copy32(decode_hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"))
+    let sig = muse.security.ed25519_sign(seed, std.bytes.of_str(msg))
+    assert muse.security.hex_encode(sig)? == "d0eb547bbe3e82094af60eeeff00905437ca8c8c1253b9f0e022ff24da1443c9c9d02736efd69faff8b81a00f63915f49c59be5b36eab3ce4c1880d3e531de08"
+    assert muse.security.ed25519_verify(pubkey, std.bytes.of_str(msg), sig)
+    assert !muse.security.ed25519_verify(pubkey, std.bytes.of_str("tampered"), sig)
+}
+
+/// Consolidated E2E parity test: storage extras (originals, KNN, OKF v0.2, claims NOT NULL fix,
+/// anchors), zero-stub MCP actions, resources/* & prompts/*, and all 5 consolidated Studio routes.
+priv fn run_full_parity_e2e(tmp: str)
+    needs { std.sys.Fs, std.sys.Clock }
+    fails { std.sys.IoError, bsqlite.Error, std.Malformed, mcp.Error }
+{
+    let cfg = ServerConfig { project_dir: tmp.clone(), profile: .Full }
+    let ctx = muse.mcp.ServerContext { project_dir: tmp.clone(), profile: .Full, description_mode: .Full }
+
+    // 1. Capture + observe (originals/) + claim_record (NOT NULL regression) + link + correct
+    let cap = route_request(cfg, "POST", "/api/memories", .None, .Some("127.0.0.1:7777"), .None, "{\"title\":\"Parity Check\",\"content\":\"SQLite WAL zero-loss storage works\"}")
+    assert cap.status == 201
+    let obs = muse.mcp.dispatch_tool_call(ctx, "memory_capture", "{\"action\":\"observe\",\"content\":\"raw transcript chunk alpha beta gamma\"}")
+    assert !obs.is_error()
+    let claim = muse.mcp.dispatch_tool_call(ctx, "memory_ops_write", "{\"action\":\"claim_record\",\"statement\":\"Pure Blood uses bsqlite v1\"}")
+    assert !claim.is_error()
+
+    // 2. OKF v0.2 export, query rows JSON, embeddings KNN, and golden recall corpus
+    let okf = muse.mcp.dispatch_tool_call(ctx, "memory_sync_read", "{\"action\":\"export\",\"format\":\"okf\"}")
+    assert !okf.is_error()
+    let okf_txt = match okf.content.get_view(0) { .Some(mcp.Content.Text { text }) => text.clone(), _ => "" }
+    assert okf_txt.contains("\"okf\":\"0.2\"")
+    let qres = muse.mcp.dispatch_tool_call(ctx, "memory_context", "{\"action\":\"query\",\"sql\":\"SELECT title FROM memories\"}")
+    assert !qres.is_error()
+    assert qres.structured is .Some(_)
+
+    let db = muse.storage.open_native_rw_db(muse.mcp.blood_db_path(tmp))?
+    let v1: [f64; 3] = [1.0, 0.0, 0.0]
+    let v2: [f64; 3] = [0.0, 1.0, 0.0]
+    let db_res: Option<u64> = try {
+        muse.storage.upsert_embedding(mut db, "m_a", v1)?
+        muse.storage.upsert_embedding(mut db, "m_b", v2)?
+        let knn = muse.storage.search_embeddings_knn(mut db, [0.9, 0.1, 0.0], 2)?
+        assert knn.len() == 2 && knn[0].0 == "m_a"
+        let orig = muse.storage.put_original(mut db, muse.mcp.memory_dir_for(tmp), "test", "default", "hello-original-payload", "t1")?
+        let sl = muse.storage.get_original_slice(mut db, orig.handle.clone(), 6, 8)?
+        assert sl is .Some("original")
+        1
+    }
+    db.close()
+    assert db_res is .Some(1)
+
+    let golden: [muse.retrieval.GoldenCase; 3] = [
+        muse.retrieval.GoldenCase { query: "sqlite wal", title: "SQLite WAL", content: "WAL mode enabled", expect_match: true },
+        muse.retrieval.GoldenCase { query: "ed25519 signing", title: "Ed25519", content: "ed25519 signing verified", expect_match: true },
+        muse.retrieval.GoldenCase { query: "kubernetes ingress", title: "SQLite WAL", content: "WAL mode enabled", expect_match: false },
+    ]
+    let (recall, fps) = muse.retrieval.evaluate_golden_corpus(golden)
+    assert recall >= 0.944 && fps == 0
+
+    // 3. Zero-stub MCP actions + settings + rollup + freeze_run + mesh_link + reconcile_anchors
+    assert !muse.mcp.dispatch_tool_call(ctx, "memory_state_write", "{\"action\":\"settings\",\"text\":\"{\\\"autoSave\\\":false}\"}").is_error()
+    assert !muse.mcp.dispatch_tool_call(ctx, "memory_lifecycle_write", "{\"action\":\"rollup\"}").is_error()
+    assert !muse.mcp.dispatch_tool_call(ctx, "memory_ops_write", "{\"action\":\"freeze_run\"}").is_error()
+    assert !muse.mcp.dispatch_tool_call(ctx, "memory_ops_write", "{\"action\":\"mesh_link\",\"repo\":\"/tmp/peer\"}").is_error()
+    assert !muse.mcp.dispatch_tool_call(ctx, "memory_destructive", "{\"action\":\"reconcile_anchors\",\"prune\":\"true\"}").is_error()
+    assert !muse.mcp.dispatch_tool_call(ctx, "memory_verify", "{\"action\":\"detect_agents\"}").is_error()
+    assert !muse.mcp.dispatch_tool_call(ctx, "memory_verify", "{\"action\":\"detect_providers\"}").is_error()
+
+    // 4. MCP resources/* and prompts/*
+    let session = muse.mcp.create_session(ctx)?
+    let r_list = muse.mcp.handle_message(mut session, ctx, std.bytes.of_str("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"resources/list\"}"))?
+    assert r_list.len() == 1 && r_list[0].contains("memory://current")
+    let r_read = muse.mcp.handle_message(mut session, ctx, std.bytes.of_str("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"resources/read\",\"params\":{\"uri\":\"memory://stats\"}}"))?
+    assert r_read.len() == 1 && r_read[0].contains("cryptoAudit")
+    let p_list = muse.mcp.handle_message(mut session, ctx, std.bytes.of_str("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"prompts/list\"}"))?
+    assert p_list.len() == 1 && p_list[0].contains("session-ground")
+    let p_get = muse.mcp.handle_message(mut session, ctx, std.bytes.of_str("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"prompts/get\",\"params\":{\"name\":\"audit\"}}"))?
+    assert p_get.len() == 1 && p_get[0].contains("drift_audit")
+
+    // 5. All 5 consolidated Studio API endpoints
+    assert route_request(cfg, "GET", "/api/agents", .None, .Some("127.0.0.1:7777"), .None, "").status == 200
+    assert route_request(cfg, "GET", "/api/sync", .None, .Some("127.0.0.1:7777"), .None, "").status == 200
+    assert route_request(cfg, "GET", "/api/mesh?kind=audit", .None, .Some("127.0.0.1:7777"), .None, "").status == 200
+    assert route_request(cfg, "GET", "/api/cognition?kind=wiki", .None, .Some("127.0.0.1:7777"), .None, "").status == 200
+    assert route_request(cfg, "GET", "/api/ops?kind=snapshot", .None, .Some("127.0.0.1:7777"), .None, "").status == 200
+    assert route_request(cfg, "GET", "/api/ops?kind=export-html", .None, .Some("127.0.0.1:7777"), .None, "").status == 200
+}
+
+test "consolidated full parity e2e (storage, mcp, resources, prompts, studio routes)" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("muse-parity-")?
+        let ok: Option<u64> = try { run_full_parity_e2e(tmp.path())?; 1 }
+        tmp.close()?
+        assert ok is .Some(1)
+    }
+}

@@ -14,6 +14,9 @@ pub fn handle_message(
     ctx: ServerContext,
     message: [u8],
 ) -> Vec<str> needs { std.sys.Fs, std.sys.Clock } fails { std.Malformed } {
+    if maybe_handle_ext_rpc(ctx, message) is .Some(reply) {
+        return [reply]
+    }
     match session.feed(message) {
         .Some(.CallTool { call }) => {
             let result = dispatch_tool_call(ctx, call.name, call.arguments_raw)
@@ -57,14 +60,18 @@ pub fn run_stdio_server(ctx: ServerContext)
         if n == 0 {
             let end_step = framer.finish_into(mut line)
             if end_step is .Line {
-                match session.feed(line.view_of()) {
-                    .Some(.CallTool { call }) => {
-                        let result = dispatch_tool_call(ctx, call.name, call.arguments_raw)
-                        let _ = session.reply_tool(call.id, move result)
+                if maybe_handle_ext_rpc(ctx, line.view_of()) is .Some(reply) {
+                    std.sys.Stdio.write_out("$reply\n")?
+                } else {
+                    match session.feed(line.view_of()) {
+                        .Some(.CallTool { call }) => {
+                            let result = dispatch_tool_call(ctx, call.name, call.arguments_raw)
+                            let _ = session.reply_tool(call.id, move result)
+                        }
+                        _ => {}
                     }
-                    _ => {}
+                    write_outbound(mut session)?
                 }
-                write_outbound(mut session)?
             }
             break
         }
@@ -74,14 +81,18 @@ pub fn run_stdio_server(ctx: ServerContext)
             match framer.feed(view, mut line) {
                 .Line { consumed } => {
                     offset += consumed
-                    match session.feed(line.view_of()) {
-                        .Some(.CallTool { call }) => {
-                            let result = dispatch_tool_call(ctx, call.name, call.arguments_raw)
-                            let _ = session.reply_tool(call.id, move result)
+                    if maybe_handle_ext_rpc(ctx, line.view_of()) is .Some(reply) {
+                        std.sys.Stdio.write_out("$reply\n")?
+                    } else {
+                        match session.feed(line.view_of()) {
+                            .Some(.CallTool { call }) => {
+                                let result = dispatch_tool_call(ctx, call.name, call.arguments_raw)
+                                let _ = session.reply_tool(call.id, move result)
+                            }
+                            _ => {}
                         }
-                        _ => {}
+                        write_outbound(mut session)?
                     }
-                    write_outbound(mut session)?
                 }
                 .TooLong { consumed } => {
                     offset += consumed
