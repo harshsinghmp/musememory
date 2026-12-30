@@ -24,7 +24,7 @@
 11. **Session Memory & Closeout DOX Pass**: Update `./.agents/context/current.md` and this `AGENTS.md` before completing tasks. **Never touch `./.memory/**`** — it is owned by the `musememory` engine.
 12. **Local-Only Agent Context**: Do not commit `.agents/**` changes. Update `.agents/context/current.md` locally for continuity, but stage only explicit non-`.agents` paths; CI's `agent-context-guard` job rejects any `.agents/` diff in a PR or push. Existing tracked `.agents` files remain read-only history until a separate migration retires them.
 13. **Workspace Isolation & Sync Boundary**: Never run `updateagents` or a repo-mutating scaffolder from a parent directory. Nested clones are separate scopes. Never sync `.git` or a live SQLite store (`.memory/`); transfer git state with `git push` / `git pull`.
-14. **Post-Merge & Post-Release Cleanup**: After every successful merge to `dev` and every release cut, sweep disposable build/test/scratch leftovers (Rust `target/`, generated output, `/tmp/muse-*`, retired dumps, package caches) so disk usage does not grow without cause. Delete explicit paths only, never `git clean -fdx`; never touch source, tracked files, `.memory/**`, durable `.agents/` docs, `docs/reviews/`, secrets, or anything a live process or global install depends on. The Destructive Command Gate applies. Full contract: [`.agents/standards/workspace-cleanup.md`](./.agents/standards/workspace-cleanup.md).
+14. **Post-Merge & Post-Release Cleanup**: After every successful merge to `dev` and every release cut, sweep disposable build/test/scratch leftovers (Rust `target/`, generated output, `/tmp/muse-*`, retired dumps, package caches) so disk usage does not grow without cause. Delete explicit paths only, never `git clean -fdx`; never touch source, tracked files, `.memory/**`, durable `.agents/` docs, `docs/reviews/`, secrets, or anything a live process or global install depends on. The Destructive Command Gate applies. Full contract: `.agents/standards/workspace-cleanup.md` (local-only).
 
 ---
 
@@ -43,7 +43,7 @@ Load on demand. Full index (incl. retained-but-inapplicable standards): [Standar
 - 🗣️ [Language Policy](./.agents/standards/language-policy.md) — English working language; narration between tool calls counts as output.
 - 📜 [Git Branching, Commits & SemVer](./.agents/standards/git-workflow.md) — Branch lifecycle, commit standards, SemVer.
 - 🚚 [The Landing Gate](./.agents/standards/landing-gate.md) — A commit is not a delivery; the gate proves remote reachability.
-- 🧹 [Workspace Cleanup](./.agents/standards/workspace-cleanup.md) — Post-merge/post-release sweep of regenerable build, test, and cache leftovers without touching source or durable state.
+- 🧹 Workspace Cleanup (`.agents/standards/workspace-cleanup.md`, local-only) — Post-merge/post-release sweep of regenerable build, test, and cache leftovers without touching source or durable state.
 - 📑 [DOX Hierarchy & Subtree Contracts](./.agents/standards/dox-hierarchy.md) — Reading order, child doc shape, closeout checklist, pruning.
 - 🎭 [Council Roles & Routing](./.agents/standards/council-roles.md) — Muse, Sol, Jasper, Crew, Nexus roles and dispatch policy.
 - 🧠 [Context, Memory & Identity](./.agents/standards/memory-context.md) — Context hygiene, `./.memory` lifecycle, Creed proposals, canonical memory sources.
