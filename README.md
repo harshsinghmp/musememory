@@ -177,7 +177,7 @@ Measured on `linux-x86_64` (details in [`docs/benchmarks.md`](./docs/benchmarks.
 Test suite baseline (`v3.7.1`, legacy TS/Bun):
 
 ```bash
-bun test  # 2318 pass, 0 fail, 135,364 assertions across 344 files
+bun test  # 2318 pass, 0 fail, 135364 assertions across 344 files
 ```
 
 Docker host UID/GID mapping for private `0700` bind mounts:
