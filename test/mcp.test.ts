@@ -206,7 +206,7 @@ describe("mcp tool handlers logic", () => {
       const callTool = (server as any)._requestHandlers.get("tools/call");
       const res = await callTool({
         method: "tools/call",
-        params: { name: "get_context", arguments: { query: "deploy", dir: root } },
+        params: { name: "memory_context", arguments: { action: "session", query: "deploy", dir: root } },
       });
       expect(res.isError).toBeFalsy();
 
@@ -250,7 +250,7 @@ describe("mcp tool handlers logic", () => {
     const callTool = (server as any)._requestHandlers.get("tools/call");
     const res = await callTool({
       method: "tools/call",
-      params: { name: "search", arguments: { query: "quantum ledger rotation", hybrid: true, project: "alpha", dir: root } },
+      params: { name: "memory_context", arguments: { action: "search", query: "quantum ledger rotation", hybrid: true, project: "alpha", dir: root } },
     });
     const payload = JSON.parse(res.content[0].text);
 
@@ -273,7 +273,7 @@ describe("mcp tool handlers logic", () => {
     ensureProjectAgentInstructions(testDir);
     const created = readFileSync(join(testDir, "AGENTS.md"), "utf8");
     expect(created).toContain("<!-- musememory:start -->");
-    expect(created).toContain("get_context");
+    expect(created).toContain("memory_context");
 
     // 2. Existing AGENTS.md with legacy agentmemory: replaces it cleanly
     writeFileSync(
@@ -302,7 +302,7 @@ describe("mcp tool handlers logic", () => {
     // 1. Call memory_recall
     const recallRes = await callTool({
       method: "tools/call",
-      params: { name: "memory_recall", arguments: { query: "deploy", dir: root } },
+      params: { name: "memory_context", arguments: { action: "recall", query: "deploy", dir: root } },
     });
     const recallPayload = JSON.parse(recallRes.content[0].text);
     expect(recallPayload.results.length).toBeGreaterThan(0);
@@ -315,10 +315,10 @@ describe("mcp tool handlers logic", () => {
     const entryAfterRecall = get(store, retrievedId);
     expect(entryAfterRecall?.utility?.retrieval_count).toBe(1);
 
-    // 2. Call get_context
+    // 2. Call get_context -> memory_context(action="session")
     await callTool({
       method: "tools/call",
-      params: { name: "get_context", arguments: { query: "deploy", dir: root } },
+      params: { name: "memory_context", arguments: { action: "session", query: "deploy", dir: root } },
     });
 
     flushPendingWrites();
@@ -341,14 +341,14 @@ describe("mcp tool handlers logic", () => {
     // 1. Wildcard/bulk point-ID rejection
     const wildcardRes = await callTool({
       method: "tools/call",
-      params: { name: "memory_delete", arguments: { id: "*", dir: root } },
+      params: { name: "memory_destructive", arguments: { action: "delete", id: "*", dir: root } },
     });
     expect(wildcardRes.isError).toBe(true);
     expect(wildcardRes.content[0].text).toContain("bulk or wildcard patterns are forbidden");
 
     const multiRes = await callTool({
       method: "tools/call",
-      params: { name: "memory_delete", arguments: { id: "m_1,m_2", dir: root } },
+      params: { name: "memory_destructive", arguments: { action: "delete", id: "m_1,m_2", dir: root } },
     });
     expect(multiRes.isError).toBe(true);
     expect(multiRes.content[0].text).toContain("bulk or wildcard patterns are forbidden");
@@ -360,7 +360,7 @@ describe("mcp tool handlers logic", () => {
 
     const dryRunRes = await callTool({
       method: "tools/call",
-      params: { name: "memory_delete", arguments: { id: entryId, dir: root } },
+      params: { name: "memory_destructive", arguments: { action: "delete", id: entryId, dir: root } },
     });
     expect(dryRunRes.isError).toBeFalsy();
     const dryRunPayload = JSON.parse(dryRunRes.content[0].text);
@@ -373,7 +373,7 @@ describe("mcp tool handlers logic", () => {
     // 3. Explicit confirm: true executes deletion
     const applyRes = await callTool({
       method: "tools/call",
-      params: { name: "memory_delete", arguments: { id: entryId, confirm: true, dir: root } },
+      params: { name: "memory_destructive", arguments: { action: "delete", id: entryId, confirm: true, dir: root } },
     });
     expect(applyRes.isError).toBeFalsy();
     const applyPayload = JSON.parse(applyRes.content[0].text);
@@ -396,7 +396,7 @@ describe("mcp tool handlers logic", () => {
     // 1. get_context call returns stale and from_cache
     const ctxRes = await callTool({
       method: "tools/call",
-      params: { name: "get_context", arguments: { query: "deploy", dir: root } },
+      params: { name: "memory_context", arguments: { action: "session", query: "deploy", dir: root } },
     });
     expect(ctxRes.isError).toBeFalsy();
     const ctxPayload = JSON.parse(ctxRes.content[0].text);
@@ -408,7 +408,7 @@ describe("mcp tool handlers logic", () => {
     // 2. memory_recall returns stale and from_cache
     const recallRes = await callTool({
       method: "tools/call",
-      params: { name: "memory_recall", arguments: { query: "deploy", dir: root } },
+      params: { name: "memory_context", arguments: { action: "recall", query: "deploy", dir: root } },
     });
     expect(recallRes.isError).toBeFalsy();
     const recallPayload = JSON.parse(recallRes.content[0].text);
@@ -560,7 +560,7 @@ describe("mcp tool handlers logic", () => {
     // 1. Initial query with no memories returns no_confident_match
     const emptyCtxRes = await callTool({
       method: "tools/call",
-      params: { name: "get_context", arguments: { query: "authentication tokens", dir: root } },
+      params: { name: "memory_context", arguments: { action: "session", query: "authentication tokens", dir: root } },
     });
     expect(emptyCtxRes.isError).toBeFalsy();
     const emptyCtx = JSON.parse(emptyCtxRes.content[0].text);
@@ -584,7 +584,7 @@ describe("mcp tool handlers logic", () => {
     // 3. get_context query matching memory returns confident_match
     const matchCtxRes = await callTool({
       method: "tools/call",
-      params: { name: "get_context", arguments: { query: "Authentication Token Lifecycle ed25519", dir: root } },
+      params: { name: "memory_context", arguments: { action: "session", query: "Authentication Token Lifecycle ed25519", dir: root } },
     });
     expect(matchCtxRes.isError).toBeFalsy();
     const matchCtx = JSON.parse(matchCtxRes.content[0].text);
@@ -595,7 +595,7 @@ describe("mcp tool handlers logic", () => {
     // 4. search returns mode and no_confident_match
     const searchRes = await callTool({
       method: "tools/call",
-      params: { name: "search", arguments: { query: "Authentication Token", dir: root } },
+      params: { name: "memory_context", arguments: { action: "search", query: "Authentication Token", dir: root } },
     });
     expect(searchRes.isError).toBeFalsy();
     const searchPayload = JSON.parse(searchRes.content[0].text);

@@ -277,10 +277,10 @@ describe("#515 provenance", () => {
       const stored = openStore(memoryDir);
       expect(get(stored, captured.id)!.provenance!.channel).toBe("mcp");
 
-      // memory_read surfaces the fields without any extra plumbing.
+      // memory_context(read) surfaces the fields without any extra plumbing.
       const readRes = await callTool({
         method: "tools/call",
-        params: { name: "memory_read", arguments: { id: captured.id, dir: root } },
+        params: { name: "memory_context", arguments: { action: "read", id: captured.id, dir: root } },
       });
       expect(readRes.isError).toBeFalsy();
       const read = JSON.parse(readRes.content[0].text);

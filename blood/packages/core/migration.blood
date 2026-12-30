@@ -1,0 +1,84 @@
+namespace muse.core
+
+/// Row counts captured across every learned-memory table for zero-loss migration checks.
+@derive(Eq, Show)
+pub struct TableCounts {
+    pub memories: u64 = 0
+    pub cases: u64 = 0
+    pub conflicts: u64 = 0
+    pub context_originals: u64 = 0
+    pub contradiction_flags: u64 = 0
+    pub embed_pipeline: u64 = 0
+    pub fact_provenance: u64 = 0
+    pub knowledge_statements: u64 = 0
+    pub memory_embeddings: u64 = 0
+    pub outbox: u64 = 0
+}
+
+pub fn TableCounts.matches(a: TableCounts, b: TableCounts) -> bool {
+    a.memories == b.memories
+        && a.cases == b.cases
+        && a.conflicts == b.conflicts
+        && a.context_originals == b.context_originals
+        && a.contradiction_flags == b.contradiction_flags
+        && a.embed_pipeline == b.embed_pipeline
+        && a.fact_provenance == b.fact_provenance
+        && a.knowledge_statements == b.knowledge_statements
+        && a.memory_embeddings == b.memory_embeddings
+        && a.outbox == b.outbox
+}
+
+/// SHA-256 manifest record for one backed-up file inside `.memory/.backup-pre-blood-<ts>/`.
+@derive(Eq, Show)
+pub struct BackupFileEntry {
+    pub rel_path: str
+    pub bytes: u64
+    pub sha256_hex: str
+}
+
+/// Structured parity verification verdict emitted by `memory upgrade` before swapping staging DB into place.
+@derive(Eq, Show)
+pub struct ParityResult {
+    pub passed: bool
+    pub source_version: i64
+    pub target_version: i64
+    pub source_counts: TableCounts
+    pub target_counts: TableCounts
+    pub missing_hashes: u64
+    pub extra_hashes: u64
+    pub reason: str
+}
+
+/// Checks whether a legacy `content_hash` set matches the imported target set with zero drops or extras.
+pub fn compare_hash_sets(source_hashes: [str], target_hashes: [str]) -> (u64, u64) {
+    let target_set: Set<str> = Set.new()
+    for h in target_hashes {
+        let _ = target_set.insert(h.clone())
+    }
+    let source_set: Set<str> = Set.new()
+    let missing: u64 = 0
+    for h in source_hashes {
+        let _ = source_set.insert(h.clone())
+        if !target_set.contains(h) {
+            missing += 1
+        }
+    }
+    let extra: u64 = 0
+    for h in target_hashes {
+        if !source_set.contains(h) {
+            extra += 1
+        }
+    }
+    (missing, extra)
+}
+
+/// Final report returned by the one-way `v11` → Blood `v1` store migrator.
+@derive(Eq, Show)
+pub struct MigrationReport {
+    pub backup_dir: str
+    pub backup_files: u64
+    pub staging_db_path: str
+    pub target_db_path: str
+    pub fts_indexed: u64
+    pub parity: ParityResult
+}

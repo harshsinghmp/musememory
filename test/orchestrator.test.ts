@@ -247,78 +247,72 @@ describe("R9 & R10: Unified Context Orchestrator & Task-Focused MCP Profiles", (
     });
   });
 
-  describe("Task-Focused MCP Profiles", () => {
-    it("lists all predefined profiles and tool mappings", () => {
+  describe("Lean Read/Write-Separated MCP Profiles", () => {
+    it("lists all 3 lean profiles and tool mappings", () => {
       const profiles = listMcpProfiles();
-      expect(profiles.length).toBe(7);
+      expect(profiles.length).toBe(3);
       const profileNames = profiles.map((p) => p.profile);
-      expect(profileNames).toContain("core");
-      expect(profileNames).toContain("coding");
-      expect(profileNames).toContain("debugging");
-      expect(profileNames).toContain("review");
-      expect(profileNames).toContain("architecture");
-      expect(profileNames).toContain("maintenance");
-      expect(profileNames).toContain("full");
+      expect(profileNames).toEqual(["readonly", "core", "full"]);
+    });
+
+    it("filters tools cleanly for readonly profile", () => {
+      const sampleTools = [
+        { name: "memory_context" },
+        { name: "memory_code_read" },
+        { name: "memory_capture" },
+        { name: "memory_destructive" },
+      ];
+
+      const roTools = filterToolsForProfile(sampleTools, "readonly");
+      expect(roTools.map((t) => t.name)).toEqual(["memory_context", "memory_code_read"]);
     });
 
     it("filters tools cleanly for core profile", () => {
       const sampleTools = [
-        { name: "memory_read" },
-        { name: "get_context" },
+        { name: "memory_context" },
         { name: "memory_capture" },
-        { name: "muse_context" },
-        { name: "memory_anchor_create" },
+        { name: "memory_ops_write" },
+        { name: "memory_destructive" },
       ];
 
       const coreTools = filterToolsForProfile(sampleTools, "core");
-      expect(coreTools.length).toBe(3);
-      expect(coreTools.map((t) => t.name)).toEqual(["memory_read", "get_context", "memory_capture"]);
+      expect(coreTools.map((t) => t.name)).toEqual([
+        "memory_context",
+        "memory_capture",
+        "memory_ops_write",
+      ]);
     });
 
-    it("filters tools cleanly for coding profile", () => {
-      const sampleTools = [
-        { name: "muse_context" },
-        { name: "memory_anchor_create" },
-        { name: "memory_read" },
-        { name: "memory_wiki_compile" },
-      ];
-
-      const codingTools = filterToolsForProfile(sampleTools, "coding");
-      expect(codingTools.length).toBe(3);
-      expect(codingTools.map((t) => t.name)).toContain("muse_context");
-      expect(codingTools.map((t) => t.name)).toContain("memory_anchor_create");
-      expect(codingTools.map((t) => t.name)).not.toContain("memory_wiki_compile");
-    });
-
-    it("initializes createServer with coding profile and exposes only coding tools", async () => {
-      const server = createServer(tmpDir, "coding");
+    it("initializes createServer with readonly profile and exposes only 7 RO tools", async () => {
+      const server = createServer(tmpDir, "readonly");
       const listHandler = (server as any)._requestHandlers.get("tools/list");
       const res = await listHandler({ method: "tools/list", params: {} });
       const toolNames = res.tools.map((t: any) => t.name);
 
-      expect(toolNames).toContain("muse_context");
-      expect(toolNames).toContain("memory_anchor_create");
-      expect(toolNames).toContain("muse_code_for_memory");
-      expect(toolNames).toContain("muse_memory_for_code");
-      expect(toolNames).not.toContain("memory_wiki_compile");
-      expect(toolNames).not.toContain("memory_lifecycle_status");
+      expect(toolNames.length).toBe(7);
+      expect(toolNames).toContain("memory_context");
+      expect(toolNames).toContain("memory_code_read");
+      expect(toolNames).toContain("memory_verify");
+      expect(toolNames).not.toContain("memory_capture");
+      expect(toolNames).not.toContain("memory_destructive");
     });
 
-    it("initializes createServer with core profile and exposes minimal footprint", async () => {
+    it("initializes createServer with core profile and exposes 11 non-destructive tools", async () => {
       const server = createServer(tmpDir, "core");
       const listHandler = (server as any)._requestHandlers.get("tools/list");
       const res = await listHandler({ method: "tools/list", params: {} });
       const toolNames = res.tools.map((t: any) => t.name);
 
-      expect(toolNames.length).toBeLessThanOrEqual(5);
-      expect(toolNames).toContain("memory_read");
-      expect(toolNames).toContain("get_context");
-      expect(toolNames).not.toContain("muse_context");
+      expect(toolNames.length).toBe(11);
+      expect(toolNames).toContain("memory_context");
+      expect(toolNames).toContain("memory_capture");
+      expect(toolNames).toContain("memory_ops_write");
+      expect(toolNames).not.toContain("memory_destructive");
     });
   });
 
   describe("MCP Tool Execution for Flagship Orchestrator", () => {
-    it("executes muse_context, muse_code_for_memory, and muse_memory_for_code via tool/call", async () => {
+    it("executes orchestrate, code_for_memory, memory_for_code, and profiles via tools/call", async () => {
       const server = createServer(tmpDir, "full");
       const callHandler = (server as any)._requestHandlers.get("tools/call");
 
@@ -334,12 +328,13 @@ describe("R9 & R10: Unified Context Orchestrator & Task-Focused MCP Profiles", (
       };
       save(store, entry);
 
-      // 1. muse_context
+      // 1. muse_context -> memory_context(action="orchestrate")
       const ctxRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "muse_context",
+          name: "memory_context",
           arguments: {
+            action: "orchestrate",
             query: "cache init",
             dir: tmpDir,
           },
@@ -350,12 +345,13 @@ describe("R9 & R10: Unified Context Orchestrator & Task-Focused MCP Profiles", (
       expect(ctxData.tokens_used).toBeGreaterThan(0);
       expect(ctxData.relevant_memories.some((m: any) => m.id === "m_909_mcp")).toBe(true);
 
-      // 2. muse_code_for_memory
+      // 2. muse_code_for_memory -> memory_code_read(action="code_for_memory")
       const codeRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "muse_code_for_memory",
+          name: "memory_code_read",
           arguments: {
+            action: "code_for_memory",
             memory_id: entry.id,
             dir: tmpDir,
           },
@@ -365,12 +361,13 @@ describe("R9 & R10: Unified Context Orchestrator & Task-Focused MCP Profiles", (
       const codeData = JSON.parse(codeRes.content[0].text);
       expect(codeData.referenced_files).toContain("src/cache.ts");
 
-      // 3. muse_memory_for_code
+      // 3. muse_memory_for_code -> memory_code_read(action="memory_for_code")
       const memRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "muse_memory_for_code",
+          name: "memory_code_read",
           arguments: {
+            action: "memory_for_code",
             file_path: "src/cache.ts",
             dir: tmpDir,
           },
@@ -380,17 +377,19 @@ describe("R9 & R10: Unified Context Orchestrator & Task-Focused MCP Profiles", (
       const memData = JSON.parse(memRes.content[0].text);
       expect(memData.total_found).toBe(1);
 
-      // 4. muse_profile_list
+      // 4. muse_profile_list -> memory_verify(action="profiles")
       const profRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "muse_profile_list",
-          arguments: {},
+          name: "memory_verify",
+          arguments: {
+            action: "profiles",
+          },
         },
       });
       expect(profRes.isError).toBeFalsy();
       const profData = JSON.parse(profRes.content[0].text);
-      expect(profData.profiles.length).toBe(7);
+      expect(profData.profiles.length).toBe(3);
     });
   });
 });

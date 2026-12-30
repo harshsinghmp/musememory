@@ -18,6 +18,7 @@
  *   bun run scripts/generate-claims.ts
  *   bun run scripts/generate-claims.ts --check   # fail if stale
  */
+import { MCP_TOOL_CATALOG } from "../src/mcp/catalog.ts";
 import { AGENT_REGISTRY } from "../src/agents/registry.ts";
 import { PROFILE_TOOL_DEFINITIONS } from "../src/orchestrator/profiles.ts";
 import { PROVIDER_DEFINITIONS } from "../src/migrator/detect.ts";
@@ -33,12 +34,7 @@ const OUT = join(ROOT, "claims.json");
 
 /** Every MCP tool name registered in the catalog at src/mcp/catalog.ts. */
 function registeredMcpTools(): string[] {
-  const src = readFileSync(join(ROOT, "src/mcp/catalog.ts"), "utf8");
-  return [
-    ...new Set([...src.matchAll(/name:\s*"([a-z0-9_]+)"/g)].map((m) => m[1]!)),
-  ]
-    .filter((n) => n !== "musememory")
-    .sort();
+  return [...new Set(MCP_TOOL_CATALOG.map((tool) => tool.name))].sort();
 }
 
 function countTestFiles(): number {

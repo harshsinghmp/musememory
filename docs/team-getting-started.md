@@ -45,8 +45,12 @@ Exactly **one machine or VM acts as the team host server**, owning `team.db` and
 On your shared internal server, VM, or developer bastion:
 
 ```bash
+# Current stable (v3.7.1, TS/Bun):
 bun add -g musememory@latest
 # or: npm install -g musememory@latest
+
+# Upcoming v4.x (Pure Blood standalone binary — zero Node/Bun required):
+# See ../blood/README.md and blood/install.sh
 ```
 
 ### Step 2.2: Launch the Team Server

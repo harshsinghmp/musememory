@@ -29,39 +29,35 @@ import { makeTempRoot, cleanup } from "./helpers.ts";
 
 const CATALOG_NAMES: string[] = MCP_TOOL_CATALOG.map((tool) => tool.name);
 
-/** Read-shaped tools: retrieval, listing, reporting. */
+/** Pure read-only tools (all 7 RO lean tools). */
 const READ_TOOLS = [
-  "search",
-  "memory_read",
-  "get_context",
-  "memory_recall",
-  "memory_adr_list",
-  "memory_claim_list",
-  "memory_source_list",
-  "memory_prompt_list",
-  "memory_freeze_list",
-  "muse_profile_list",
-  "memory_audit",
-  "muse_health",
+  "memory_context",
+  "memory_code_read",
+  "memory_knowledge_read",
+  "memory_state_read",
+  "memory_provenance_read",
+  "memory_verify",
+  "memory_sync_read",
 ] as const;
 
-/** Tools that can delete, forget, overwrite or prune stored state. */
-const DESTRUCTIVE_TOOLS = [
-  "memory_delete",
-  "memory_lifecycle", // `forget` verb
-  "memory_restore",
-  "memory_import", // overwrite: true
-  "memory_disconnect_pageindex",
-  "muse_reconcile_anchors",
+/** Non-destructive write tools (4 W lean tools). */
+const WRITE_TOOLS = [
+  "memory_capture",
+  "memory_lifecycle_write",
+  "memory_state_write",
+  "memory_ops_write",
 ] as const;
+
+/** Destructive tools (isolated in 1 DEST lean tool). */
+const DESTRUCTIVE_TOOLS = ["memory_destructive"] as const;
 
 describe("TOOL_ANNOTATIONS coverage", () => {
-  test("covers exactly the catalog's 130 tool names — no missing, no extra", () => {
+  test("covers exactly the catalog's 12 lean tool names — no missing, no extra", () => {
     const mapped = Object.keys(TOOL_ANNOTATIONS).sort();
     const catalog = [...CATALOG_NAMES].sort();
 
-    expect(mapped.length).toBe(130);
-    expect(catalog.length).toBe(130);
+    expect(mapped.length).toBe(12);
+    expect(catalog.length).toBe(12);
     expect(new Set(mapped).size).toBe(mapped.length); // no duplicate keys
     expect(mapped).toEqual(catalog);
     expect(mapped.filter((name) => !catalog.includes(name))).toEqual([]);
@@ -96,20 +92,6 @@ describe("classification", () => {
     }
   });
 
-  test("every tool whose name says delete/purge/forget/reset is destructive and not readOnly", () => {
-    const byName = CATALOG_NAMES.filter((name) => /(delete|purge|forget|reset)/.test(name));
-    // Guard the guard: the catalog does have delete-shaped names, so an empty
-    // match here would mean the regex silently stopped testing anything.
-    expect(byName.length).toBeGreaterThan(0);
-    for (const name of byName) {
-      expect({ name, destructive: TOOL_ANNOTATIONS[name]?.destructiveHint }).toEqual({
-        name,
-        destructive: true,
-      });
-      expect({ name, readOnly: TOOL_ANNOTATIONS[name]?.readOnlyHint }).toEqual({ name, readOnly: false });
-    }
-  });
-
   test("destructive tools are destructive and not readOnly", () => {
     for (const name of DESTRUCTIVE_TOOLS) {
       expect({ name, destructive: TOOL_ANNOTATIONS[name]?.destructiveHint }).toEqual({
@@ -120,10 +102,13 @@ describe("classification", () => {
     }
   });
 
-  test("save-style tools are idempotent, capture is not", () => {
-    // The catalog's "save" shapes: a set, a status transition, a replace.
-    for (const name of ["memory_settings_set", "memory_set_user_profile", "memory_confirm", "memory_core"]) {
-      expect({ name, idempotent: TOOL_ANNOTATIONS[name]?.idempotentHint }).toEqual({ name, idempotent: true });
+  test("write tools are non-destructive and not readOnly", () => {
+    for (const name of WRITE_TOOLS) {
+      expect({ name, readOnly: TOOL_ANNOTATIONS[name]?.readOnlyHint }).toEqual({ name, readOnly: false });
+      expect({ name, destructive: TOOL_ANNOTATIONS[name]?.destructiveHint }).toEqual({
+        name,
+        destructive: false,
+      });
     }
     expect(TOOL_ANNOTATIONS.memory_capture?.idempotentHint).toBe(false);
   });
@@ -185,7 +170,7 @@ describe("tools/list over the real server", () => {
 
   test("every advertised tool carries annotations", async () => {
     const { tools } = await client.listTools();
-    expect(tools.length).toBe(130);
+    expect(tools.length).toBe(12);
     const unannotated = tools.filter((tool) => tool.annotations === undefined).map((tool) => tool.name);
     expect(unannotated).toEqual([]);
     // …and they are the hints from the map, not a per-request invention.
@@ -201,13 +186,15 @@ describe("tools/list over the real server", () => {
     }
   });
 
-  test("the wire tells a read from a delete", async () => {
+  test("the wire tells a read from a destructive gate", async () => {
     const { tools } = await client.listTools();
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
 
-    expect(byName.get("memory_read")?.annotations?.readOnlyHint).toBe(true);
-    expect(byName.get("memory_read")?.annotations?.destructiveHint).toBe(false);
-    expect(byName.get("memory_delete")?.annotations?.readOnlyHint).toBe(false);
-    expect(byName.get("memory_delete")?.annotations?.destructiveHint).toBe(true);
+    expect(byName.get("memory_context")?.annotations?.readOnlyHint).toBe(true);
+    expect(byName.get("memory_context")?.annotations?.destructiveHint).toBe(false);
+    expect(byName.get("memory_capture")?.annotations?.readOnlyHint).toBe(false);
+    expect(byName.get("memory_capture")?.annotations?.destructiveHint).toBe(false);
+    expect(byName.get("memory_destructive")?.annotations?.readOnlyHint).toBe(false);
+    expect(byName.get("memory_destructive")?.annotations?.destructiveHint).toBe(true);
   });
 });

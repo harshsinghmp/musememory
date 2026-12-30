@@ -12,10 +12,11 @@ description: Pre-flight context and invariant grounding for AI coding agents. Re
 ## 🚀 Execution Workflow
 
 ### Step 1: Query Context & Constraints
-Call the `get_context` MCP tool (or run `memory context "<query>"`) using your current task objective or keyword domain:
+Call the `memory_context` MCP tool with `action: "session"` (or run `memory context "<query>"`) using your current task objective or keyword domain:
 
 ```json
 {
+  "action": "session",
   "query": "authentication JWT expiration and database pool configuration",
   "project": "my-project",
   "token_budget": 2000
@@ -43,7 +44,7 @@ The grounding response deterministically packages 3 critical layers in strict pr
 ## 🛡️ Invariant Rules for Agents
 
 - **Read Before Mutating**: Never edit code without first checking `CURRENT.md` and active constraints.
-- **Fail Fast on Missing Context**: If `get_context` reveals a conflicting historical decision, escalate or verify rather than blindly overriding.
+- **Fail Fast on Missing Context**: If `memory_context` reveals a conflicting historical decision, escalate or verify rather than blindly overriding.
 - **Tone Alignment**: Strictly mirror the persona defined in `USER.md`.
 
 ---

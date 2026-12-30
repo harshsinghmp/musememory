@@ -8,7 +8,8 @@ import { propose } from "../src/store.ts";
 import { setCurrent, updateSessionHandoff } from "../src/governor.ts";
 import { setCore } from "../src/core.ts";
 import { setUserProfile } from "../src/user.ts";
-import { STRUCTURED_OUTPUT_TOOLS } from "../src/mcp/output-schemas.ts";
+import { STRUCTURED_OUTPUT_TOOLS, TOOL_OUTPUT_SCHEMAS } from "../src/mcp/output-schemas.ts";
+import { LEAN_TOOL_DEFINITIONS } from "../src/mcp/lean-registry.ts";
 import { makeTempRoot, cleanup } from "./helpers.ts";
 import { join } from "node:path";
 
@@ -63,23 +64,29 @@ function toolByName(name: string): Tool {
 }
 
 /**
- * One representative call per covered tool, keyed by catalog name.
- *
- * `memory_read` needs a real id, so it is filled in by `beforeAll`. The keys are
- * asserted against `STRUCTURED_OUTPUT_TOOLS`, which is what makes "every tool
- * with an `outputSchema` is exercised" a test rather than a promise.
+ * One representative lean call per covered read action, keyed by its historical
+ * handler name (matching `STRUCTURED_OUTPUT_TOOLS` / `TOOL_OUTPUT_SCHEMAS`).
  */
-const COVERED_CALLS: Record<string, Record<string, unknown>> = {
-  search: { query: "structured tool results", limit: 5 },
-  memory_recall: { query: "structured tool results" },
-  get_context: { query: "structured tool results" },
-  muse_health: {},
-  memory_read: {},
-  graph_status: {},
-  memory_audit: { limit: 5 },
-  memory_lifecycle_status: {},
-  memory_roi: {},
+const COVERED_CALLS: Record<string, { tool: string; args: Record<string, unknown> }> = {
+  search: { tool: "memory_context", args: { action: "search", query: "structured tool results", limit: 5 } },
+  memory_recall: { tool: "memory_context", args: { action: "recall", query: "structured tool results" } },
+  get_context: { tool: "memory_context", args: { action: "session", query: "structured tool results" } },
+  muse_health: { tool: "memory_verify", args: { action: "health" } },
+  memory_read: { tool: "memory_context", args: { action: "read" } },
+  graph_status: { tool: "memory_code_read", args: { action: "graph_status" } },
+  memory_audit: { tool: "memory_verify", args: { action: "audit", limit: 5 } },
+  memory_lifecycle_status: { tool: "memory_context", args: { action: "lifecycle_status" } },
+  memory_roi: { tool: "memory_verify", args: { action: "roi" } },
 };
+
+function findLeanRoute(internalName: string): { tool: string; action: string } {
+  for (const def of LEAN_TOOL_DEFINITIONS) {
+    for (const [action, binding] of Object.entries(def.actions)) {
+      if (binding.internalName === internalName) return { tool: def.name, action };
+    }
+  }
+  throw new Error(`no lean route found for internal handler '${internalName}'`);
+}
 
 /** Validate a schema with ajv and fail with the validator's own errors. */
 function assertValid(schema: unknown, value: unknown, label: string): void {
@@ -90,31 +97,39 @@ function assertValid(schema: unknown, value: unknown, label: string): void {
 }
 
 /**
- * Call a covered tool and assert the three result invariants.
- * Returns the parsed payload so a test can make tool-specific assertions.
+ * Call a covered action through its lean tool and assert:
+ *   1. `describe` exposes the exact per-action `outputSchema`;
+ *   2. `structuredContent` validates against that schema via `ajv`;
+ *   3. `content[0].text` parses to the exact same object.
  */
 async function callStructured(
-  name: string,
-  args: Record<string, unknown>,
+  internalName: string,
+  extraArgs: Record<string, unknown>,
 ): Promise<{ structured: Record<string, unknown>; text: string }> {
-  const tool = toolByName(name);
-  expect(tool.outputSchema).toBeDefined();
+  const route = COVERED_CALLS[internalName]!;
+  const leanRoute = findLeanRoute(internalName);
+  const described = await client.callTool({
+    name: "memory_verify",
+    arguments: { action: "describe", tool: leanRoute.tool, sub_action: leanRoute.action },
+  });
+  expect(described.isError).toBeUndefined();
+  const describedPayload = JSON.parse((described.content as Array<{ text: string }>)[0]!.text);
+  expect(describedPayload.outputSchema).toEqual(TOOL_OUTPUT_SCHEMAS[internalName]);
 
-  const result = await client.callTool({ name, arguments: args });
+  const result = await client.callTool({ name: route.tool, arguments: { ...route.args, ...extraArgs } });
   expect(result.isError).toBeUndefined();
 
   const structured = result.structuredContent as Record<string, unknown> | undefined;
   expect(structured).toBeDefined();
 
-  // 1. The payload matches the schema the tool advertises on tools/list.
-  assertValid(tool.outputSchema, structured, `${name} structuredContent`);
+  // 1. The payload matches the action's registered outputSchema.
+  assertValid(describedPayload.outputSchema, structured, `${internalName} structuredContent`);
 
   // 2. The text channel is the same object, serialised exactly as before.
   const text = (result.content as Array<{ type: string; text: string }>)[0];
   expect(text.type).toBe("text");
   const parsed = JSON.parse(text.text);
   expect(parsed).toEqual(structured);
-  // Key-for-key and value-for-value, including anything JSON drops (undefined).
   expect(JSON.stringify(parsed)).toBe(JSON.stringify(structured));
 
   return { structured: structured!, text: text.text };
@@ -132,7 +147,7 @@ beforeAll(async () => {
     tags: ["mcp", "structured-content"],
   });
   seededId = entry.id;
-  COVERED_CALLS.memory_read = { id: seededId };
+  COVERED_CALLS.memory_read.args.id = seededId;
   propose(store, {
     content: "A second memory so retrieval pages have more than one candidate to rank.",
     project: "musememory",
@@ -161,8 +176,8 @@ afterAll(async () => {
   cleanup(root);
 });
 
-describe("#495: tools/list advertises outputSchema", () => {
-  test("every covered read tool carries an object schema", () => {
+describe("#495: lean multiplexed tools keep per-action outputSchema in describe", () => {
+  test("every covered read action keeps a strict object schema in TOOL_OUTPUT_SCHEMAS", () => {
     expect([...STRUCTURED_OUTPUT_TOOLS]).toEqual([
       "get_context",
       "graph_status",
@@ -175,59 +190,49 @@ describe("#495: tools/list advertises outputSchema", () => {
       "search",
     ]);
     for (const name of STRUCTURED_OUTPUT_TOOLS) {
-      const schema = toolByName(name).outputSchema as Record<string, unknown> | undefined;
+      const schema = TOOL_OUTPUT_SCHEMAS[name];
       expect(schema).toBeDefined();
       expect(schema!.type).toBe("object");
       expect(schema!.properties).toBeTypeOf("object");
       expect(Array.isArray(schema!.required)).toBe(true);
       if (name === "memory_read") {
-        // The one documented exception: this payload *is* the memory entry, so
-        // its root keeps the open entry rule (`additionalProperties: true`) with
-        // schema.json's required core, not a closed envelope.
         expect(schema!.additionalProperties).toBe(true);
         const required = schema!.required as string[];
         for (const core of ["id", "title", "content", "project", "status", "created_at", "updated_at"]) {
           expect(required).toContain(core);
         }
       } else {
-        // Every other envelope is closed: the handler owns every key it emits.
         expect(schema!.additionalProperties).toBe(false);
       }
     }
   });
 
-  test("no other tool advertises an outputSchema", () => {
-    const advertised = tools.filter((t) => t.outputSchema !== undefined).map((t) => t.name).sort();
-    expect(advertised).toEqual([...STRUCTURED_OUTPUT_TOOLS]);
-    // Controls on both sides of the read/write line stay text-only, including
-    // `memory_settings_get`, which is skipped on purpose (user-authored payload).
-    for (const control of ["memory_delete", "memory_capture", "memory_settings_get"]) {
+  test("multiplexed lean tools omit root outputSchema on tools/list", () => {
+    const advertised = tools.filter((t) => t.outputSchema !== undefined).map((t) => t.name);
+    expect(advertised).toEqual([]);
+    for (const control of ["memory_destructive", "memory_capture", "memory_state_read"]) {
       expect(toolByName(control).outputSchema).toBeUndefined();
     }
   });
 
-  test("every covered tool has a representative call", () => {
-    // Coverage is data: a schema with no call here fails, and so does a call for
-    // a tool that does not publish one.
+  test("every covered action has a representative lean call", () => {
     expect(Object.keys(COVERED_CALLS).sort()).toEqual([...STRUCTURED_OUTPUT_TOOLS]);
   });
 
   test("no covered schema accepts an empty object", () => {
-    // A schema that validates `{}` would make the call assertions vacuous.
     for (const name of STRUCTURED_OUTPUT_TOOLS) {
-      const validate = ajv.compile(toolByName(name).outputSchema as object);
+      const validate = ajv.compile(TOOL_OUTPUT_SCHEMAS[name] as object);
       expect(validate({})).toBe(false);
     }
   });
 
-  test("the served schema is the registry's schema", () => {
-    const search = toolByName("search").outputSchema as Record<string, unknown>;
+  test("the search schema keeps required fields and optional withheld", () => {
+    const search = TOOL_OUTPUT_SCHEMAS.search!;
     const required = search.required as string[];
     expect(required).toContain("results");
     expect(required).toContain("total_tokens_used");
     const properties = search.properties as Record<string, Record<string, unknown>>;
     expect(properties.results.type).toBe("array");
-    // The `at_time` branch omits `withheld`, so it must stay optional.
     expect(required).not.toContain("withheld");
   });
 });
@@ -279,12 +284,9 @@ describe("#495: calls return validated structuredContent", () => {
     expect(typeof structured.overall_score).toBe("number");
   });
 
-  test("every covered tool is exercised against the real server", async () => {
-    // The loop the requirement is about: for each tool that publishes a schema,
-    // `callStructured` proves tools/list advertises it, the payload validates
-    // with ajv, and the text channel parses to the same object.
+  test("every covered action is exercised against the real server", async () => {
     for (const name of STRUCTURED_OUTPUT_TOOLS) {
-      await callStructured(name, COVERED_CALLS[name]!);
+      await callStructured(name, {});
     }
   });
 
@@ -353,22 +355,21 @@ describe("#495: calls return validated structuredContent", () => {
 
 describe("#495: the error path stays a plain tool error", () => {
   test("memory_read of an unknown id is a plain tool error", async () => {
-    const tool = toolByName("memory_read");
-    expect(tool.outputSchema).toBeDefined();
-
-    const result = await client.callTool({ name: "memory_read", arguments: { id: "m_0_does_not_exist" } });
+    const result = await client.callTool({
+      name: "memory_context",
+      arguments: { action: "read", id: "m_0_does_not_exist" },
+    });
     expect(result.isError).toBe(true);
     expect(result.structuredContent).toBeUndefined();
     const text = (result.content as Array<{ type: string; text: string }>)[0];
     expect(text.text).toContain("no entry with id m_0_does_not_exist");
   });
 
-  test("a covered tool that fails returns isError with no structuredContent", async () => {
-    const tool = toolByName("muse_health");
-    expect(tool.outputSchema).toBeDefined();
-
-    // An unknown project is a loud tool error, not an empty report.
-    const result = await client.callTool({ name: "muse_health", arguments: { project: "no-such-project-xyz" } });
+  test("a covered action that fails returns isError with no structuredContent", async () => {
+    const result = await client.callTool({
+      name: "memory_verify",
+      arguments: { action: "health", project: "no-such-project-xyz" },
+    });
     expect(result.isError).toBe(true);
     expect(result.structuredContent).toBeUndefined();
     const text = (result.content as Array<{ type: string; text: string }>)[0];

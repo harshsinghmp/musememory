@@ -6,6 +6,7 @@ import { AGENT_REGISTRY } from "../src/agents/registry.ts";
 import { PROFILE_TOOL_DEFINITIONS } from "../src/orchestrator/profiles.ts";
 import { PROVIDER_DEFINITIONS } from "../src/migrator/detect.ts";
 import { SECRET_RULES } from "../src/secrets.ts";
+import { MCP_TOOL_CATALOG } from "../src/mcp/catalog.ts";
 
 /**
  * T-NEW: Published-claim integrity.
@@ -31,10 +32,7 @@ const claims = JSON.parse(readFileSync(join(ROOT, "claims.json"), "utf8"));
 const toolMatrix = JSON.parse(readFileSync(join(ROOT, "docs/mcp-tool-matrix.json"), "utf8"));
 
 function registeredToolNames(): Set<string> {
-  const src = readFileSync(join(ROOT, "src/mcp/catalog.ts"), "utf8");
-  return new Set(
-    [...src.matchAll(/name:\s*"([a-z0-9_]+)"/g)].map((m) => m[1]!).filter((n) => n !== "musememory"),
-  );
+  return new Set(MCP_TOOL_CATALOG.map((tool) => tool.name));
 }
 
 describe("Published-claim integrity", () => {
@@ -106,7 +104,8 @@ describe("Published-claim integrity", () => {
       { pattern: /45\+\s+credential/i, because: "there are 8 credential rule families, not 45+" },
       { pattern: /\b69\s+tools\b/i, because: "there are 112 MCP tools, not 69" },
       { pattern: /\b61\s+Tools\b/i, because: "there are 112 MCP tools, not 61" },
-      { pattern: /6\s+task[- ]focused\s+profiles/i, because: "there are 7 profiles (core, coding, debugging, review, architecture, maintenance, full)" },
+      { pattern: /6\s+task[- ]focused\s+profiles/i, because: "there are 3 lean profiles (readonly, core, full)" },
+      { pattern: /7\s+task[- ]focused\s+profiles/i, because: "there are 3 lean profiles (readonly, core, full)" },
       { pattern: /\b29\s+(?:external\s+)?memory\s+(?:formats?|engines?)/i, because: "there are 30 import formats, not 29" },
       { pattern: /29\s+Engines/i, because: "there are 30 import formats, not 29" },
     ];
@@ -204,7 +203,9 @@ describe("Published-claim integrity", () => {
     // (memory_capture_negative, memory_promote_scope, profile_list,
     // memory_search, memory_propose, memory_conflicts) — a hallucination
     // generator for any agent that trusted it.
-    const agentDocs = [".agents/context/product.md", "docs/agent-reference.md"];
+    // `.agents/context/product.md` is local-only history guarded by CI
+    // `agent-context-guard`; keep this check on shipped `docs/agent-reference.md`.
+    const agentDocs = ["docs/agent-reference.md"];
 
     for (const file of agentDocs) {
       it(`${file} references only registered MCP tools`, () => {

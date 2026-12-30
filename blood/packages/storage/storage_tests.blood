@@ -1,0 +1,204 @@
+namespace muse.storage
+
+test "storage: msgpack hot record round-trips without YAML mirror overhead" {
+    let rec = muse.core.MemoryRecord {
+        id: "m_1001_alpha",
+        title: "POSIX ACL invariant",
+        content: "Pre-create SQLite files with 0o666 so default:mask::rwx is preserved.",
+        project: "musememory",
+        mem_type: "decision",
+        status: "confirmed",
+        tags: "acl sqlite",
+        decay_score: 0.92,
+        data_json: "{\"salience\":0.95}",
+        created_at: "2026-12-29T10:00:00Z",
+        updated_at: "2026-12-29T10:05:00Z",
+        content_hash: .Some("abc123def456"),
+    }
+    let encoded = encode_record_msgpack(rec)?
+    assert encoded.len() > 0
+    let decoded = decode_record_msgpack(encoded.view_of())?
+    assert decoded.id == "m_1001_alpha"
+    assert decoded.title == "POSIX ACL invariant"
+    assert decoded.project == "musememory"
+    assert decoded.status == "confirmed"
+    assert decoded.tags == "acl sqlite"
+    assert decoded.content_hash == .Some("abc123def456")
+}
+
+priv fn roundtrip_native_fts(db_path: str)
+    needs { std.sys.Fs }
+    fails { bsqlite.Error, std.sys.IoError }
+{
+    let db = open_native_rw_db(db_path)?
+    let res = try {
+        let r1 = muse.core.MemoryRecord {
+            id: "m_wal",
+            title: "SQLite WAL concurrency",
+            content: "Always enable WAL mode and busy_timeout for multi-agent stores.",
+            project: "musememory",
+            mem_type: "pattern",
+            status: "confirmed",
+            tags: "sqlite wal",
+            created_at: "2026-12-29T00:00:00Z",
+            updated_at: "2026-12-29T00:00:00Z",
+            content_hash: .Some("hash_wal"),
+        }
+        let r2 = muse.core.MemoryRecord {
+            id: "m_theme",
+            title: "Website accent token",
+            content: "Use high-contrast amber accent tokens.",
+            project: "musememory",
+            mem_type: "decision",
+            status: "confirmed",
+            tags: "ui css",
+            created_at: "2026-12-29T00:00:00Z",
+            updated_at: "2026-12-29T00:00:00Z",
+            content_hash: .Some("hash_theme"),
+        }
+        upsert_memory(mut db, r1)?
+        upsert_memory(mut db, r2)?
+        let indexed = rebuild_fts(mut db)?
+        assert indexed == 2
+        let hits = search_fts(mut db, "concurrency", 5)?
+        assert hits.len() == 1
+        assert hits[0].id == "m_wal"
+        let counts = read_table_counts(mut db)?
+        assert counts.memories == 2
+    }
+    db.close()
+    res?
+}
+
+test "storage: native v1 DB initializes, preserves WAL, and searches FTS5 without UNINDEXED" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("muse-p1-native-")?
+        let db_path = std.path.join(tmp.path(), "memory.blood.db")
+        let err_msg = try {
+            roundtrip_native_fts(db_path)?
+            ""
+        } catch {
+            std.sys.IoError { path, kind } => "io: $path $kind"
+            e => "db: ${bsqlite.error_text(e)}"
+        }
+        tmp.close()?
+        if !err_msg.is_empty() {
+            dbg(err_msg)
+            assert false
+        }
+    }
+}
+
+priv fn seed_legacy_v11_fixture(legacy_db: str)
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let db = bsqlite.Database.open_rw(legacy_db)?
+    let res = try {
+        let _ = db.exec(
+            """
+            CREATE TABLE memories (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                content TEXT NOT NULL,
+                project TEXT NOT NULL,
+                type TEXT NOT NULL,
+                status TEXT NOT NULL,
+                salience REAL,
+                reinforcement INTEGER,
+                session_id TEXT,
+                due_at TEXT,
+                expires_at TEXT,
+                valid_from TEXT,
+                valid_to TEXT,
+                valid_to_exact INTEGER DEFAULT 0,
+                src_ts TEXT,
+                linked_memory_ids TEXT,
+                supersedes_id TEXT,
+                conflicts_with_id TEXT,
+                mem_path TEXT,
+                last_accessed_at TEXT,
+                access_count INTEGER,
+                decay_score REAL DEFAULT 1.0,
+                data TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                deleted_at TEXT,
+                deleted_by TEXT,
+                idempotency_key TEXT,
+                content_hash TEXT
+            )
+            """,
+        )?
+        let _ = db.exec("CREATE TABLE cases (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, memory_ids TEXT NOT NULL DEFAULT '[]', observations TEXT NOT NULL, conclusion TEXT NOT NULL, unresolved TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)")?
+        let _ = db.exec("CREATE TABLE conflicts (id TEXT PRIMARY KEY, memory_a_id TEXT NOT NULL, memory_b_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', conflict_type TEXT NOT NULL, confidence REAL DEFAULT 1.0, reason TEXT, detected_at TEXT NOT NULL, resolved_at TEXT, resolution_strategy TEXT, resolved_by TEXT, data TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)")?
+        let _ = db.exec("CREATE TABLE context_originals (handle TEXT PRIMARY KEY, content_hash TEXT NOT NULL, bytes INTEGER NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, renewed_at TEXT NOT NULL, project TEXT, source TEXT NOT NULL, shown TEXT, secret INTEGER NOT NULL DEFAULT 0, contract_level INTEGER NOT NULL DEFAULT 1, contract TEXT, note TEXT, content TEXT, content_path TEXT)")?
+        let _ = db.exec("CREATE TABLE contradiction_flags (id INTEGER PRIMARY KEY AUTOINCREMENT, id_a TEXT NOT NULL, id_b TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', shared_terms TEXT NOT NULL DEFAULT '[]', negation_differs INTEGER NOT NULL DEFAULT 0, reason TEXT NOT NULL, created_at TEXT NOT NULL, reviewed_at TEXT, UNIQUE(id_a, id_b))")?
+        let _ = db.exec("CREATE TABLE embed_pipeline (fingerprint TEXT PRIMARY KEY, model TEXT NOT NULL, dims INTEGER NOT NULL, endpoint TEXT NOT NULL, updated_at TEXT NOT NULL)")?
+        let _ = db.exec("CREATE TABLE fact_provenance (id TEXT PRIMARY KEY, memory_id TEXT NOT NULL, entity TEXT NOT NULL, relation TEXT NOT NULL, target TEXT NOT NULL, scope TEXT NOT NULL DEFAULT 'global', source TEXT, session_id TEXT, confidence REAL DEFAULT 1.0, data TEXT, created_at TEXT NOT NULL, valid_from TEXT, valid_to TEXT)")?
+        let _ = db.exec("CREATE TABLE knowledge_statements (id INTEGER PRIMARY KEY AUTOINCREMENT, memory_id TEXT NOT NULL, project TEXT NOT NULL, source_platform TEXT NOT NULL, ingestion_method TEXT NOT NULL, source_hash TEXT NOT NULL, statement TEXT NOT NULL, masked_excerpt TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'proposed', sensitivity TEXT, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, reviewed_at TEXT, updated_at TEXT NOT NULL, UNIQUE(memory_id, source_hash))")?
+        let _ = db.exec("CREATE TABLE memory_embeddings (id TEXT PRIMARY KEY, vector BLOB NOT NULL, dims INTEGER NOT NULL)")?
+        let _ = db.exec("CREATE TABLE outbox (id TEXT PRIMARY KEY, entry_id TEXT NOT NULL, operation TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL, idempotency_key TEXT, auto_replay INTEGER NOT NULL DEFAULT 1, attempts INTEGER NOT NULL DEFAULT 0, last_attempt_at TEXT, locked_at TEXT, error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)")?
+        let _ = db.exec("INSERT INTO memories (id, title, content, project, type, status, data, created_at, updated_at, content_hash) VALUES ('m_1', 'Upgrade test', 'Migrated zero-loss memory', 'alpha', 'fact', 'confirmed', '{}', '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z', 'h_alpha_1')")?
+        let _ = db.exec("INSERT INTO memories (id, title, content, project, type, status, data, created_at, updated_at, content_hash) VALUES ('m_2', 'Tombstone check', 'Archived lesson preserved', 'alpha', 'pitfall', 'archived', '{}', '2026-12-21T00:00:00Z', '2026-12-21T00:00:00Z', 'h_alpha_2')")?
+        let _ = db.exec("INSERT INTO context_originals (handle, content_hash, bytes, created_at, expires_at, renewed_at, project, source, secret, contract_level) VALUES ('orig_1', 'oh_1', 42, '2026-12-20T00:00:00Z', '2027-01-20T00:00:00Z', '2026-12-20T00:00:00Z', 'alpha', 'test', 0, 1)")?
+        let _ = db.query("PRAGMA user_version = 11")?
+    }
+    db.close()
+    res?
+}
+
+priv fn run_migration_roundtrip(tmp_path: str)
+    needs { std.sys.Fs, muse.security.OpenSslSys }
+    fails { bsqlite.Error, std.sys.IoError, std.Malformed }
+{
+    let mem_dir = std.path.join(tmp_path, ".memory")
+    muse.security.ensure_shared_dir(mem_dir)?
+    muse.security.write_shared_text(std.path.join(mem_dir, "CURRENT.md"), "# Active Constraints\n- Zero loss")?
+    let legacy_db = std.path.join(mem_dir, "memory.db")
+    muse.security.ensure_shared_file(legacy_db)?
+    seed_legacy_v11_fixture(legacy_db)?
+
+    let report = migrate_v11_store(mem_dir, "20261229T120000Z", "memory.blood.db")?
+    assert report.parity.passed
+    assert report.parity.source_version == 11
+    assert report.parity.target_version == muse.core.BLOOD_SCHEMA_VERSION
+    assert report.parity.source_counts.memories == 2
+    assert report.parity.target_counts.memories == 2
+    assert report.parity.source_counts.context_originals == 1
+    assert report.parity.target_counts.context_originals == 1
+    assert report.parity.missing_hashes == 0
+    assert report.parity.extra_hashes == 0
+    assert report.fts_indexed == 2
+    assert report.backup_files >= 2
+    assert std.sys.Fs.exists(std.path.join(report.backup_dir, "MANIFEST.sha256"))?
+    assert std.sys.Fs.exists(report.target_db_path)?
+
+    let migrated = open_ro_db(report.target_db_path)?
+    let hits = try search_fts(mut migrated, "loss", 5)
+    migrated.close()
+    let fts_hits = hits?
+    assert fts_hits.len() == 1
+    assert fts_hits[0].id == "m_1"
+}
+
+test "storage: migrate_v11_store backs up, verifies zero-loss parity, and rebuilds FTS5" {
+    provide { std.sys.Host } {
+        provide { muse.security.OpenSslSys } {
+            let tmp = std.r#test.TempDir.with_prefix("muse-p1-migrate-")?
+            let err_msg = try {
+                run_migration_roundtrip(tmp.path())?
+                ""
+            } catch {
+                std.sys.IoError { path, kind } => "io: $path $kind"
+                std.Malformed { .. } => "std.Malformed"
+                e => "db: ${bsqlite.error_text(e)}"
+            }
+            tmp.close()?
+            if !err_msg.is_empty() {
+                dbg(err_msg)
+                assert false
+            }
+        }
+    }
+}

@@ -1,8 +1,10 @@
+use crate::cli::resolve_cli_bin;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -22,19 +24,22 @@ pub struct ProjectItem {
     pub memory_count: usize,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RawRegistry {
-    projects: Option<Vec<RawProjectEntry>>,
+pub(crate) struct RawRegistry {
+    #[serde(default)]
+    pub(crate) version: Option<u32>,
+    #[serde(default)]
+    pub(crate) projects: Option<Vec<RawProjectEntry>>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RawProjectEntry {
-    name: Option<String>,
-    path: Option<String>,
-    memory_dir: Option<String>,
-    scope: Option<String>,
+pub(crate) struct RawProjectEntry {
+    pub(crate) name: Option<String>,
+    pub(crate) path: Option<String>,
+    pub(crate) memory_dir: Option<String>,
+    pub(crate) scope: Option<String>,
 }
 
 /// Resolve registry path matching `src/projects/registry.ts`:
@@ -75,29 +80,38 @@ pub fn resolve_registry_path() -> PathBuf {
     )
 }
 
-/// Read-only store inspection matching `inspectProjectStore`:
-/// - Never creates `.memory/` or opens SQLite.
-/// - Never follows symlinks when checking the store directory or counting `.yaml`/`.yml` files.
-pub fn inspect_project_store(memory_dir: &Path) -> (ProjectStatus, usize) {
-    let Ok(mem_meta) = fs::symlink_metadata(memory_dir) else {
-        return (ProjectStatus::Missing, 0);
-    };
-    if !mem_meta.file_type().is_dir() {
-        return (ProjectStatus::Missing, 0);
-    }
+/// Parse `memoryCount` from `musememory doctor <memory_dir> --json` output.
+pub fn parse_doctor_memory_count(raw_json: &str) -> Option<usize> {
+    let val: serde_json::Value = serde_json::from_str(raw_json).ok()?;
+    let n = val.get("memoryCount")?.as_u64()?;
+    usize::try_from(n).ok()
+}
 
+fn query_db_memory_count_readonly(memory_dir: &Path) -> Option<usize> {
+    let bin = resolve_cli_bin().ok()?;
+    let dir_str = memory_dir.to_str()?;
+    let output = Command::new(bin)
+        .args(["doctor", dir_str, "--json"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    parse_doctor_memory_count(&stdout)
+}
+
+fn count_legacy_yaml_files(memory_dir: &Path) -> usize {
     let memories_dir = memory_dir.join("memories");
     let Ok(memories_meta) = fs::symlink_metadata(&memories_dir) else {
-        return (ProjectStatus::Ready, 0);
+        return 0;
     };
     if !memories_meta.file_type().is_dir() {
-        return (ProjectStatus::Ready, 0);
+        return 0;
     }
-
     let Ok(entries) = fs::read_dir(&memories_dir) else {
-        return (ProjectStatus::Ready, 0);
+        return 0;
     };
-
     let mut count = 0usize;
     for entry in entries.flatten() {
         let Ok(ft) = entry.file_type() else {
@@ -115,8 +129,34 @@ pub fn inspect_project_store(memory_dir: &Path) -> (ProjectStatus, usize) {
             count += 1;
         }
     }
+    count
+}
 
-    (ProjectStatus::Ready, count)
+/// Read-only store inspection:
+/// - Never creates `.memory/` or mutates SQLite / POSIX ACL masks.
+/// - Never follows symlinks when checking store directories or DB/YAML files.
+/// - Reads `memoryCount` via `musememory doctor <memory_dir> --json` for Blood-native
+///   `memory.blood.db` or legacy `memory.db`, falling back to `.yaml`/`.yml` counts.
+pub fn inspect_project_store(memory_dir: &Path) -> (ProjectStatus, usize) {
+    let Ok(mem_meta) = fs::symlink_metadata(memory_dir) else {
+        return (ProjectStatus::Missing, 0);
+    };
+    if !mem_meta.file_type().is_dir() {
+        return (ProjectStatus::Missing, 0);
+    }
+
+    let has_db = ["memory.blood.db", "memory.db"].iter().any(|name| {
+        fs::symlink_metadata(memory_dir.join(name))
+            .map(|m| m.file_type().is_file())
+            .unwrap_or(false)
+    });
+    if has_db {
+        if let Some(count) = query_db_memory_count_readonly(memory_dir) {
+            return (ProjectStatus::Ready, count);
+        }
+    }
+
+    (ProjectStatus::Ready, count_legacy_yaml_files(memory_dir))
 }
 
 /// Parse `~/.config/musememory/projects.json`, treating malformed JSON as empty,
@@ -208,6 +248,29 @@ mod tests {
         assert!(parse_registry_json("{not valid json").is_empty());
         assert!(parse_registry_json("{\"version\":1}").is_empty());
         assert!(parse_registry_json("[]").is_empty());
+    }
+
+    #[test]
+    fn parses_blood_doctor_memory_count() {
+        assert_eq!(
+            parse_doctor_memory_count(r#"{"healthy":true,"schemaVersion":1001,"memoryCount":42}"#),
+            Some(42)
+        );
+        assert_eq!(parse_doctor_memory_count(r#"{"healthy":true}"#), None);
+        assert_eq!(parse_doctor_memory_count("not-json"), None);
+    }
+
+    #[test]
+    fn detects_blood_native_db_store_as_ready() {
+        let tmp = make_temp_dir("blood-db");
+        let mem_dir = tmp.join(".memory");
+        fs::create_dir_all(&mem_dir).unwrap();
+        File::create(mem_dir.join("memory.blood.db")).unwrap();
+
+        let (status, _count) = inspect_project_store(&mem_dir);
+        assert_eq!(status, ProjectStatus::Ready);
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]

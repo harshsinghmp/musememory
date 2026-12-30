@@ -331,12 +331,12 @@ describe("R14: Cross-Agent Knowledge Sync & P2P Gossip Protocol", () => {
       const server = createServer(tmpRootA, "full");
       const callHandler = (server as any)._requestHandlers.get("tools/call");
 
-      // 1. Test muse_sync_broadcast
+      // 1. Test muse_sync_broadcast -> memory_sync_read(action="broadcast")
       const broadcastRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "muse_sync_broadcast",
-          arguments: { dir: tmpRootA, agent_id: "agent_mcp_test" },
+          name: "memory_sync_read",
+          arguments: { action: "broadcast", dir: tmpRootA, agent_id: "agent_mcp_test" },
         },
       });
       expect(broadcastRes.isError).toBeFalsy();
@@ -344,24 +344,24 @@ describe("R14: Cross-Agent Knowledge Sync & P2P Gossip Protocol", () => {
       expect(packet.protocol_version).toBe("2.0.0");
       expect(packet.sender_id).toBe("agent_mcp_test");
 
-      // 2. Test muse_sync_status
+      // 2. Test muse_sync_status -> memory_sync_read(action="status")
       const statusRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "muse_sync_status",
-          arguments: { dir: tmpRootA },
+          name: "memory_sync_read",
+          arguments: { action: "status", dir: tmpRootA },
         },
       });
       expect(statusRes.isError).toBeFalsy();
       const status = JSON.parse(statusRes.content[0].text);
       expect(status.local_agent_id).toBeDefined();
 
-      // 3. Test muse_sync_pool
+      // 3. Test muse_sync_pool -> memory_ops_write(action="sync_pool")
       const poolRes = await callHandler({
         method: "tools/call",
         params: {
-          name: "muse_sync_pool",
-          arguments: { dir: tmpRootA, pool_dir: sharedPoolDir, agent_id: "agent_pool_test" },
+          name: "memory_ops_write",
+          arguments: { action: "sync_pool", dir: tmpRootA, pool_dir: sharedPoolDir, agent_id: "agent_pool_test" },
         },
       });
       expect(poolRes.isError).toBeFalsy();

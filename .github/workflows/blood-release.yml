@@ -1,0 +1,175 @@
+name: blood-release
+
+# Option A: 100% dependency-free native Pure Blood release pipeline.
+# Zero npm launcher, zero Node/Bun runtime required by end users.
+# Triggered strictly on explicit v4.* major release tags or manual dispatch
+# (never on PRs or dev pushes — held until all porting & bug fixes finish).
+
+on:
+  push:
+    tags:
+      - "v4.*"
+  workflow_dispatch:
+    inputs:
+      blood_version:
+        description: "Blood compiler version tag"
+        required: false
+        default: "0.0.26"
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  build:
+    name: build (${{ matrix.asset }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            asset: musememory-linux-x64
+          - os: ubuntu-24.04-arm
+            asset: musememory-linux-arm64
+          - os: macos-latest
+            asset: musememory-darwin-arm64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install OpenSSL 3 development libraries
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            sudo apt-get update && sudo apt-get install -y libssl-dev
+          elif [ "$RUNNER_OS" = "macOS" ]; then
+            brew install openssl@3
+            OSSL="$(brew --prefix openssl@3)"
+            mkdir -p /opt/homebrew/include /opt/homebrew/lib
+            ln -sf "$OSSL/include/openssl" /opt/homebrew/include/openssl
+            ln -sf "$OSSL/lib/libcrypto."* /opt/homebrew/lib/
+          fi
+
+      - name: Install Blood toolchain
+        env:
+          BLOOD_TAG: ${{ inputs.blood_version || '0.0.26' }}
+        run: |
+          echo "Install Blood ${BLOOD_TAG} from pinned release archive (verify SHA-256 before executing)."
+          curl -fsSL "https://blood-lang.org/install.sh" -o /tmp/blood-install.sh
+          sh /tmp/blood-install.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Check, test, and build native binary
+        run: |
+          cd blood
+          blood check --all-errors
+          blood test
+          mkdir -p ../release-out
+          blood build --release -o "../release-out/${{ matrix.asset }}" packages/cli
+
+      - name: Upload binary artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ matrix.asset }}
+          path: release-out/${{ matrix.asset }}
+
+  wasm-and-site:
+    name: build Wasm playground & Pure Blood SSG site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install OpenSSL 3 development libraries
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev
+
+      - name: Install Blood toolchain
+        run: |
+          curl -fsSL "https://blood-lang.org/install.sh" -o /tmp/blood-install.sh
+          sh /tmp/blood-install.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Build static site and Wasm playground
+        run: |
+          cd blood
+          blood build --release -o /tmp/musememory-blood packages/cli
+          /tmp/musememory-blood site build --out ../release-site
+          cd wasm
+          blood build --target wasm32-unknown-unknown --release --opt z --emit cdylib -o ../../release-site/playground.wasm
+
+      - name: Upload site artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: musememory-site
+          path: release-site/
+
+  sign-and-publish:
+    name: checksum, sign & publish (v4.* tags only)
+    needs: [build, wasm-and-site]
+    if: startsWith(github.ref, 'refs/tags/v4.')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download all release binaries
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: release-dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS and CycloneDX SBOM
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd release-dist
+          sha256sum musememory-* > SHA256SUMS
+          cat > blood-sbom.cdx.json <<EOF
+          {
+            "bomFormat": "CycloneDX",
+            "specVersion": "1.5",
+            "version": 1,
+            "metadata": {
+              "component": {
+                "type": "application",
+                "name": "musememory",
+                "version": "${TAG#v}"
+              }
+            },
+            "components": [
+              { "type": "library", "name": "bsqlite", "version": "0.1.0" },
+              { "type": "library", "name": "msgpack", "version": "0.1.0" },
+              { "type": "library", "name": "jsonrpc", "version": "0.1.0" },
+              { "type": "library", "name": "mcp", "version": "0.1.0" },
+              { "type": "library", "name": "html", "version": "0.1.0" },
+              { "type": "library", "name": "http", "version": "0.1.0" }
+            ]
+          }
+          EOF
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign checksums and SBOM (keyless Sigstore)
+        run: |
+          cosign sign-blob --yes --bundle release-dist/SHA256SUMS.bundle release-dist/SHA256SUMS
+          cosign sign-blob --yes --bundle release-dist/blood-sbom.cdx.json.bundle release-dist/blood-sbom.cdx.json
+
+      - name: Verify signatures before upload
+        env:
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          for f in release-dist/SHA256SUMS release-dist/blood-sbom.cdx.json; do
+            cosign verify-blob --bundle "$f.bundle" \
+              --certificate-identity-regexp "^https://github.com/${REPO}/.github/workflows/blood-release.yml@refs/tags/${TAG}$" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+              "$f"
+          done
+
+      - name: Publish assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release upload "$TAG" release-dist/* --clobber

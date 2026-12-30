@@ -65,6 +65,7 @@ const EXEMPT_PREFIXES = [
 const FUNCTIONAL_PROVIDER_FILES = new Set([
   "src/migrator/engine.ts",
   "src/mcp/catalog.ts",
+  "src/mcp/action-catalog.ts",
 ]);
 
 const COMPETITOR_URL_RE =

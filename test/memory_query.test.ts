@@ -228,15 +228,15 @@ describe("T-604: memory_query execution, shortcuts, forgiving names, and read-on
 
   test("memory_query MCP tool is annotated read-only and routed through dispatch", async () => {
     const { root, memoryDir, store } = setupStore();
-    expect(TOOL_ANNOTATIONS.memory_query?.readOnlyHint).toBe(true);
+    expect(TOOL_ANNOTATIONS.memory_context?.readOnlyHint).toBe(true);
     const handle = putOriginal(store, {
       text: JSON.stringify([{ id: "m1", status: "ok" }]),
       source: "test",
     }).handle!;
     const res = await dispatchToolCall(
-      { handle, sql: "count" },
+      { action: "query", handle, sql: "count" },
       {
-        name: "memory_query",
+        name: "memory_context",
         activeStore: store,
         activeMemoryDir: memoryDir,
         activeRoot: root,

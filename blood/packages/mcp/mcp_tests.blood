@@ -1,0 +1,169 @@
+namespace muse.mcp
+
+priv fn init_session_for_test(ctx: ServerContext) -> mcp.Session
+    needs { std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys }
+    fails { mcp.Error, std.Malformed }
+{
+    let session = create_session(ctx)?
+    let init_req = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"test\",\"version\":\"1.0\"}}}"
+    let out1 = handle_message(mut session, ctx, std.bytes.of_str(init_req))?
+    assert out1.len() == 1
+    assert out1[0].contains("\"name\":\"musememory\"")
+    let _ = handle_message(mut session, ctx, std.bytes.of_str("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"))?
+    session
+}
+
+test "mcp: catalog serves exact 12/11/7 tools by profile with openWorldHint false" {
+    let ro = build_catalog(.ReadOnly, .Full)?
+    let core = build_catalog(.Core, .Full)?
+    let full = build_catalog(.Full, .Full)?
+    assert ro.tools().len() == 7
+    assert core.tools().len() == 11
+    assert full.tools().len() == 12
+    for t in full.tools() {
+        assert t.annotations is .Some(a) && a.open_world_hint == .Some(false)
+    }
+    let lazy_cat = build_catalog(.Full, .Lazy)?
+    assert lazy_cat.tools().len() == 12
+    assert lazy_cat.tools()[0].input_schema.as_str() == "{\"type\":\"object\",\"properties\":{}}"
+    assert legacy_profile_hint("coding") == .Some("core")
+    assert legacy_profile_hint("review") == .Some("readonly")
+    assert legacy_profile_hint("core") is .None
+}
+
+test "mcp: describe_lean_tool returns per-tool and per-action schemas" {
+    let tool_json = describe_lean_tool("memory_context", .None)
+    assert tool_json is .Some(j) && j.contains("\"safety\":\"RO\"") && j.contains("\"search\"")
+    let sub_json = describe_lean_tool("memory_capture", .Some("entry"))
+    assert sub_json is .Some(j) && j.contains("\"title\"") && j.contains("\"content\"")
+    assert describe_lean_tool("memory_context", .Some("nonexistent")) is .None
+}
+
+test "mcp: HTTP guards enforce origin deny-by-default, host allowlist, and constant-time bearer auth" {
+    assert is_loopback_host("127.0.0.1:3000")
+    assert is_loopback_host("[::1]:8080")
+    assert !is_loopback_host("0.0.0.0:3000")
+
+    assert validate_origin(.None, []).allowed
+    let blocked = validate_origin(.Some("https://evil.example"), ["https://ok.local"])
+    assert !blocked.allowed && blocked.status == 403
+    let ok_origin = validate_origin(.Some("https://ok.local"), ["https://ok.local"])
+    assert ok_origin.allowed && ok_origin.allow_origin == .Some("https://ok.local")
+
+    assert validate_host(.Some("127.0.0.1:3000"), ["127.0.0.1:3000"])
+    assert !validate_host(.Some("rebind.evil"), ["127.0.0.1:3000"])
+
+    let tokens: [PeerToken; 2] = [
+        PeerToken { peer_id: "alice", token: "tok_alpha_secret" },
+        PeerToken { peer_id: "bob", token: "tok_bravo_secret" },
+    ]
+    provide { muse.security.OpenSslSys } {
+        let auth_ok = validate_bearer_auth(.Some("Bearer tok_bravo_secret"), tokens, "0.0.0.0", BindAuthPolicy { require_auth: true, allow_insecure_bind: false })
+        assert auth_ok.authenticated && auth_ok.peer_id == .Some("bob")
+        let auth_bad = validate_bearer_auth(.Some("Bearer wrong"), tokens, "0.0.0.0", BindAuthPolicy { require_auth: true, allow_insecure_bind: false })
+        assert !auth_bad.authenticated && auth_bad.status == 401
+        let no_tok_public = validate_bearer_auth(.None, [], "0.0.0.0", BindAuthPolicy {})
+        assert !no_tok_public.authenticated && no_tok_public.status == 401
+        let loopback_open = validate_bearer_auth(.None, [], "127.0.0.1", BindAuthPolicy {})
+        assert loopback_open.authenticated
+    }
+}
+
+test "mcp: read-only SQL guard rejects writes and stacked statements" {
+    assert is_read_only_sql("SELECT id, title FROM memories LIMIT 5")
+    assert is_read_only_sql("WITH cte AS (SELECT 1) SELECT * FROM cte")
+    assert !is_read_only_sql("DELETE FROM memories")
+    assert !is_read_only_sql("SELECT 1; DROP TABLE memories")
+    assert !is_read_only_sql("PRAGMA user_version = 99")
+}
+
+priv fn run_end_to_end(root: str)
+    needs { std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys }
+    fails { mcp.Error, std.Malformed }
+{
+    let ctx = ServerContext {
+        project_dir: root.clone(),
+        profile: .Full,
+        description_mode: .Full,
+    }
+    let session = init_session_for_test(ctx)?
+
+    // 1. tools/list returns all 12 lean tools
+    let list_out = handle_message(mut session, ctx, std.bytes.of_str("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}"))?
+    assert list_out.len() == 1
+    assert list_out[0].contains("\"memory_context\"")
+    assert list_out[0].contains("\"memory_destructive\"")
+
+    // 2. Vibeguard blocks secret capture fail-closed
+    let secret_call = "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"memory_capture\",\"arguments\":{\"action\":\"entry\",\"title\":\"Bad\",\"content\":\"token=sk-proj-1234567890abcdefghijklmnop\"}}}"
+    let secret_out = handle_message(mut session, ctx, std.bytes.of_str(secret_call))?
+    assert secret_out[0].contains("Vibeguard blocked write")
+    assert secret_out[0].contains("\"isError\":true")
+
+    // 3. Valid capture writes to Blood v1 DB and rebuilds FTS5
+    let cap_call = "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"memory_capture\",\"arguments\":{\"action\":\"entry\",\"title\":\"WAL mode\",\"content\":\"Always enable WAL mode for shared sqlite stores\",\"project\":\"demo\"}}}"
+    let cap_out = handle_message(mut session, ctx, std.bytes.of_str(cap_call))?
+    assert cap_out[0].contains("Captured memory")
+    assert cap_out[0].contains("structuredContent")
+
+    // 4. Search finds the captured memory with structuredContent
+    let search_call = "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"memory_context\",\"arguments\":{\"action\":\"search\",\"query\":\"WAL sqlite\"}}}"
+    let search_out = handle_message(mut session, ctx, std.bytes.of_str(search_call))?
+    assert search_out[0].contains("WAL mode")
+    assert search_out[0].contains("\"abstained\":false")
+
+    // 5. State write & read roundtrip
+    let sw_call = "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"memory_state_write\",\"arguments\":{\"action\":\"current\",\"text\":\"Never chmod ACL stores\"}}}"
+    let sw_out = handle_message(mut session, ctx, std.bytes.of_str(sw_call))?
+    assert sw_out[0].contains("Updated CURRENT.md")
+
+    let sr_call = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"memory_state_read\",\"arguments\":{\"action\":\"current\"}}}"
+    let sr_out = handle_message(mut session, ctx, std.bytes.of_str(sr_call))?
+    assert sr_out[0].contains("Never chmod ACL stores")
+
+    // 6. Health reports audited OpenSSL crypto backend explicitly
+    let health_call = "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\":{\"name\":\"memory_verify\",\"arguments\":{\"action\":\"health\"}}}"
+    let health_out = handle_message(mut session, ctx, std.bytes.of_str(health_call))?
+    assert health_out[0].contains("audited (OpenSSL 3")
+    assert health_out[0].contains("\"memoryCount\":1")
+
+    // 7. Specialized tools: MessagePack export (wires encode/decode), ADR write/list, preflight guard
+    let adr_res = dispatch_tool_call(
+        ctx,
+        "memory_ops_write",
+        "{\"action\":\"adr_record\",\"title\":\"Use Pure Blood\",\"content\":\"Zero FFI target for musememory v4\"}",
+    )
+    assert !adr_res.is_error()
+    let adr_list_res = dispatch_tool_call(ctx, "memory_knowledge_read", "{\"action\":\"adr_list\"}")
+    assert !adr_list_res.is_error()
+    let pf_block = dispatch_tool_call(ctx, "memory_code_read", "{\"action\":\"preflight_command\",\"command\":\"chmod 0700 .memory\"}")
+    assert !pf_block.is_error()
+    let mp_exp = dispatch_tool_call(ctx, "memory_sync_read", "{\"action\":\"export\",\"format\":\"msgpack\"}")
+    assert !mp_exp.is_error()
+
+    // 8. Read-only profile rejects destructive tool call
+    let ro_res = dispatch_tool_call(
+        ServerContext { project_dir: root.clone(), profile: .ReadOnly, description_mode: .Full },
+        "memory_destructive",
+        "{\"action\":\"delete\",\"id\":\"m_1\"}",
+    )
+    assert ro_res.is_error()
+}
+
+test "mcp: end-to-end stdio JSON-RPC round-trip against Blood v1 store" {
+    provide { std.sys.Host } {
+        provide { muse.security.OpenSslSys } {
+            let tmp = std.r#test.TempDir.with_prefix("muse-p3-mcp-")?
+            let err_msg: Option<str> = .None
+            run_end_to_end(tmp.path()) catch {
+                std.Malformed { .. } => { err_msg = .Some("malformed utf8") }
+                me => { err_msg = .Some("mcp error: ${me.message}") }
+            }
+            tmp.close()?
+            if err_msg is .Some(m) {
+                std.sys.Stdio.eprintln("end-to-end mcp test failed: $m")
+                assert false
+            }
+        }
+    }
+}

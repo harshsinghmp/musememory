@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **BREAKING (target `v4.0.0`): Consolidate 130 MCP tools into 12 read/write-separated lean tools and shrink 7 profiles to 3 (`src/mcp/lean-registry.ts`, `src/mcp/action-catalog.ts`, `src/mcp/catalog.ts`, `src/mcp/annotations.ts`, `src/mcp/dispatch.ts`, `src/orchestrator/profiles.ts`, `src/connect.ts`).** Every capability remains reachable with zero business-logic rewrites and zero mixed safety hints: 7 pure read-only tools (`memory_context`, `memory_code_read`, `memory_knowledge_read`, `memory_state_read`, `memory_provenance_read`, `memory_verify`, `memory_sync_read`), 4 non-destructive write tools (`memory_capture`, `memory_lifecycle_write`, `memory_state_write`, `memory_ops_write`), and 1 isolated destructive gate (`memory_destructive`). Profiles are now `readonly` (7), `core` (11), and `full` (12). Full `tools/list` cost drops from 29,591 → 2,878 tokens (−90.3%; `compact`: 1,596; `lazy`: 866). Per-action input and output schemas remain discoverable via `memory_verify(action="describe", tool="<tool>", sub_action="<action>")`, and the 9 reviewed read actions keep returning validated `structuredContent` alongside `content[0].text`. Added `operation: "link" | "unlink"` (and `unlink: true`) support on `memory_ops_write(action="mesh_link")` so mesh unlinking stays intact after router `action` extraction. Updated `src/cli/ecosystem.ts` (`MUSE_MEMORY_DIRECTIVE`), `skills/muse-{ground,capture,current}/SKILL.md`, `docs/agent-reference.md`, `llms.txt`, `scripts/generate-claims.ts`, `scripts/generate-cli-reference.ts`, and generated references.
+
+### Removed
+- **BREAKING (target `v4.0.0`): Legacy MCP tool names and dead `propose` dispatch case (`src/mcp/handlers/lifecycle.ts`, `src/mcp/handlers/ingest.ts`, `src/mcp/handlers/retrieval.ts`).** Removed flat legacy tool names directly (no alias shims), redundant aliases `memory_get_constraints`, `memory_set_constraints`, and `confirm_fix` (`memory_lifecycle_write(action="confirm")` accepts optional `require_status` and `resolution`), and the unregistered dead `propose` case.
+
 ## [3.7.1] - 2026-12-24
 
 ### Fixed

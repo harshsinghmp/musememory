@@ -12,7 +12,7 @@ import { produceSharedBudgetView } from "../src/context/producers.ts";
 import { recoverOriginal } from "../src/context/recover.ts";
 import { readOriginalText } from "../src/context/originals.ts";
 import { computeContentDigest } from "../src/util/digest.ts";
-import { MCP_TOOL_CATALOG } from "../src/mcp/catalog.ts";
+import { ACTION_CATALOG } from "../src/mcp/action-catalog.ts";
 import { dispatchToolCall } from "../src/mcp/dispatch.ts";
 import { SEARCH_OUTPUT_SCHEMA } from "../src/mcp/output-schemas.ts";
 import { openStore, save, type Store } from "../src/store.ts";
@@ -333,7 +333,7 @@ describe("T-611: shared-budget multi-memory selection", () => {
 describe("T-611: recall, search and CLI wiring", () => {
   test("memory_recall and search expose shared_budget in the catalog", () => {
     for (const name of ["memory_recall", "search"]) {
-      const tool = MCP_TOOL_CATALOG.find((t) => t.name === name);
+      const tool = ACTION_CATALOG.find((t) => t.name === name);
       expect(tool?.inputSchema.properties?.shared_budget).toBeDefined();
     }
   });
@@ -342,9 +342,9 @@ describe("T-611: recall, search and CLI wiring", () => {
     const { root, memoryDir, store } = tempStore();
     storeEntries(store, sharedFixture());
     const res = await dispatchToolCall(
-      { query: "why retry backoff after proxy timeout", shared_budget: true, keep: 0.25, limit: 10 },
+      { action: "recall", query: "why retry backoff after proxy timeout", shared_budget: true, keep: 0.25, limit: 10 },
       {
-        name: "memory_recall",
+        name: "memory_context",
         activeStore: store,
         activeMemoryDir: memoryDir,
         activeRoot: root,
@@ -378,13 +378,14 @@ describe("T-611: recall, search and CLI wiring", () => {
     storeEntries(store, sharedFixture());
     const res = await dispatchToolCall(
       {
+        action: "search",
         query: "why retry backoff after proxy timeout",
         shared_budget: true,
         keep: 1,
         limit: 10,
       },
       {
-        name: "search",
+        name: "memory_context",
         activeStore: store,
         activeMemoryDir: memoryDir,
         activeRoot: root,

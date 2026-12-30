@@ -307,24 +307,24 @@ describe("T-603: read-only recovery and tool wiring", () => {
   });
 
   test("memory_more is annotated read-only and routed through dispatch", async () => {
-    expect(TOOL_ANNOTATIONS.memory_more?.readOnlyHint).toBe(true);
-    expect(TOOL_ANNOTATIONS.memory_more?.destructiveHint).toBe(false);
+    expect(TOOL_ANNOTATIONS.memory_context?.readOnlyHint).toBe(true);
+    expect(TOOL_ANNOTATIONS.memory_context?.destructiveHint).toBe(false);
     const { root, memoryDir, store } = tempStore();
     cleanups.push(root);
     const handle = storeText(store, "needle in original haystack");
     const { dispatchToolCall } = await import("../src/mcp/dispatch.ts");
     const ctx = {
-      name: "memory_more",
+      name: "memory_context",
       activeStore: store,
       activeMemoryDir: memoryDir,
       activeRoot: root,
       activeProfile: "full" as const,
       enqueueWrites: () => {},
     };
-    const res = await dispatchToolCall({ handle, grep: "needle" }, ctx);
+    const res = await dispatchToolCall({ action: "more", handle, grep: "needle" }, ctx);
     expect(res.isError).toBeFalsy();
     expect(res.content[0]!.text).toContain("1: needle in original haystack");
-    const bad = await dispatchToolCall({ handle: "bad" }, ctx);
+    const bad = await dispatchToolCall({ action: "more", handle: "bad" }, ctx);
     expect(bad.isError).toBe(true);
   });
 });

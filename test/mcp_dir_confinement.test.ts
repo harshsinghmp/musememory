@@ -61,8 +61,8 @@ describe("#512: request directories are confined to the workspace root", () => {
     for (const key of ["dir", "workspace", "project_dir", "cwd"]) {
       const target = join(outside, `forbidden-${key}`);
       const result = (await client.callTool({
-        name: "memory_current",
-        arguments: { [key]: target },
+        name: "memory_state_read",
+        arguments: { action: "current", [key]: target },
       })) as ToolResult;
 
       expect(result.isError).toBe(true);
@@ -80,8 +80,8 @@ describe("#512: request directories are confined to the workspace root", () => {
   test("a directory inside the root is still accepted", async () => {
     const inside = join(root, "packages", "inside");
     const result = (await client.callTool({
-      name: "memory_current",
-      arguments: { dir: inside },
+      name: "memory_state_read",
+      arguments: { action: "current", dir: inside },
     })) as ToolResult;
 
     expect(result.isError).toBeFalsy();
@@ -97,8 +97,8 @@ describe("#512: request directories are confined to the workspace root", () => {
 
       const target = join(link, "nested");
       const result = (await client.callTool({
-        name: "memory_current",
-        arguments: { dir: target },
+        name: "memory_state_read",
+        arguments: { action: "current", dir: target },
       })) as ToolResult;
 
       expect(result.isError).toBe(true);
@@ -113,8 +113,8 @@ describe("#512: request directories are confined to the workspace root", () => {
     process.env[ALLOW_EXTERNAL_DIR_ENV] = "1";
     try {
       const result = (await client.callTool({
-        name: "memory_current",
-        arguments: { dir: target },
+        name: "memory_state_read",
+        arguments: { action: "current", dir: target },
       })) as ToolResult;
 
       expect(result.isError).toBeFalsy();

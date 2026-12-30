@@ -20,7 +20,8 @@ import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MCP_TOOL_CATALOG } from "../src/mcp/catalog.ts";
+import { ACTION_CATALOG } from "../src/mcp/action-catalog.ts";
+import { LEAN_TOOL_DEFINITIONS } from "../src/mcp/lean-registry.ts";
 import { dispatchToolCall } from "../src/mcp/dispatch.ts";
 import { handleInsightTool, INSIGHT_TOOL_NAMES } from "../src/mcp/handlers/insight.ts";
 import type { DispatchContext } from "../src/mcp/handlers/context.ts";
@@ -88,20 +89,22 @@ describe("dispatch domain split: insight / operations tools", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("INSIGHT_TOOL_NAMES equals the catalog's entries for exactly these 34 names", () => {
-    const catalogInsight: string[] = MCP_TOOL_CATALOG.map((tool) => tool.name)
+  it("INSIGHT_TOOL_NAMES equals ACTION_CATALOG's entries for exactly these 34 names", () => {
+    const catalogInsight: string[] = ACTION_CATALOG.map((tool) => tool.name)
       .filter((name) => CLAIMED.includes(name))
       .sort();
-    // Every claimed name is a catalog tool and the catalog carries no insight
-    // name this module does not claim (that would fall through to
-    // `unknown tool` at runtime).
     expect(catalogInsight).toEqual([...CLAIMED].sort());
     expect([...INSIGHT_TOOL_NAMES].sort()).toEqual([...CLAIMED].sort());
-    // A duplicate would make "routed" ambiguous even with set equality above.
     expect(new Set(INSIGHT_TOOL_NAMES).size).toBe(CLAIMED.length);
   });
 
-  it("claims every one of the 34 names, in the module and through the dispatcher", async () => {
+  it("claims every one of the 34 names in the module and through the lean dispatcher", async () => {
+    const byInternal = new Map<string, { tool: string; action: string }>();
+    for (const def of LEAN_TOOL_DEFINITIONS) {
+      for (const [action, binding] of Object.entries(def.actions)) {
+        byInternal.set(binding.internalName, { tool: def.name, action });
+      }
+    }
     const unclaimedByModule: string[] = [];
     const unrouted: string[] = [];
     for (const name of INSIGHT_TOOL_NAMES) {
@@ -109,22 +112,22 @@ describe("dispatch domain split: insight / operations tools", () => {
         const direct = await handleInsightTool(name, {}, ctx);
         if (direct.content[0]?.text === `unknown tool ${name}`) unclaimedByModule.push(name);
       } catch {
-        // A handler that rejects on missing arguments has still been reached:
-        // the module's `default` never throws.
+        // Reaching the handler is what this probe verifies.
       }
+      const route = byInternal.get(name);
+      if (!route) { unrouted.push(name); continue; }
       try {
-        const text = (await dispatchToolCall({}, { ...ctx, name })).content[0]?.text;
-        if (text === `unknown tool ${name}`) unrouted.push(name);
+        const text = (await dispatchToolCall({ action: route.action }, { ...ctx, name: route.tool })).content[0]?.text;
+        if (text === `unknown tool ${name}` || text?.startsWith("unknown action")) unrouted.push(name);
       } catch {
-        // Same reasoning: a reached case may throw on its own argument
-        // validation, which the tool's own suite owns.
+        // Reaching the handler is what this probe verifies.
       }
     }
     expect(unclaimedByModule).toEqual([]);
     expect(unrouted).toEqual([]);
   });
 
-  it("an unknown name in the module is the same unknown-tool error as the dispatcher's", async () => {
+  it("an unknown name is rejected by both module and lean dispatcher", async () => {
     const name = "memory_insight_does_not_exist";
     const direct = await handleInsightTool(name, {}, ctx);
     expect(direct.isError).toBe(true);
@@ -132,18 +135,16 @@ describe("dispatch domain split: insight / operations tools", () => {
 
     const viaDispatch = await dispatchToolCall({}, { ...ctx, name });
     expect(viaDispatch.isError).toBe(true);
-    expect(viaDispatch.content[0].text).toBe(`unknown tool ${name}`);
+    expect(viaDispatch.content[0].text).toContain(`unknown tool ${name}`);
   });
 
-  it("memory_rollup works end-to-end through dispatchToolCall against a temp store", async () => {
+  it("memory_lifecycle_write(rollup) works end-to-end through dispatchToolCall against a temp store", async () => {
     const result = await dispatchToolCall(
-      { period: "week" },
-      { ...ctx, name: "memory_rollup" },
+      { action: "rollup", period: "week" },
+      { ...ctx, name: "memory_lifecycle_write" },
     );
     expect(result.isError).toBeFalsy();
     const payload = JSON.parse(result.content[0].text);
-    // An empty store still produces a well-formed weekly report rather than an
-    // error, and the rollup lands under the temp root — never the repo's store.
     expect(payload.periodKey).toMatch(/^\d{4}-W\d{2}$/);
     expect(payload.entriesCount).toBe(0);
     expect(payload.summary).toContain(payload.periodKey);
@@ -154,13 +155,9 @@ describe("dispatch domain split: insight / operations tools", () => {
     const source = readFileSync(DISPATCH_PATH, "utf8");
     const lines = source.split("\n").length;
     expect(lines).toBeLessThan(100);
-    // The end state of #610: every case moved to `src/mcp/handlers/`. A single
-    // `case "` line here means a domain was left behind and the split regressed.
     expect(source.includes('case "')).toBe(false);
     expect(/^\s*case\s+"/m.test(source)).toBe(false);
     expect(/^\s*switch\s*\(/m.test(source)).toBe(false);
-    // The routers themselves must still be present, all seven of them (six
-    // domains plus the unknown-tool rejection).
     for (const handler of [
       "handleMuseTool",
       "handleAuditTool",
@@ -171,6 +168,6 @@ describe("dispatch domain split: insight / operations tools", () => {
     ]) {
       expect(source).toContain(handler);
     }
-    expect(source).toContain("unknown tool ${name}");
+    expect(source).toContain("resolveLeanAction");
   });
 });

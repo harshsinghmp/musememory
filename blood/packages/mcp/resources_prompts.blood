@@ -1,0 +1,146 @@
+namespace muse.mcp
+
+/// Static MCP resource descriptors exposed via `resources/list`.
+pub fn resource_uris() -> Vec<(str, str, str)> {
+    [
+        ("memory://current", "Active project constraints and handoff state (CURRENT.md)", "text/markdown"),
+        ("memory://user", "Operator preferences and coding style (USER.md)", "text/markdown"),
+        ("memory://core", "Core project invariants (CORE.md)", "text/markdown"),
+        ("memory://stats", "Store lifecycle counts and crypto audit status", "application/json"),
+    ]
+}
+
+/// Renders JSON-RPC response payload for `resources/list`.
+pub fn handle_resources_list(id_json: str) -> str {
+    let items: Vec<str> = []
+    for (uri, desc, mime) in resource_uris() {
+        items.push("{\"uri\":${std.json.encode(uri)},\"name\":${std.json.encode(uri)},\"description\":${std.json.encode(desc)},\"mimeType\":${std.json.encode(mime)}}")
+    }
+    "{\"jsonrpc\":\"2.0\",\"id\":$id_json,\"result\":{\"resources\":[${std.text.join(items, ",")}]}}"
+}
+
+/// Renders JSON-RPC response payload for `resources/read` (fenced untrusted output).
+pub fn handle_resources_read(ctx: ServerContext, id_json: str, uri: str) -> str
+    needs { std.sys.Fs }
+{
+    let mem_dir = memory_dir_for(ctx.project_dir)
+    if uri == "memory://current" {
+        let body = muse.security.fence_untrusted("CURRENT.md", read_text_if_exists(std.path.join(mem_dir, "CURRENT.md")))
+        return "{\"jsonrpc\":\"2.0\",\"id\":$id_json,\"result\":{\"contents\":[{\"uri\":${std.json.encode(uri)},\"mimeType\":\"text/markdown\",\"text\":${std.json.encode(body)}}]}}"
+    }
+    if uri == "memory://user" {
+        let body = muse.security.fence_untrusted("USER.md", read_text_if_exists(std.path.join(mem_dir, "USER.md")))
+        return "{\"jsonrpc\":\"2.0\",\"id\":$id_json,\"result\":{\"contents\":[{\"uri\":${std.json.encode(uri)},\"mimeType\":\"text/markdown\",\"text\":${std.json.encode(body)}}]}}"
+    }
+    if uri == "memory://core" {
+        let body = muse.security.fence_untrusted("CORE.md", read_text_if_exists(std.path.join(mem_dir, "CORE.md")))
+        return "{\"jsonrpc\":\"2.0\",\"id\":$id_json,\"result\":{\"contents\":[{\"uri\":${std.json.encode(uri)},\"mimeType\":\"text/markdown\",\"text\":${std.json.encode(body)}}]}}"
+    }
+    if uri == "memory://stats" {
+        let res = handle_verify_ro("health", "{}", ctx.project_dir)
+        let txt = match res.structured {
+            .Some(obj) => {
+                let b = std.bytes.Bytes.with_capacity(obj.as_bytes().len())
+                b.push_bytes(obj.as_bytes())
+                b.into_str_lossy()
+            }
+            .None => match res.content.get_view(0) {
+                .Some(mcp.Content.Text { text }) => text.clone(),
+                _ => "{}",
+            },
+        }
+        return "{\"jsonrpc\":\"2.0\",\"id\":$id_json,\"result\":{\"contents\":[{\"uri\":${std.json.encode(uri)},\"mimeType\":\"application/json\",\"text\":${std.json.encode(txt)}}]}}"
+    }
+    "{\"jsonrpc\":\"2.0\",\"id\":$id_json,\"error\":{\"code\":-32002,\"message\":\"Resource not found: ${uri}\"}}"
+}
+
+/// Renders JSON-RPC response payload for `prompts/list`.
+pub fn handle_prompts_list(id_json: str) -> str {
+    let items: Vec<str> = [
+        "{\"name\":\"session-ground\",\"description\":\"Load project context, active constraints, and open loops\"}",
+        "{\"name\":\"capture-fix\",\"description\":\"Capture a verified bug fix or decision through Vibeguard\"}",
+        "{\"name\":\"handoff\",\"description\":\"Write an interruption-proof checkpoint into CURRENT.md\"}",
+        "{\"name\":\"audit\",\"description\":\"Run read-only health, anchor drift, and secret audit\"}",
+    ]
+    "{\"jsonrpc\":\"2.0\",\"id\":$id_json,\"result\":{\"prompts\":[${std.text.join(items, ",")}]}}"
+}
+
+/// Renders JSON-RPC response payload for `prompts/get`.
+pub fn handle_prompts_get(ctx: ServerContext, id_json: str, name: str) -> str {
+    let prof = muse.core.Profile.as_str(ctx.profile)
+    let prompt_text = if name == "session-ground" {
+        "Call memory_context(action='session') and memory_state_read(action='current') before editing code. Active profile: $prof."
+    } else if name == "capture-fix" {
+        "Call memory_capture(action='entry', title=..., content=...) with verified facts. Vibeguard blocks raw secrets automatically."
+    } else if name == "handoff" {
+        "Call memory_state_write(action='handoff', text=...) with current progress, blockers, and next step."
+    } else if name == "audit" {
+        "Call memory_verify(action='health') and memory_code_read(action='drift_audit') to verify store and anchor integrity."
+    } else {
+        return "{\"jsonrpc\":\"2.0\",\"id\":$id_json,\"error\":{\"code\":-32602,\"message\":\"Unknown prompt: $name\"}}"
+    }
+    "{\"jsonrpc\":\"2.0\",\"id\":$id_json,\"result\":{\"description\":${std.json.encode(name)},\"messages\":[{\"role\":\"user\",\"content\":{\"type\":\"text\",\"text\":${std.json.encode(prompt_text)}}}]}}"
+}
+
+priv fn extract_jsonrpc_id(raw: str) -> str {
+    let c = std.json.Cursor.new(std.bytes.of_str(raw))
+    match try c.opt_u64("id") {
+        .Ok(.Some(n)) => return "$n",
+        _ => {},
+    }
+    let c2 = std.json.Cursor.new(std.bytes.of_str(raw))
+    match try c2.opt_str("id") {
+        .Ok(.Some(s)) => std.json.encode(s),
+        _ => "null",
+    }
+}
+
+/// Intercepts `resources/*` and `prompts/*` JSON-RPC methods before handing off to `mcp.Session`.
+pub fn maybe_handle_ext_rpc(ctx: ServerContext, message: [u8]) -> Option<str> needs { std.sys.Fs } {
+    let buf = std.bytes.Bytes.with_capacity(message.len())
+    buf.push_bytes(message)
+    let raw = buf.into_str_lossy()
+    let method = opt_arg_str(raw, "method") ?? ""
+    if method == "resources/list" {
+        return .Some(handle_resources_list(extract_jsonrpc_id(raw)))
+    }
+    if method == "resources/read" {
+        let uri = opt_arg_str(raw, "uri") ?? ""
+        let resolved_uri = if !uri.is_empty() {
+            uri
+        } else {
+            // Nested under params.uri
+            let marker = "\"uri\":\""
+            match try raw.find(marker) {
+                .Ok(idx) => {
+                    let rest = raw[idx + marker.len()..raw.len()].clone()
+                    match try rest.find("\"") {
+                        .Ok(end) => rest[0..end].clone(),
+                        .Err(_) => "",
+                    }
+                }
+                .Err(_) => "",
+            }
+        }
+        return .Some(handle_resources_read(ctx, extract_jsonrpc_id(raw), resolved_uri))
+    }
+    if method == "prompts/list" {
+        return .Some(handle_prompts_list(extract_jsonrpc_id(raw)))
+    }
+    if method == "prompts/get" {
+        let name = opt_arg_str(raw, "name") ?? (
+            match try raw.find("\"name\":\"") {
+                .Ok(idx) => {
+                    let rest = raw[idx + 8..raw.len()].clone()
+                    match try rest.find("\"") {
+                        .Ok(end) => rest[0..end].clone(),
+                        .Err(_) => "",
+                    }
+                }
+                .Err(_) => "",
+            }
+        )
+        return .Some(handle_prompts_get(ctx, extract_jsonrpc_id(raw), name))
+    }
+    .None
+}

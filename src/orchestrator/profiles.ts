@@ -1,108 +1,19 @@
 import type { McpProfile } from "./types.ts";
+import {
+  LEAN_NON_DESTRUCTIVE_TOOL_NAMES,
+  LEAN_READ_ONLY_TOOL_NAMES,
+} from "../mcp/lean-registry.ts";
 
 export const PROFILE_TOOL_DEFINITIONS: Record<McpProfile, string[]> = {
-  core: [
-    "memory_read",
-    "get_context",
-    "memory_capture",
-    "memory_current",
-    "search",
-  ],
-  coding: [
-    "muse_context",
-    "muse_code_impact",
-    "memory_anchor_create",
-    "memory_anchor_verify",
-    "memory_read",
-    "memory_capture",
-    "memory_current",
-    "muse_code_for_memory",
-    "muse_memory_for_code",
-  ],
-  debugging: [
-    "muse_context",
-    "muse_why",
-    "muse_bug_clusters",
-    "memory_observe",
-    "memory_negative_capture",
-    "memory_distill",
-    "memory_anchor_verify",
-    "memory_read",
-    "muse_code_for_memory",
-    "muse_memory_for_code",
-  ],
-  review: [
-    "muse_context",
-    "muse_code_impact",
-    "muse_pr_context",
-    "muse_health",
-    "muse_why",
-    "muse_tech_debt",
-    "memory_drift_audit",
-    "memory_anchor_audit",
-    "memory_resolve_conflict",
-    "memory_tree_search",
-    "memory_wiki_get",
-    "muse_memory_for_code",
-  ],
-  architecture: [
-    "muse_context",
-    "muse_code_impact",
-    "muse_pr_context",
-    "muse_reconcile_anchors",
-    "muse_health",
-    "muse_why",
-    "muse_bug_clusters",
-    "muse_tech_debt",
-    "memory_adr_record",
-    "memory_adr_list",
-    "memory_evaluate_promotion",
-    "memory_promote",
-    "memory_curate",
-    "memory_distill_route",
-    "memory_flush_pending",
-    "memory_generalize",
-    "memory_wiki_compile",
-    "memory_wiki_get",
-    "memory_tree_search",
-    "muse_sync_broadcast",
-    "muse_sync_ingest",
-    "muse_sync_status",
-    "muse_sync_pool",
-    "muse_mesh_status",
-    "muse_mesh_query",
-    "muse_mesh_audit",
-    "muse_mesh_link",
-  ],
-  maintenance: [
-    "muse_health",
-    "muse_reconcile_anchors",
-    "memory_lifecycle_status",
-    "memory_archive",
-    "memory_rehydrate",
-    "memory_consolidate",
-    "memory_anchor_audit",
-    "memory_audit",
-    "muse_sync_broadcast",
-    "muse_sync_ingest",
-    "muse_sync_status",
-    "muse_sync_pool",
-    "muse_mesh_status",
-    "muse_mesh_query",
-    "muse_mesh_audit",
-    "muse_mesh_link",
-  ],
-  full: [], // empty list means include all registered tools
+  readonly: [...LEAN_READ_ONLY_TOOL_NAMES],
+  core: [...LEAN_NON_DESTRUCTIVE_TOOL_NAMES],
+  full: [], // empty list means include all registered tools (all 12)
 };
 
 const PROFILE_DESCRIPTIONS: Record<McpProfile, string> = {
-  core: "Minimal footprint for lightweight context injection and rapid capture",
-  coding: "Optimized for active development, code anchors, and contextual fusion",
-  debugging: "Optimized for bug diagnosis, error message resolution, observations, and negative lessons",
-  review: "Optimized for code reviews, architectural audits, and conflict verification",
-  architecture: "Optimized for system design, promotions, entity wikis, and tree indexing",
-  maintenance: "Optimized for repository health, deduplication, and archival lifecycle sweeping",
-  full: "Exposes the complete suite of all available musememory tools",
+  readonly: "All 7 pure read-only tools (auto-approvable for audits, reviews, and Q&A)",
+  core: "All 7 read-only + 4 non-destructive write tools (default everyday development)",
+  full: "All 12 lean tools including memory_destructive (maintenance, imports, and cleanup)",
 };
 
 /**
@@ -117,7 +28,7 @@ export function getProfileToolNames(profile: McpProfile): string[] {
  */
 export function filterToolsForProfile<T extends { name: string }>(
   allTools: T[],
-  profile: McpProfile = "full"
+  profile: McpProfile = "full",
 ): T[] {
   if (!profile || profile === "full") return allTools;
   const allowed = new Set(getProfileToolNames(profile));

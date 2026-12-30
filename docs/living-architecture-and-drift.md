@@ -1,6 +1,5 @@
 # 🏛️ Living Architecture Decision Records & Drift Auditing
 
-> **Copywriting Framework**: **ACCA** (*Awareness* → *Comprehension* → *Conviction* → *Action*)  
 > **Target Audience**: Software Engineers, Tech Leads, and System Architects designing and maintaining production software with AI agents.
 
 ---

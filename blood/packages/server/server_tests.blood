@@ -1,0 +1,89 @@
+namespace muse.server
+
+priv fn make_test_cfg(root: str) -> ServerConfig {
+    ServerConfig {
+        project_dir: root.clone(),
+        bind_host: "127.0.0.1",
+        port: 0,
+        profile: .Full,
+        allowed_origins: ["http://localhost:7777"],
+        allowed_hosts: ["127.0.0.1:7777", "localhost:7777"],
+        bearer_tokens: [],
+        auth_policy: muse.mcp.BindAuthPolicy {},
+    }
+}
+
+priv fn run_server_routes_test(root: str) needs { std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys } {
+    let cfg = make_test_cfg(root)
+
+    // 1. Security guards: Origin deny-by-default & DNS rebinding Host allowlist
+    let bad_orig = route_request(cfg, "GET", "/api/health", .Some("https://evil.example"), .Some("127.0.0.1:7777"), .None, "")
+    assert bad_orig.status == 403
+    let bad_host = route_request(cfg, "GET", "/api/health", .None, .Some("evil.rebind:7777"), .None, "")
+    assert bad_host.status == 403
+    let preflight = route_request(cfg, "OPTIONS", "/api/health", .Some("http://localhost:7777"), .Some("127.0.0.1:7777"), .None, "")
+    assert preflight.status == 204 && preflight.allow_origin == .Some("http://localhost:7777")
+
+    // 2. Non-loopback bind requires Bearer auth
+    let pub_cfg = ServerConfig {
+        project_dir: root.clone(),
+        bind_host: "0.0.0.0",
+        port: 7777,
+        profile: .Full,
+        allowed_origins: [],
+        allowed_hosts: [],
+        bearer_tokens: [muse.mcp.PeerToken { peer_id: "alice", token: "secret123" }],
+        auth_policy: muse.mcp.BindAuthPolicy { require_auth: true, allow_insecure_bind: false },
+    }
+    let unauth = route_request(pub_cfg, "GET", "/api/health", .None, .Some("0.0.0.0:7777"), .None, "")
+    assert unauth.status == 401
+    let authed = route_request(pub_cfg, "GET", "/api/health", .None, .Some("0.0.0.0:7777"), .Some("Bearer secret123"), "")
+    assert authed.status == 200 && authed.body.contains("audited (OpenSSL 3")
+
+    // 3. Vibeguard blocks secret capture via POST /api/propose
+    let bad_cap = route_request(cfg, "POST", "/api/propose", .None, .Some("127.0.0.1:7777"), .None, "{\"title\":\"Leak\",\"content\":\"sk-proj-1234567890abcdefghijklmnop\"}")
+    assert bad_cap.status == 400 && bad_cap.body.contains("Vibeguard")
+
+    // 4. Valid capture -> search -> export (json & msgpack) -> stats -> health
+    let cap = route_request(cfg, "POST", "/api/propose", .None, .Some("127.0.0.1:7777"), .None, "{\"title\":\"Studio Blood\",\"content\":\"Embedded HTTP SSE server in Pure Blood\",\"project\":\"demo\"}")
+    assert cap.status == 201 && cap.body.contains("\"status\":\"candidate\"")
+
+    let srch = route_request(cfg, "GET", "/api/memories?q=Studio", .None, .Some("127.0.0.1:7777"), .None, "")
+    assert srch.status == 200 && srch.body.contains("Studio Blood")
+
+    let mp = route_request(cfg, "GET", "/api/export?format=msgpack", .None, .Some("127.0.0.1:7777"), .None, "")
+    assert mp.status == 200 && mp.body.contains("\"format\":\"msgpack\"") && mp.body.contains("\"records\":1")
+
+    let health = route_request(cfg, "GET", "/api/health", .None, .Some("127.0.0.1:7777"), .None, "")
+    assert health.status == 200 && health.body.contains("\"memoryCount\":1")
+
+    // 5. State write/read + SSE framing + placeholder UI
+    let sw = route_request(cfg, "POST", "/api/current", .None, .Some("127.0.0.1:7777"), .None, "{\"text\":\"Redesign Studio with muse-design and muse-webdev\"}")
+    assert sw.status == 200
+    let sr = route_request(cfg, "GET", "/api/current", .None, .Some("127.0.0.1:7777"), .None, "")
+    assert sr.status == 200 && sr.body.contains("muse-design")
+    let sse = route_request(cfg, "GET", "/api/events", .None, .Some("127.0.0.1:7777"), .None, "")
+    assert sse.status == 200 && sse.content_type.contains("text/event-stream") && sse.body.contains("event: studio-ready")
+    let ui = route_request(cfg, "GET", "/", .None, .Some("127.0.0.1:7777"), .None, "")
+    assert ui.status == 200 && ui.body.contains("musememory Studio") && ui.body.contains("skeleton-line") && ui.body.contains("role=\"dialog\"")
+    let css = route_request(cfg, "GET", "/studio.css", .None, .Some("127.0.0.1:7777"), .None, "")
+    assert css.status == 200 && css.content_type.contains("text/css") && css.body.contains("Inter-Fallback") && css.body.contains("@media print")
+
+    // 6. Streamable HTTP POST /mcp round-trip
+    let mcp_list = route_request(cfg, "POST", "/mcp", .None, .Some("127.0.0.1:7777"), .None, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}")
+    assert mcp_list.status == 200 && mcp_list.body.contains("\"memory_context\"") && mcp_list.body.contains("\"memory_destructive\"")
+
+    // 7. Unknown route returns 404
+    let nf = route_request(cfg, "GET", "/api/does-not-exist", .None, .Some("127.0.0.1:7777"), .None, "")
+    assert nf.status == 404
+}
+
+test "server: Studio /api/*, SSE, Streamable HTTP /mcp, and security guards" {
+    provide { std.sys.Host } {
+        provide { muse.security.OpenSslSys } {
+            let tmp = std.r#test.TempDir.with_prefix("muse-p3b-srv-")?
+            run_server_routes_test(tmp.path())
+            tmp.close()?
+        }
+    }
+}

@@ -1,0 +1,108 @@
+namespace muse.mcp
+
+/// Creates an initialized `mcp.Session` serving the lean catalog for `ctx`.
+pub fn create_session(ctx: ServerContext) -> mcp.Session fails { mcp.Error } {
+    let cat = build_catalog(ctx.profile, ctx.description_mode)?
+    let cfg = mcp.Session.Config.new("musememory", "4.0.0-blood")
+    mcp.Session.new(move cfg, move cat)?
+}
+
+/// Feeds one framed JSON-RPC message into `session`, dispatches any resulting tool call,
+/// and returns all outbound JSON-RPC lines as UTF-8 strings.
+pub fn handle_message(
+    mut session: mcp.Session,
+    ctx: ServerContext,
+    message: [u8],
+) -> Vec<str> needs { std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys } fails { std.Malformed } {
+    if maybe_handle_ext_rpc(ctx, message) is .Some(reply) {
+        return [reply]
+    }
+    match session.feed(message) {
+        .Some(.CallTool { call }) => {
+            let result = dispatch_tool_call(ctx, call.name, call.arguments_raw)
+            let _ = session.reply_tool(call.id, move result)
+        }
+        _ => {}
+    }
+    let outbound = session.take_outbound()
+    let lines: Vec<str> = []
+    for msg in outbound {
+        let txt = msg.bytes.to_str()?
+        lines.push(move txt)
+    }
+    lines
+}
+
+priv fn write_outbound(mut session: mcp.Session)
+    needs { std.sys.Stdio }
+    fails { std.sys.IoError }
+{
+    let outbound = session.take_outbound()
+    for msg in outbound {
+        std.sys.Stdio.write_out(msg.bytes.view_of())?
+        std.sys.Stdio.write_out("\n")?
+    }
+}
+
+/// Runs the native stdio MCP JSON-RPC 2.0 loop until EOF.
+pub fn run_stdio_server(ctx: ServerContext)
+    needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys }
+    fails { mcp.Error, std.sys.IoError }
+{
+    let session = create_session(ctx)?
+    let framer = mcp.LineFramer.new(mcp.DEFAULT_MAX_MESSAGE_BYTES)?
+    let chunk = std.bytes.Bytes.with_capacity(8192)
+    let line = std.bytes.Bytes.with_capacity(4096)
+
+    loop {
+        chunk.clear()
+        let n = std.sys.Stdio.read_in(mut chunk)?
+        if n == 0 {
+            let end_step = framer.finish_into(mut line)
+            if end_step is .Line {
+                if maybe_handle_ext_rpc(ctx, line.view_of()) is .Some(reply) {
+                    std.sys.Stdio.write_out("$reply\n")?
+                } else {
+                    match session.feed(line.view_of()) {
+                        .Some(.CallTool { call }) => {
+                            let result = dispatch_tool_call(ctx, call.name, call.arguments_raw)
+                            let _ = session.reply_tool(call.id, move result)
+                        }
+                        _ => {}
+                    }
+                    write_outbound(mut session)?
+                }
+            }
+            break
+        }
+        let offset: u64 = 0
+        while offset < n {
+            let view = chunk.view_of()[offset..n]
+            match framer.feed(view, mut line) {
+                .Line { consumed } => {
+                    offset += consumed
+                    if maybe_handle_ext_rpc(ctx, line.view_of()) is .Some(reply) {
+                        std.sys.Stdio.write_out("$reply\n")?
+                    } else {
+                        match session.feed(line.view_of()) {
+                            .Some(.CallTool { call }) => {
+                                let result = dispatch_tool_call(ctx, call.name, call.arguments_raw)
+                                let _ = session.reply_tool(call.id, move result)
+                            }
+                            _ => {}
+                        }
+                        write_outbound(mut session)?
+                    }
+                }
+                .TooLong { consumed } => {
+                    offset += consumed
+                    session.reject_oversized()
+                    write_outbound(mut session)?
+                }
+                .NeedMore => {
+                    offset = n
+                }
+            }
+        }
+    }
+}
