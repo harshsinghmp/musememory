@@ -13,9 +13,9 @@ const sections = [
     body: [
       "Install, connect, verify — under two minutes, no API key, no account. One command wires musememory into the majority of the coding agents you already run, over MCP:",
     ],
-    code: `npx musememory connect           # wire the agents you already run
-npx musememory connect --with-hooks  # + Claude Code lifecycle hooks
-memory health                    # verify the store`,
+    code: `curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh | sh
+musememory doctor                    # verify store, ACLs & crypto backend
+musememory connect <agent-id>        # wire your coding agent over MCP`,
   },
   {
     id: "concepts",

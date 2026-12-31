@@ -95,7 +95,7 @@ const features = [
     title: "One command wires every agent",
     body: "Run one command in your project. musememory finds the coding agents you already use and connects each one over MCP. There is no config file to hand-edit.",
     metric: `${claims.agentPlatforms} platforms`,
-    cmd: "npx musememory connect",
+    cmd: "musememory connect",
   },
   {
     icon: "shield-check",
@@ -305,8 +305,8 @@ const jsonLd = [
       {
         "@type": "HowToStep",
         position: 2,
-        name: "Run npx musememory connect",
-        text: "Run npx musememory connect. musememory detects the coding agents you already have and connects each one, so you do not configure them individually.",
+        name: "Install the native binary and run musememory connect",
+        text: "Install musememory via blood/install.sh and run musememory connect. musememory detects the coding agents you already have and connects each one, so you do not configure them individually.",
       },
       {
         "@type": "HowToStep",
@@ -386,7 +386,7 @@ const jsonLd = [
           <div class="bento-card bento-span-4 hero-card reveal">
             <p class="card-kicker">The whole setup</p>
             <div class="cmd-wrap">
-              <pre class="term" aria-label="Terminal: install command"><code id="install-cmd">npx musememory connect</code></pre>
+              <pre class="term" aria-label="Terminal: install command"><code id="install-cmd">curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh | sh</code></pre>
               {/* The button keeps one stable accessible name. Swapping the
                   visible label is not enough on its own: aria-label wins the
                   name computation, so an assistive-tech user never hears the
@@ -765,7 +765,7 @@ const jsonLd = [
             <span class="is-num" aria-hidden="true">1</span>
             <h3>Paste one line</h3>
             <p>No install step, no config file, no account.</p>
-            <p class="cmd"><code>npx musememory connect</code></p>
+            <p class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh | sh</code></p>
           </li>
           <li class="bento-card bento-span-4 install-step reveal" style="--reveal-delay:80ms">
             <span class="is-num" aria-hidden="true">2</span>

@@ -41,9 +41,11 @@ musememory doctor
 
 ### Legacy fallback (`v3.7.1`, TypeScript/Bun)
 
+> **Legacy only:** `npx musememory` runs the legacy `v3.7.1` TypeScript/Bun package; `v4.x` ships exclusively as a native binary via `blood/install.sh`.
+
 ```bash
-npx musememory connect   # wire the majority of coding agents over MCP
-npx musememory doctor    # check store layout, schemas, ACLs, and wiring
+npx musememory connect   # legacy v3.7.1 only — wire the majority of coding agents over MCP
+npx musememory doctor    # legacy v3.7.1 only — check store layout, schemas, ACLs, and wiring
 ```
 
 Requires Node.js >= 18 or Bun >= 1.2. No account, no API key, no config file, no background service.
@@ -237,7 +239,7 @@ rm -rf .memory "${HOME}/.memory"
 
 - **Secret defense:** Vibeguard scans writes inline against 8 credential rule families and fails closed on matches.
 - **No external network by default:** all 12 MCP tools declare `openWorldHint: false`.
-- **Audited crypto backend:** SHA-256, CSPRNG, Ed25519, AES-256-GCM, and constant-time compare route through OpenSSL 3 `libcrypto` via FFI (`crypto_shim.c`), replacing Blood `0.0.26`'s unaudited `std.crypto`. `musememory doctor` reports the active backend on every run.
+- **Audited crypto backend:** SHA-256, CSPRNG, Ed25519, AES-256-GCM, and constant-time compare route through OpenSSL 3 `libcrypto` via FFI (`crypto_shim.c`), replacing Blood's unaudited `std.crypto`. `musememory doctor` reports the active backend on every run.
 - **Security reports:** see [SECURITY.md](./SECURITY.md) (please do not post vulnerabilities in public issues).
 - **Contributions:** see [CONTRIBUTING.md](./CONTRIBUTING.md).
 
@@ -245,7 +247,7 @@ rm -rf .memory "${HOME}/.memory"
 
 ## Help test on your device
 
-If you try `musememory` on your machine — especially the upcoming `v4.x` standalone binary on Linux (`x86_64`/`arm64`), macOS (`arm64`), or WSL2 — real-world device testing directly shapes what gets fixed before `v4.0.0`.
+If you try `musememory` on your machine — especially the `v4.x` standalone binary on Linux (`x86_64`/`arm64`), macOS (`arm64`), or WSL2 — real-world device testing directly shapes what gets fixed in upcoming `v4.0.x` patch releases.
 
 Please [open a GitHub issue](https://github.com/harshsinghmp/musememory/issues/new) if you hit install hiccups, migration issues, ACL quirks, broken agent wiring, Studio display glitches, or anything unclear. Helpful details to include (redact any private paths or secrets first):
 
