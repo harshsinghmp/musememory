@@ -138,18 +138,30 @@ priv fn open_ro_with_retry(db_path: str) -> bsqlite.Database
 
 /// Opens a writable Blood-native `v1` database with ACL-safe file pre-creation,
 /// WAL mode, `busy_timeout = 5000ms`, foreign keys, and Blood-native `v1` schema.
+/// Retries `Busy` errors during initial WAL/schema creation so concurrent first opens
+/// do not fail with `database is locked`.
 pub fn open_native_rw_db(db_path: str) -> bsqlite.Database
     needs { std.sys.Fs }
     fails { bsqlite.Error, std.sys.IoError }
 {
     prepare_acl_db_files(db_path)?
     let db = open_rw_with_retry(db_path)?
-    let init_res = try init_native_schema(mut db)
-    match init_res {
-        .Ok(_) => db,
-        .Err(e) => {
-            db.close()
-            fail e
+    let attempt: u64 = 0
+    loop {
+        let init_res = try init_native_schema(mut db)
+        let err = match init_res {
+            .Ok(_) => return db,
+            .Err(e) => e,
+        }
+        match err {
+            .Busy if attempt < 400 => {
+                busy_backoff(attempt)
+                attempt += 1
+            }
+            other => {
+                db.close()
+                fail other
+            }
         }
     }
 }
