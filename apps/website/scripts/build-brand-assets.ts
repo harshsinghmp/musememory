@@ -140,10 +140,10 @@ function networkMotif(
   w: number,
   h: number,
   tone: "light" | "onTeal",
+  dotScale = 1,
 ): string {
   const line = tone === "onTeal" ? T.white : T.teal;
   const lineOpacity = tone === "onTeal" ? 0.28 : 0.16;
-  const n = (fx: number, fy: number) => `${(x + fx * w).toFixed(1)},${(y + fy * h).toFixed(1)}`;
   const nodes: Array<[number, number, number, string]> =
     tone === "onTeal"
       ? [
@@ -180,31 +180,40 @@ function networkMotif(
   const dots = nodes
     .map(
       ([fx, fy, r, fill]) =>
-        `<circle cx="${(x + fx * w).toFixed(1)}" cy="${(y + fy * h).toFixed(1)}" r="${r}" fill="${fill}"/>`,
+        `<circle cx="${(x + fx * w).toFixed(1)}" cy="${(y + fy * h).toFixed(1)}" r="${(r * dotScale).toFixed(1)}" fill="${fill}"/>`,
     )
     .join("\n");
   return `<g>${lines}\n${dots}</g>`;
 }
 
 /* ── Copy ─────────────────────────────────────────────────────────────────
-   One source for every card: the landing page's hero. A brand asset that says
-   something the site no longer says is worse than no brand asset, so the
-   headline lives here as three constants and nothing else restates it. */
+   One source for every card: the landing page's hero and the shipped v4
+   Pure Blood install path. A brand asset that says something the site no
+   longer says is worse than no brand asset, so the copy lives here as a
+   handful of constants and nothing else restates it. */
 const EYEBROW = "LOCAL-FIRST MEMORY FOR AI CODING AGENTS";
 const HERO_L1 = "Your agent forgets everything.";
 const HERO_L2 = "Give it a memory that lasts.";
 const HERO_H1 = `${HERO_L1} ${HERO_L2}`;
-const MONO_CMD = "npx musememory connect";
-const TAGLINE = "Runs on your machine. MIT. No account.";
+/** The v4 install command, wrapped for display at the GitHub URL host.
+ *  Joining the two lines (dropping the prompt and continuation indent)
+ *  yields the exact one-line command printed by the release notes. */
+const CMD_L1 = "$ curl -fsSL https://raw.githubusercontent.com/";
+const CMD_L2 = "harshsinghmp/musememory/main/blood/install.sh | sh";
+const TAGLINE = "One native binary. 2 ms cold start. No runtime.";
 
-/** The four proof chips that ride under the headline on every card. Every
- *  figure is interpolated from claims.json, so a card can never advertise a
- *  number the code does not produce. */
+/** The proof chips that ride under the headline on every card. Every figure
+ *  is interpolated from claims.json, so a card can never advertise a number
+ *  the code does not produce. */
+const daemonChip = claims.backgroundDaemons === 0
+  ? "zero daemons"
+  : `${claims.backgroundDaemons} daemons`;
 const PROOF: Array<[string, string]> = [
-  [`sub-${claims.latency.recallMillis}ms recall`, T.teal],
-  ["runs offline", T.purple],
+  ["native binary", T.teal],
+  [`${claims.mcpTools} MCP tools`, T.purple],
+  [`${claims.mcpProfiles} profiles`, T.green],
+  [daemonChip, T.tealDeep],
   ["MIT", T.green],
-  [`${claims.tests.count.toLocaleString("en-US")} tests`, T.tealDeep],
 ];
 
 /* ── Text helpers ─────────────────────────────────────────────────────────
@@ -273,19 +282,41 @@ function headline(
     .join("\n");
 }
 
+/** Rough proportional advance estimator for Public Sans 600 pill labels. */
+function approxPillTextWidth(label: string, size: number): number {
+  let em = 0;
+  for (const ch of label) {
+    if ("ilIjtf ".includes(ch)) em += 0.29;
+    else if ("r.,:;!".includes(ch)) em += 0.37;
+    else if ("MWmw".includes(ch)) em += 0.84;
+    else if ("ABCDEFGHIJKLMNOPQRSTUVWXYZ".includes(ch)) em += 0.68;
+    else if ("0123456789".includes(ch)) em += 0.6;
+    else em += 0.55;
+  }
+  return em * size;
+}
+
 /** Pill proof chips. Neutral fill, teal text, accent dot — never color-only. */
-function proofRow(cx: number, y: number, gap: number, size: number): string {
-  const widths = PROOF.map(([label]) => label.length * size * 0.58 + size * 2.5);
+function proofRow(
+  anchorX: number,
+  y: number,
+  gap: number,
+  size: number,
+  align: "center" | "start" = "center",
+): string {
+  const padLeft = size * 1.55;
+  const padRight = size * 0.95;
+  const widths = PROOF.map(([label]) => padLeft + approxPillTextWidth(label, size) + padRight);
   const total = widths.reduce((a, b) => a + b, 0) + gap * (PROOF.length - 1);
-  let cursor = cx - total / 2;
+  let cursor = align === "start" ? anchorX : anchorX - total / 2;
   return PROOF.map(([label, color], i) => {
     const w = widths[i];
     const el = `  <g>
-    <rect x="${cursor.toFixed(1)}" y="${(y - size * 1.5).toFixed(1)}" width="${w.toFixed(1)}" height="${(size * 3).toFixed(1)}"
-      rx="${(size * 1.5).toFixed(1)}" fill="${T.neutral}" stroke="${T.borderStrong}" stroke-width="1.2"/>
-    <circle cx="${(cursor + size * 1.2).toFixed(1)}" cy="${y.toFixed(1)}" r="${(size * 0.24).toFixed(1)}" fill="${color}"/>
-    <text x="${(cursor + size * 1.8).toFixed(1)}" y="${(y + size * 0.36).toFixed(1)}"
-      font-family="${SANS}" font-size="${size}" font-weight="600" fill="${T.text}">${escapeXml(label)}</text>
+    <rect x="${cursor.toFixed(1)}" y="${(y - size * 1.45).toFixed(1)}" width="${w.toFixed(1)}" height="${(size * 2.9).toFixed(1)}"
+      rx="${(size * 1.45).toFixed(1)}" fill="${T.neutral}" stroke="${T.borderStrong}" stroke-width="1.2"/>
+    <circle cx="${(cursor + size * 0.95).toFixed(1)}" cy="${y.toFixed(1)}" r="${(size * 0.23).toFixed(1)}" fill="${color}"/>
+    <text x="${(cursor + padLeft).toFixed(1)}" y="${(y + size * 0.35).toFixed(1)}"
+      font-family="${SANS}" font-size="${size.toFixed(1)}" font-weight="600" fill="${T.text}">${escapeXml(label)}</text>
   </g>`;
     cursor += w + gap;
     return el;
@@ -381,18 +412,19 @@ function card(w: number, h: number): string {
     w,
     h,
     `  <rect x="${blockX}" y="0" width="${blockW}" height="${h}" fill="${T.teal}"/>
-${networkMotif(blockX + blockW * 0.05, h * 0.05, blockW * 0.9, h * 0.60, "onTeal")}
-${mark(blockX + blockW / 2, h * 0.42, Math.min(blockW * 0.26, h * 0.19), { onBand: true, stroke: h * 0.0175 })}
-${textLine(blockX + blockW / 2, h * 0.84, "LOCAL-FIRST", { size: 12 * scale, family: MONO_FAMILY, weight: 700, fill: T.white, tracking: 2.2 * scale, anchor: "middle" })}
-${textLine(blockX + blockW / 2, h * 0.895, "STAYS ON YOUR MACHINE", { size: 9.5 * scale, family: MONO_FAMILY, weight: 400, fill: T.neutral, tracking: 1.2 * scale, anchor: "middle" })}
+${mark(blockX + blockW / 2, h * 0.29, Math.min(blockW * 0.23, h * 0.16), { onBand: true, stroke: h * 0.0155 })}
+${networkMotif(blockX + blockW * 0.1, h * 0.45, blockW * 0.8, h * 0.33, "onTeal", Math.min(1, scale * 0.85))}
+${textLine(blockX + blockW / 2, h * 0.85, "LOCAL-FIRST", { size: 12 * scale, family: MONO_FAMILY, weight: 700, fill: T.white, tracking: 2.2 * scale, anchor: "middle" })}
+${textLine(blockX + blockW / 2, h * 0.905, "STAYS ON YOUR MACHINE", { size: 9.5 * scale, family: MONO_FAMILY, weight: 400, fill: T.neutral, tracking: 1.2 * scale, anchor: "middle" })}
 ${wordmark(x, h * 0.185, 44 * scale, contentW * 0.72, "landscape card")}
 ${textLine(x, h * 0.285, EYEBROW, { size: 12 * scale, family: MONO_FAMILY, weight: 700, fill: T.teal, tracking: 1.3 * scale })}
 ${textLine(x, headY, HERO_L1, { size: headSize, weight: 800, tracking: -headSize * 0.022 })}
 ${textLine(x, headY + headSize * 1.14, HERO_L2, { size: headSize, weight: 800, tracking: -headSize * 0.022 })}
-${proofRow(cx, h * 0.705, 12 * scale, 15.5 * scale)}
+${proofRow(x, h * 0.705, 10 * scale, 15 * scale, "start")}
   <rect x="${x.toFixed(1)}" y="${(h * 0.80).toFixed(1)}" width="${contentW.toFixed(1)}" height="${(1.5 * scale).toFixed(1)}" fill="${T.border}"/>
   <rect x="${x.toFixed(1)}" y="${(h * 0.80).toFixed(1)}" width="${(Math.min(72 * scale, contentW)).toFixed(1)}" height="${(1.5 * scale).toFixed(1)}" fill="${T.purple}"/>
-${textLine(x, h * 0.895, MONO_CMD, { size: 18 * scale, family: MONO_FAMILY, weight: 400, fill: T.textDim })}
+${textLine(x, h * 0.848, CMD_L1, { size: 16 * scale, family: MONO_FAMILY, weight: 400, fill: T.textDim })}
+${textLine(x + 16 * scale * 1.2, h * 0.916, CMD_L2, { size: 16 * scale, family: MONO_FAMILY, weight: 400, fill: T.textDim })}
 `,
   );
 }
@@ -421,9 +453,9 @@ ${textLine(cx, 334, EYEBROW, { size: 15, family: MONO_FAMILY, weight: 700, fill:
 ${headline(cx, 500, 62, headLines, { leading: 1.14 })}
 ${proofRow(cx, 790, 12, 17)}
   <rect x="0" y="${footY}" width="${w}" height="${h - footY}" fill="${T.neutral}"/>
-${networkMotif(830, footY + 24, 230, 170, "light")}
-${textLine(cx, 962, MONO_CMD, { size: 26, family: MONO_FAMILY, weight: 700, fill: T.teal, anchor: "middle" })}
-${textLine(cx, 1016, TAGLINE, { size: 19, weight: 500, fill: T.textDim, anchor: "middle" })}
+${textLine(cx, 944, CMD_L1, { size: 21, family: MONO_FAMILY, weight: 700, fill: T.teal, anchor: "middle" })}
+${textLine(cx, 978, CMD_L2, { size: 21, family: MONO_FAMILY, weight: 700, fill: T.teal, anchor: "middle" })}
+${textLine(cx, 1030, TAGLINE, { size: 18, weight: 500, fill: T.textDim, anchor: "middle" })}
 `,
   );
 }
@@ -452,10 +484,10 @@ ${textLine(cx, 636, EYEBROW, { size: 16, family: MONO_FAMILY, weight: 700, fill:
 ${headline(cx, 840, 82, headLines, { leading: 1.13 })}
 ${proofRow(cx, 1255, 14, 18)}
   <rect x="0" y="${footY}" width="${w}" height="${h - footY}" fill="${T.neutral}"/>
-${networkMotif(800, footY + 50, 270, 290, "light")}
-${textLine(cx, 1545, MONO_CMD, { size: 32, family: MONO_FAMILY, weight: 700, fill: T.teal, anchor: "middle" })}
-${textLine(cx, 1624, TAGLINE, { size: 23, weight: 500, fill: T.textDim, anchor: "middle" })}
-${textLine(cx, 1740, "MUSE MEMORY · LOCAL-FIRST · MIT", { size: 15, family: MONO_FAMILY, weight: 700, fill: T.textFaint, tracking: 2.2, anchor: "middle" })}
+${textLine(cx, 1516, CMD_L1, { size: 22, family: MONO_FAMILY, weight: 700, fill: T.teal, anchor: "middle" })}
+${textLine(cx, 1554, CMD_L2, { size: 22, family: MONO_FAMILY, weight: 700, fill: T.teal, anchor: "middle" })}
+${textLine(cx, 1630, TAGLINE, { size: 23, weight: 500, fill: T.textDim, anchor: "middle" })}
+${textLine(cx, 1734, "musememory · LOCAL-FIRST · MIT", { size: 15, family: MONO_FAMILY, weight: 700, fill: T.textFaint, tracking: 2.2, anchor: "middle" })}
 `,
   );
 }
@@ -546,12 +578,13 @@ async function main(): Promise<void> {
     rw,
     rh,
     `  <rect x="${rBlockX}" y="0" width="${rBlockW}" height="${rh}" fill="${T.teal}"/>
-${networkMotif(rBlockX + 10, 30, rBlockW - 20, rh - 60, "onTeal")}
-${mark(rBlockX + rBlockW / 2, rh / 2, 58, { onBand: true, stroke: 10 })}
+${mark(rBlockX + rBlockW / 2, 138, 52, { onBand: true, stroke: 9 })}
+${networkMotif(rBlockX + 26, 206, rBlockW - 52, 148, "onTeal", 0.58)}
 ${wordmark(64, 126, 38, 760, "readme banner")}
 ${textLine(64, 176, EYEBROW, { size: 12, family: MONO_FAMILY, weight: 700, fill: T.teal, tracking: 1.4 })}
 ${textLine(64, 246, HERO_H1, { size: 28, weight: 800, tracking: -0.6 })}
-${textLine(64, 324, MONO_CMD, { size: 21, family: MONO_FAMILY, weight: 400, fill: T.textDim })}
+${textLine(64, 306, CMD_L1, { size: 18, family: MONO_FAMILY, weight: 400, fill: T.textDim })}
+${textLine(64 + 18 * 1.2, 336, CMD_L2, { size: 18, family: MONO_FAMILY, weight: 400, fill: T.textDim })}
 `,
   );
   mkdirSync(BRAND_DIR, { recursive: true });

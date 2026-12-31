@@ -7,26 +7,26 @@
 <line x1="134.0" y1="409.4" x2="212.0" y2="469.6" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
 <line x1="8.0" y1="495.4" x2="80.0" y2="547.0" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
 <line x1="80.0" y1="547.0" x2="212.0" y2="469.6" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
-<circle cx="8.0" cy="495.4" r="9" fill="#FFFFFF"/>
-<circle cx="62.0" cy="340.6" r="13" fill="#65B8A2"/>
-<circle cx="134.0" cy="409.4" r="17" fill="#FFFFFF"/>
-<circle cx="134.0" cy="409.4" r="6" fill="#1C5D5F"/>
-<circle cx="194.0" cy="280.4" r="10" fill="#AE6EC4"/>
-<circle cx="212.0" cy="469.6" r="12" fill="#65B8A2"/>
-<circle cx="80.0" cy="547.0" r="7" fill="#AE6EC4"/></g>
+<circle cx="8.0" cy="495.4" r="9.0" fill="#FFFFFF"/>
+<circle cx="62.0" cy="340.6" r="13.0" fill="#65B8A2"/>
+<circle cx="134.0" cy="409.4" r="17.0" fill="#FFFFFF"/>
+<circle cx="134.0" cy="409.4" r="6.0" fill="#1C5D5F"/>
+<circle cx="194.0" cy="280.4" r="10.0" fill="#AE6EC4"/>
+<circle cx="212.0" cy="469.6" r="12.0" fill="#65B8A2"/>
+<circle cx="80.0" cy="547.0" r="7.0" fill="#AE6EC4"/></g>
 <g><line x1="876.4" y1="495.4" x2="928.6" y2="340.6" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
 <line x1="928.6" y1="340.6" x2="998.2" y2="409.4" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
 <line x1="998.2" y1="409.4" x2="1056.2" y2="280.4" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
 <line x1="998.2" y1="409.4" x2="1073.6" y2="469.6" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
 <line x1="876.4" y1="495.4" x2="946.0" y2="547.0" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
 <line x1="946.0" y1="547.0" x2="1073.6" y2="469.6" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
-<circle cx="876.4" cy="495.4" r="9" fill="#FFFFFF"/>
-<circle cx="928.6" cy="340.6" r="13" fill="#65B8A2"/>
-<circle cx="998.2" cy="409.4" r="17" fill="#FFFFFF"/>
-<circle cx="998.2" cy="409.4" r="6" fill="#1C5D5F"/>
-<circle cx="1056.2" cy="280.4" r="10" fill="#AE6EC4"/>
-<circle cx="1073.6" cy="469.6" r="12" fill="#65B8A2"/>
-<circle cx="946.0" cy="547.0" r="7" fill="#AE6EC4"/></g>
+<circle cx="876.4" cy="495.4" r="9.0" fill="#FFFFFF"/>
+<circle cx="928.6" cy="340.6" r="13.0" fill="#65B8A2"/>
+<circle cx="998.2" cy="409.4" r="17.0" fill="#FFFFFF"/>
+<circle cx="998.2" cy="409.4" r="6.0" fill="#1C5D5F"/>
+<circle cx="1056.2" cy="280.4" r="10.0" fill="#AE6EC4"/>
+<circle cx="1073.6" cy="469.6" r="12.0" fill="#65B8A2"/>
+<circle cx="946.0" cy="547.0" r="7.0" fill="#AE6EC4"/></g>
 <polyline points="450.00,385.80 493.20,270.60 540.00,349.80 586.80,270.60 630.00,385.80" fill="none" stroke="#FFFFFF" stroke-width="16.00" stroke-linecap="round" stroke-linejoin="round"/>
   <circle cx="450.00" cy="385.80" r="9.45" fill="#65B8A2"/>
   <circle cx="493.20" cy="270.60" r="9.45" fill="#65B8A2"/>
@@ -40,48 +40,44 @@
   <text x="540.0" y="1025.3" text-anchor="middle" font-family="Public Sans" font-size="82.0" font-weight="800" letter-spacing="-1.8039999999999998" fill="#1F2A2E">Give it a memory</text>
   <text x="540.0" y="1118.0" text-anchor="middle" font-family="Public Sans" font-size="82.0" font-weight="800" letter-spacing="-1.8039999999999998" fill="#1F2A2E">that lasts.</text>
   <g>
-    <rect x="220.2" y="1228.0" width="191.2" height="54.0"
-      rx="27.0" fill="#E4F0F1" stroke="#9FBFBF" stroke-width="1.2"/>
-    <circle cx="241.8" cy="1255.0" r="4.3" fill="#1C5D5F"/>
-    <text x="252.6" y="1261.5"
-      font-family="Public Sans" font-size="18" font-weight="600" fill="#1F2A2E">sub-2ms recall</text>
+    <rect x="176.9" y="1228.9" width="151.7" height="52.2"
+      rx="26.1" fill="#E4F0F1" stroke="#9FBFBF" stroke-width="1.2"/>
+    <circle cx="194.0" cy="1255.0" r="4.1" fill="#1C5D5F"/>
+    <text x="204.8" y="1261.3"
+      font-family="Public Sans" font-size="18.0" font-weight="600" fill="#1F2A2E">native binary</text>
   </g>
   <g>
-    <rect x="425.4" y="1228.0" width="170.3" height="54.0"
-      rx="27.0" fill="#E4F0F1" stroke="#9FBFBF" stroke-width="1.2"/>
-    <circle cx="447.0" cy="1255.0" r="4.3" fill="#AE6EC4"/>
-    <text x="457.8" y="1261.5"
-      font-family="Public Sans" font-size="18" font-weight="600" fill="#1F2A2E">runs offline</text>
+    <rect x="342.7" y="1228.9" width="156.8" height="52.2"
+      rx="26.1" fill="#E4F0F1" stroke="#9FBFBF" stroke-width="1.2"/>
+    <circle cx="359.8" cy="1255.0" r="4.1" fill="#AE6EC4"/>
+    <text x="370.6" y="1261.3"
+      font-family="Public Sans" font-size="18.0" font-weight="600" fill="#1F2A2E">12 MCP tools</text>
   </g>
   <g>
-    <rect x="609.6" y="1228.0" width="76.3" height="54.0"
-      rx="27.0" fill="#E4F0F1" stroke="#9FBFBF" stroke-width="1.2"/>
-    <circle cx="631.2" cy="1255.0" r="4.3" fill="#278968"/>
-    <text x="642.0" y="1261.5"
-      font-family="Public Sans" font-size="18" font-weight="600" fill="#1F2A2E">MIT</text>
+    <rect x="513.4" y="1228.9" width="122.9" height="52.2"
+      rx="26.1" fill="#E4F0F1" stroke="#9FBFBF" stroke-width="1.2"/>
+    <circle cx="530.5" cy="1255.0" r="4.1" fill="#278968"/>
+    <text x="541.3" y="1261.3"
+      font-family="Public Sans" font-size="18.0" font-weight="600" fill="#1F2A2E">3 profiles</text>
   </g>
   <g>
-    <rect x="700.0" y="1228.0" width="159.8" height="54.0"
-      rx="27.0" fill="#E4F0F1" stroke="#9FBFBF" stroke-width="1.2"/>
-    <circle cx="721.6" cy="1255.0" r="4.3" fill="#156152"/>
-    <text x="732.4" y="1261.5"
-      font-family="Public Sans" font-size="18" font-weight="600" fill="#1F2A2E">2,318 tests</text>
+    <rect x="650.4" y="1228.9" width="161.1" height="52.2"
+      rx="26.1" fill="#E4F0F1" stroke="#9FBFBF" stroke-width="1.2"/>
+    <circle cx="667.5" cy="1255.0" r="4.1" fill="#156152"/>
+    <text x="678.3" y="1261.3"
+      font-family="Public Sans" font-size="18.0" font-weight="600" fill="#1F2A2E">zero daemons</text>
+  </g>
+  <g>
+    <rect x="825.5" y="1228.9" width="77.6" height="52.2"
+      rx="26.1" fill="#E4F0F1" stroke="#9FBFBF" stroke-width="1.2"/>
+    <circle cx="842.6" cy="1255.0" r="4.1" fill="#278968"/>
+    <text x="853.4" y="1261.3"
+      font-family="Public Sans" font-size="18.0" font-weight="600" fill="#1F2A2E">MIT</text>
   </g>
   <rect x="0" y="1400" width="1080" height="520" fill="#E4F0F1"/>
-<g><line x1="843.2" y1="1676.2" x2="891.8" y2="1571.8" stroke="#1C5D5F" stroke-opacity="0.16" stroke-width="1.5"/>
-<line x1="891.8" y1="1571.8" x2="956.6" y2="1618.2" stroke="#1C5D5F" stroke-opacity="0.16" stroke-width="1.5"/>
-<line x1="956.6" y1="1618.2" x2="1010.6" y2="1531.2" stroke="#1C5D5F" stroke-opacity="0.16" stroke-width="1.5"/>
-<line x1="956.6" y1="1618.2" x2="1026.8" y2="1658.8" stroke="#1C5D5F" stroke-opacity="0.16" stroke-width="1.5"/>
-<line x1="843.2" y1="1676.2" x2="908.0" y2="1711.0" stroke="#1C5D5F" stroke-opacity="0.16" stroke-width="1.5"/>
-<line x1="908.0" y1="1711.0" x2="1026.8" y2="1658.8" stroke="#1C5D5F" stroke-opacity="0.16" stroke-width="1.5"/>
-<circle cx="843.2" cy="1676.2" r="8" fill="#1C5D5F"/>
-<circle cx="891.8" cy="1571.8" r="11" fill="#AE6EC4"/>
-<circle cx="956.6" cy="1618.2" r="15" fill="#E4F0F1"/>
-<circle cx="1010.6" cy="1531.2" r="9" fill="#278968"/>
-<circle cx="1026.8" cy="1658.8" r="9" fill="#1C5D5F"/>
-<circle cx="908.0" cy="1711.0" r="6" fill="#65B8A2"/></g>
-  <text x="540.0" y="1545.0" text-anchor="middle" font-family="Space Mono" font-size="32.0" font-weight="700" fill="#1C5D5F">npx musememory connect</text>
-  <text x="540.0" y="1624.0" text-anchor="middle" font-family="Public Sans" font-size="23.0" font-weight="500" fill="#3E4F55">Runs on your machine. MIT. No account.</text>
-  <text x="540.0" y="1740.0" text-anchor="middle" font-family="Space Mono" font-size="15.0" font-weight="700" letter-spacing="2.2" fill="#566A70">MUSE MEMORY · LOCAL-FIRST · MIT</text>
+  <text x="540.0" y="1516.0" text-anchor="middle" font-family="Space Mono" font-size="22.0" font-weight="700" fill="#1C5D5F">$ curl -fsSL https://raw.githubusercontent.com/</text>
+  <text x="540.0" y="1554.0" text-anchor="middle" font-family="Space Mono" font-size="22.0" font-weight="700" fill="#1C5D5F">harshsinghmp/musememory/main/blood/install.sh | sh</text>
+  <text x="540.0" y="1630.0" text-anchor="middle" font-family="Public Sans" font-size="23.0" font-weight="500" fill="#3E4F55">One native binary. 2 ms cold start. No runtime.</text>
+  <text x="540.0" y="1734.0" text-anchor="middle" font-family="Space Mono" font-size="15.0" font-weight="700" letter-spacing="2.2" fill="#566A70">musememory · LOCAL-FIRST · MIT</text>
 
 </svg>
