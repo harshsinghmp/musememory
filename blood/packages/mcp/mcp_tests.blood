@@ -148,6 +148,18 @@ priv fn run_end_to_end(root: str)
         "{\"action\":\"delete\",\"id\":\"m_1\"}",
     )
     assert ro_res.is_error()
+
+    // 9. resources/read and prompts/get accept whitespace after colons (pretty-printed JSON)
+    let pretty_res = maybe_handle_ext_rpc(
+        ctx,
+        std.bytes.of_str("{\"jsonrpc\": \"2.0\", \"id\": 9, \"method\": \"resources/read\", \"params\": {\"uri\": \"memory://stats\"}}"),
+    )
+    assert pretty_res is .Some(body) && body.contains("\"contents\"") && body.contains("memory://stats")
+    let pretty_prompt = maybe_handle_ext_rpc(
+        ctx,
+        std.bytes.of_str("{\"jsonrpc\": \"2.0\", \"id\": 10, \"method\": \"prompts/get\", \"params\": {\"name\": \"audit\"}}"),
+    )
+    assert pretty_prompt is .Some(body) && body.contains("\"messages\"") && body.contains("memory_verify")
 }
 
 test "mcp: end-to-end stdio JSON-RPC round-trip against Blood v1 store" {

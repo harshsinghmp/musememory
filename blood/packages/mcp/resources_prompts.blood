@@ -95,6 +95,47 @@ priv fn extract_jsonrpc_id(raw: str) -> str {
     }
 }
 
+priv fn is_json_ws(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\r' || b == '\n'
+}
+
+priv fn extract_json_str_field(raw: str, key: str) -> Option<str> {
+    let needle = "\"${key}\""
+    let pos: u64 = 0
+    while pos < raw.len() {
+        let rest = raw[pos..raw.len()]
+        let .Ok(rel) = try rest.find(needle) else { return .None }
+        let i = pos + rel + needle.len()
+        while i < raw.len() && is_json_ws(raw.byte(i)) { i += 1 }
+        if i >= raw.len() || raw.byte(i) != ':' {
+            pos = pos + rel + needle.len()
+            continue
+        }
+        i += 1
+        while i < raw.len() && is_json_ws(raw.byte(i)) { i += 1 }
+        if i >= raw.len() || raw.byte(i) != '"' {
+            pos = pos + rel + needle.len()
+            continue
+        }
+        let start = i + 1
+        let j = start
+        let escaped = false
+        while j < raw.len() {
+            let ch = raw.byte(j)
+            if escaped {
+                escaped = false
+            } else if ch == '\\' {
+                escaped = true
+            } else if ch == '"' {
+                return .Some(raw[start..j].clone())
+            }
+            j += 1
+        }
+        return .None
+    }
+    .None
+}
+
 /// Intercepts `resources/*` and `prompts/*` JSON-RPC methods before handing off to `mcp.Session`.
 pub fn maybe_handle_ext_rpc(ctx: ServerContext, message: [u8]) -> Option<str> needs { std.sys.Fs } {
     let buf = std.bytes.Bytes.with_capacity(message.len())
@@ -105,41 +146,14 @@ pub fn maybe_handle_ext_rpc(ctx: ServerContext, message: [u8]) -> Option<str> ne
         return .Some(handle_resources_list(extract_jsonrpc_id(raw)))
     }
     if method == "resources/read" {
-        let uri = opt_arg_str(raw, "uri") ?? ""
-        let resolved_uri = if !uri.is_empty() {
-            uri
-        } else {
-            // Nested under params.uri
-            let marker = "\"uri\":\""
-            match try raw.find(marker) {
-                .Ok(idx) => {
-                    let rest = raw[idx + marker.len()..raw.len()].clone()
-                    match try rest.find("\"") {
-                        .Ok(end) => rest[0..end].clone(),
-                        .Err(_) => "",
-                    }
-                }
-                .Err(_) => "",
-            }
-        }
+        let resolved_uri = opt_arg_str(raw, "uri") ?? (extract_json_str_field(raw, "uri") ?? "")
         return .Some(handle_resources_read(ctx, extract_jsonrpc_id(raw), resolved_uri))
     }
     if method == "prompts/list" {
         return .Some(handle_prompts_list(extract_jsonrpc_id(raw)))
     }
     if method == "prompts/get" {
-        let name = opt_arg_str(raw, "name") ?? (
-            match try raw.find("\"name\":\"") {
-                .Ok(idx) => {
-                    let rest = raw[idx + 8..raw.len()].clone()
-                    match try rest.find("\"") {
-                        .Ok(end) => rest[0..end].clone(),
-                        .Err(_) => "",
-                    }
-                }
-                .Err(_) => "",
-            }
-        )
+        let name = opt_arg_str(raw, "name") ?? (extract_json_str_field(raw, "name") ?? "")
         return .Some(handle_prompts_get(ctx, extract_jsonrpc_id(raw), name))
     }
     .None
