@@ -188,6 +188,7 @@ pub fn init_native_schema(mut db: bsqlite.Database)
     let uv = muse.core.BLOOD_SCHEMA_VERSION
     let cur = db.query("PRAGMA user_version")?
     if cur.len() > 0 && row_i64(cur, 0, 0) == uv {
+        ensure_hot_cache_schema(mut db)?
         return
     }
     let _ = db.query("PRAGMA journal_mode = WAL")?
@@ -359,6 +360,7 @@ pub fn search_fts(mut db: bsqlite.Database, query: str, limit: u64) -> Vec<FtsHi
         FROM memories_fts
         JOIN memories m ON m.rowid = memories_fts.rowid
         WHERE memories_fts MATCH ?1
+          AND m.deleted_at IS NULL
         ORDER BY score
         LIMIT ?2
         """,
@@ -377,6 +379,80 @@ pub fn search_fts(mut db: bsqlite.Database, query: str, limit: u64) -> Vec<FtsHi
         out.push(FtsHit { id, title, content, project, score })
     }
     out
+}
+
+/// Partial-word / non-token substring fallback adapted from blood-memory's FTS fallback.
+/// FTS5 matches whole tokens, so an Arabic query such as `مورد` misses `المورد` and a
+/// query for a fragment misses its containing word. This scans active titles/contents
+/// with case-insensitive substring matching and returns matching rows deterministically.
+pub fn search_substring(mut db: bsqlite.Database, query: str, limit: u64) -> Vec<FtsHit>
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let clean = query.trim()
+    if clean.is_empty() || limit == 0 {
+        return []
+    }
+    let params: Vec<bsqlite.OwnedVal> = [
+        bsqlite.OwnedVal.text(clean),
+        bsqlite.OwnedVal.Int(limit.to_i64()),
+    ]
+    let rows = db.query_params(
+        """
+        SELECT m.id, m.title, m.content, m.project, 0.0 AS score
+        FROM memories m
+        WHERE m.deleted_at IS NULL
+          AND (instr(lower(m.title), lower(?1)) > 0 OR instr(lower(m.content), lower(?1)) > 0)
+        ORDER BY CASE WHEN instr(lower(m.title), lower(?1)) > 0 THEN 0 ELSE 1 END,
+                 m.updated_at DESC, m.id ASC
+        LIMIT ?2
+        """,
+        params,
+    )?
+    let out: Vec<FtsHit> = []
+    for i in 0..rows.len() {
+        out.push(FtsHit {
+            id: row_str(rows, i, 0),
+            title: row_str(rows, i, 1),
+            content: row_str(rows, i, 2),
+            project: row_str(rows, i, 3),
+            score: 0.0,
+        })
+    }
+    out
+}
+
+/// Finds another active memory with the same title (case-insensitive) in the same project.
+/// Used by `memory_capture` to return a same-title hint naming the older memory, adapted from
+/// blood-memory's duplicate-title warning without blocking the write.
+pub fn find_same_title(
+    mut db: bsqlite.Database,
+    title: str,
+    project: str,
+    exclude_id: str,
+) -> Option<str>
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let params: Vec<bsqlite.OwnedVal> = [
+        bsqlite.OwnedVal.text(title),
+        bsqlite.OwnedVal.text(project),
+        bsqlite.OwnedVal.text(exclude_id),
+    ]
+    let rows = db.query_params(
+        """
+        SELECT id FROM memories
+        WHERE deleted_at IS NULL
+          AND status NOT IN ('archived', 'rejected', 'superseded')
+          AND project = ?2
+          AND title = ?1 COLLATE NOCASE
+          AND id != ?3
+        ORDER BY updated_at DESC, id ASC
+        LIMIT 1
+        """,
+        params,
+    )?
+    if rows.len() > 0 { .Some(row_str(rows, 0, 0)) } else { .None }
 }
 
 priv fn count_table(mut db: bsqlite.Database, table: str) -> u64

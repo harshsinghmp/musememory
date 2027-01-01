@@ -74,7 +74,7 @@ priv fn list_by_type_result(project_dir: str, mem_type: str, label: str, limit: 
 }
 
 priv fn handle_code_ro(action: str, args_raw: str, project_dir: str) -> mcp.Tool.Result
-    needs { std.sys.Fs }
+    needs { std.sys.Fs, std.sys.Clock }
 {
     let limit = opt_arg_u64(args_raw, "limit", 20)
     if action == "preflight_command" {
@@ -171,7 +171,7 @@ priv fn handle_code_ro(action: str, args_raw: str, project_dir: str) -> mcp.Tool
 }
 
 priv fn handle_knowledge_ro(action: str, args_raw: str, project_dir: str) -> mcp.Tool.Result
-    needs { std.sys.Fs }
+    needs { std.sys.Fs, std.sys.Clock }
 {
     let limit = opt_arg_u64(args_raw, "limit", 20)
     if action == "adr_list" {

@@ -75,6 +75,98 @@ priv fn opt_arg_u64(raw_json: str, key: str, fallback: u64) -> u64 {
     }
 }
 
+priv fn opt_arg_u64_opt(raw_json: str, key: str) -> Option<u64> {
+    let c = std.json.Cursor.new(std.bytes.of_str(raw_json))
+    match try c.opt_u64(key) {
+        .Ok(.Some(v)) => .Some(v),
+        _ => .None,
+    }
+}
+
+priv fn is_json_space(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\r' || b == '\n'
+}
+
+/// Extracts a JSON string or array-of-strings argument without requiring a derived schema.
+/// Accepts `"refs":"mem_1"` and `"refs":["mem_1","mem_2"]` with arbitrary JSON whitespace.
+priv fn extract_json_string_array(raw_json: str, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let needle = "\"${key}\""
+    let pos: u64 = 0
+    while pos < raw_json.len() {
+        let rest = raw_json[pos..raw_json.len()]
+        let .Ok(rel) = try rest.find(needle) else { return out }
+        let i = pos + rel + needle.len()
+        while i < raw_json.len() && is_json_space(raw_json.byte(i)) { i += 1 }
+        if i >= raw_json.len() || raw_json.byte(i) != ':' {
+            pos = pos + rel + needle.len()
+            continue
+        }
+        i += 1
+        while i < raw_json.len() && is_json_space(raw_json.byte(i)) { i += 1 }
+        if i >= raw_json.len() { return out }
+        if raw_json.byte(i) == '"' {
+            let start = i + 1
+            let j = start
+            let escaped = false
+            while j < raw_json.len() {
+                let ch = raw_json.byte(j)
+                if escaped {
+                    escaped = false
+                } else if ch == '\\' {
+                    escaped = true
+                } else if ch == '"' {
+                    let s = raw_json[start..j].clone()
+                    if !s.trim().is_empty() { out.push(s) }
+                    return out
+                }
+                j += 1
+            }
+            return out
+        }
+        if raw_json.byte(i) != '[' { return out }
+        i += 1
+        while i < raw_json.len() {
+            while i < raw_json.len() && (is_json_space(raw_json.byte(i)) || raw_json.byte(i) == ',') {
+                i += 1
+            }
+            if i >= raw_json.len() || raw_json.byte(i) == ']' { break }
+            if raw_json.byte(i) != '"' {
+                i += 1
+                continue
+            }
+            let start = i + 1
+            let j = start
+            let escaped = false
+            while j < raw_json.len() {
+                let ch = raw_json.byte(j)
+                if escaped {
+                    escaped = false
+                } else if ch == '\\' {
+                    escaped = true
+                } else if ch == '"' {
+                    let s = raw_json[start..j].clone()
+                    if !s.trim().is_empty() { out.push(s) }
+                    j += 1
+                    break
+                }
+                j += 1
+            }
+            i = j
+        }
+        return out
+    }
+    out
+}
+
+priv fn encode_string_array(items: Vec<str>) -> str {
+    let encoded: Vec<str> = []
+    for item in items {
+        encoded.push(std.json.encode(item))
+    }
+    "[${std.text.join(encoded, ",")}]"
+}
+
 priv fn now_stamp() -> str needs { std.sys.Clock } {
     let ts = std.sys.Clock.wall()
     let secs = ts.ns / 1_000_000_000
@@ -197,7 +289,7 @@ priv fn run_vector_search(
 }
 
 priv fn handle_context_ro(action: str, args_raw: str, project_dir: str) -> mcp.Tool.Result
-    needs { std.sys.Fs }
+    needs { std.sys.Fs, std.sys.Clock }
 {
     let mem_dir = memory_dir_for(project_dir)
     if action == "session" {
@@ -222,13 +314,48 @@ priv fn handle_context_ro(action: str, args_raw: str, project_dir: str) -> mcp.T
         let total = count_res ?? 0
         let constraints_n = state.constraints.len()
         let loops_n = state.open_loops.len()
+        let now_ms = muse.storage.now_epoch_ms()
+        let hot_entries: Vec<muse.storage.HotCacheEntry> = match db_opt {
+            .Some(db_path) => match try muse.storage.open_ro_db(db_path) {
+                .Ok(hdb) => {
+                    let hot_res = try muse.storage.list_hot_cache(mut hdb, "", "", "", now_ms, 20)
+                    hdb.close()
+                    match hot_res {
+                        .Ok(items) => items,
+                        .Err(_) => [],
+                    }
+                }
+                .Err(_) => [],
+            },
+            .None => [],
+        }
+        let hot_n = hot_entries.len()
+        let hot_lines: Vec<str> = []
+        let hot_json: Vec<str> = []
+        for e in hot_entries {
+            let refs_j = if e.refs_json.is_empty() { "[]" } else { e.refs_json.clone() }
+            let exp_j = match e.expires_at {
+                .Some(x) => "$x",
+                .None => "null",
+            }
+            hot_lines.push("- [${e.scope}] ${e.key}: ${e.value} (refs: $refs_j)")
+            hot_json.push("{\"scope\":${std.json.encode(e.scope)},\"key\":${std.json.encode(e.key)},\"value\":${std.json.encode(e.value)},\"refs\":$refs_j,\"expiresAt\":$exp_j}")
+        }
+        let constraint_lines: Vec<str> = []
+        for c in state.constraints {
+            constraint_lines.push("- $c")
+        }
+        let constraints_text = if constraint_lines.is_empty() { "None." } else { std.text.join(constraint_lines, "\n") }
+        let hot_text = if hot_lines.is_empty() { "None." } else { std.text.join(hot_lines, "\n") }
         let fenced_handoff = muse.security.fence_untrusted("current", state.handoff_note)
+        let fenced_hot = muse.security.fence_untrusted("hot_cache", hot_text)
+        let hot_arr = std.text.join(hot_json, ",")
         let text = muse.context.select_budgeted_view(
-            "Session context (memories=$total, constraints=$constraints_n, open_loops=$loops_n)\n$fenced_handoff",
+            "Session context (memories=$total, constraints=$constraints_n, open_loops=$loops_n, hot_cache=$hot_n)\nActive constraints:\n$constraints_text\nHot facts (cited; verify with memory_context read):\n$fenced_hot\nHandoff:\n$fenced_handoff",
             .McpText,
             .None,
         ).text
-        let struct_j = "{\"action\":\"session\",\"memoryCount\":$total,\"constraintCount\":$constraints_n,\"openLoopCount\":$loops_n,\"hasDb\":${db_opt is .Some(_)}}"
+        let struct_j = "{\"action\":\"session\",\"memoryCount\":$total,\"constraintCount\":$constraints_n,\"openLoopCount\":$loops_n,\"hotCacheCount\":$hot_n,\"hotCache\":[$hot_arr],\"hasDb\":${db_opt is .Some(_)}}"
         return make_structured_result(text, struct_j)
     }
 
@@ -264,46 +391,70 @@ priv fn handle_context_ro(action: str, args_raw: str, project_dir: str) -> mcp.T
             .Ok(d) => d,
             .Err(e) => return mcp.Tool.Result.error("Failed to open store read-only at '$db_path': ${bsqlite.error_text(e)}"),
         }
-        let hits_res = try muse.storage.search_fts(mut db, escape_sql_prefix(clean_q), limit)
-        db.close()
-        match hits_res {
-            .Ok(hits) => {
-                let q_tokens = muse.retrieval.tokenize(clean_q)
-                let kept_json: Vec<str> = []
-                let lines: Vec<str> = []
-                for h in hits {
-                    if !muse.retrieval.has_content_similarity_signal(h.title, h.content, [], [], q_tokens, .None) {
-                        continue
-                    }
-                    let id_j = std.json.encode(h.id)
-                    let title_j = std.json.encode(h.title)
-                    let proj_j = std.json.encode(h.project)
-                    kept_json.push("{\"id\":$id_j,\"title\":$title_j,\"project\":$proj_j,\"bm25\":${h.score}}")
-                    lines.push("- ${h.id}: ${h.title} (${h.project})")
-                }
-                if kept_json.is_empty() {
-                    if mode == "hybrid" {
-                        let qv = local_embedding_f64(clean_q)
-                        let vec_res = run_vector_search(project_dir, qv, limit, 0.25, "trigram_fallback")
-                        let vtxt = match vec_res.content.get_view(0) {
-                            .Some(mcp.Content.Text { text }) => text.clone(),
-                            _ => "",
-                        }
-                        if !vec_res.is_error() && !vtxt.contains(muse.retrieval.INSUFFICIENT_EVIDENCE_MESSAGE) {
-                            return vec_res
-                        }
-                    }
-                    return make_structured_result(
-                        muse.retrieval.INSUFFICIENT_EVIDENCE_MESSAGE,
-                        "{\"hits\":[],\"count\":0,\"abstained\":true,\"reason\":\"${muse.retrieval.INSUFFICIENT_EVIDENCE_REASON}\"}",
-                    )
-                }
-                let text = muse.context.select_budgeted_view(std.text.join(lines, "\n"), .McpText, .None).text
-                let struct_j = "{\"hits\":[${std.text.join(kept_json, ",")}],\"count\":${kept_json.len()},\"abstained\":false}"
-                make_structured_result(text, struct_j)
+        let hits = match try muse.storage.search_fts(mut db, escape_sql_prefix(clean_q), limit) {
+            .Ok(h) => h,
+            .Err(e) => {
+                db.close()
+                return mcp.Tool.Result.error("Search failed: ${bsqlite.error_text(e)}")
             }
-            .Err(e) => mcp.Tool.Result.error("Search failed: ${bsqlite.error_text(e)}"),
         }
+        let q_tokens = muse.retrieval.tokenize(clean_q)
+        let kept_json: Vec<str> = []
+        let lines: Vec<str> = []
+        let match_mode = "fts"
+        for h in hits {
+            if !muse.retrieval.has_content_similarity_signal(h.title, h.content, [], [], q_tokens, .None) {
+                continue
+            }
+            let id_j = std.json.encode(h.id)
+            let title_j = std.json.encode(h.title)
+            let proj_j = std.json.encode(h.project)
+            kept_json.push("{\"id\":$id_j,\"title\":$title_j,\"project\":$proj_j,\"bm25\":${h.score}}")
+            lines.push("- ${h.id}: ${h.title} (${h.project})")
+        }
+        if kept_json.is_empty() {
+            // blood-memory fallback: partial-word / attached-prefix recall when FTS tokens miss.
+            let sub_res = try muse.storage.search_substring(mut db, clean_q, limit)
+            match sub_res {
+                .Ok(sub_hits) => {
+                    for h in sub_hits {
+                        let id_j = std.json.encode(h.id)
+                        let title_j = std.json.encode(h.title)
+                        let proj_j = std.json.encode(h.project)
+                        kept_json.push("{\"id\":$id_j,\"title\":$title_j,\"project\":$proj_j,\"bm25\":${h.score}}")
+                        lines.push("- ${h.id}: ${h.title} (${h.project})")
+                    }
+                    if !kept_json.is_empty() {
+                        match_mode = "substring"
+                    }
+                }
+                .Err(e) => {
+                    db.close()
+                    return mcp.Tool.Result.error("Substring search failed: ${bsqlite.error_text(e)}")
+                }
+            }
+        }
+        db.close()
+        if kept_json.is_empty() {
+            if mode == "hybrid" {
+                let qv = local_embedding_f64(clean_q)
+                let vec_res = run_vector_search(project_dir, qv, limit, 0.25, "trigram_fallback")
+                let vtxt = match vec_res.content.get_view(0) {
+                    .Some(mcp.Content.Text { text }) => text.clone(),
+                    _ => "",
+                }
+                if !vec_res.is_error() && !vtxt.contains(muse.retrieval.INSUFFICIENT_EVIDENCE_MESSAGE) {
+                    return vec_res
+                }
+            }
+            return make_structured_result(
+                muse.retrieval.INSUFFICIENT_EVIDENCE_MESSAGE,
+                "{\"hits\":[],\"count\":0,\"abstained\":true,\"reason\":\"${muse.retrieval.INSUFFICIENT_EVIDENCE_REASON}\"}",
+            )
+        }
+        let text = muse.context.select_budgeted_view(std.text.join(lines, "\n"), .McpText, .None).text
+        let struct_j = "{\"hits\":[${std.text.join(kept_json, ",")}],\"count\":${kept_json.len()},\"abstained\":false,\"mode\":${std.json.encode(match_mode)}}"
+        make_structured_result(text, struct_j)
     } else if action == "read" {
         let .Some(id) = opt_arg_str(args_raw, "id") else {
             return mcp.Tool.Result.error("memory_context(action='read') requires 'id'")
@@ -440,7 +591,7 @@ priv fn handle_context_ro(action: str, args_raw: str, project_dir: str) -> mcp.T
     }
 }
 
-priv fn handle_state_ro(action: str, project_dir: str) -> mcp.Tool.Result needs { std.sys.Fs } {
+priv fn handle_state_ro(action: str, args_raw: str, project_dir: str) -> mcp.Tool.Result needs { std.sys.Fs, std.sys.Clock } {
     let mem_dir = memory_dir_for(project_dir)
     if action == "current" {
         let md = read_text_if_exists(std.path.join(mem_dir, "CURRENT.md"))
@@ -459,13 +610,52 @@ priv fn handle_state_ro(action: str, project_dir: str) -> mcp.Tool.Result needs 
         let md = read_text_if_exists(std.path.join(mem_dir, "CURRENT.md"))
         let bytes = md.len()
         make_structured_result("CURRENT.md size=$bytes bytes", "{\"currentBytes\":$bytes,\"shouldCompact\":${bytes > 16384}}")
+    } else if action == "cache_get" {
+        let key = opt_arg_str(args_raw, "key") ?? ""
+        let prefix = opt_arg_str(args_raw, "prefix") ?? ""
+        let scope = opt_arg_str(args_raw, "scope") ?? ""
+        let limit = opt_arg_u64(args_raw, "limit", 10)
+        let .Some(db_path) = resolve_read_db_path(project_dir) else {
+            return make_structured_result("No active hot facts.", "{\"entries\":[],\"count\":0,\"truncated\":false}")
+        }
+        let db = match try muse.storage.open_ro_db(db_path) {
+            .Ok(d) => d,
+            .Err(e) => return mcp.Tool.Result.error("Failed to open store read-only: ${bsqlite.error_text(e)}"),
+        }
+        let now_ms = muse.storage.now_epoch_ms()
+        let res = try muse.storage.list_hot_cache(mut db, key, prefix, scope, now_ms, limit)
+        db.close()
+        match res {
+            .Ok(entries) => {
+                let items_j: Vec<str> = []
+                let lines: Vec<str> = []
+                for e in entries {
+                    let refs_j = if e.refs_json.is_empty() { "[]" } else { e.refs_json.clone() }
+                    let exp_j = match e.expires_at {
+                        .Some(x) => "$x",
+                        .None => "null",
+                    }
+                    items_j.push("{\"id\":${e.id},\"scope\":${std.json.encode(e.scope)},\"key\":${std.json.encode(e.key)},\"value\":${std.json.encode(e.value)},\"refs\":$refs_j,\"source\":${std.json.encode(e.source)},\"expiresAt\":$exp_j}")
+                    lines.push("- [${e.scope}] ${e.key}: ${e.value} (refs: $refs_j)")
+                }
+                let text_raw = if lines.is_empty() { "No active hot facts." } else { std.text.join(lines, "\n") }
+                let text = muse.security.fence_untrusted("hot_cache", text_raw)
+                let count = items_j.len()
+                let truncated = limit > 0 && count >= limit
+                make_structured_result(
+                    text,
+                    "{\"entries\":[${std.text.join(items_j, ",")}],\"count\":$count,\"truncated\":$truncated}",
+                )
+            }
+            .Err(e) => mcp.Tool.Result.error("Hot cache lookup failed: ${bsqlite.error_text(e)}"),
+        }
     } else {
         mcp.Tool.Result.error("Unknown memory_state_read action '$action'")
     }
 }
 
 priv fn handle_verify_ro(action: str, args_raw: str, project_dir: str) -> mcp.Tool.Result
-    needs { std.sys.Fs }
+    needs { std.sys.Fs, std.sys.Clock }
 {
     let mem_dir = memory_dir_for(project_dir)
     if action == "describe" {
@@ -706,6 +896,10 @@ priv fn handle_capture_write(action: str, args_raw: str, project_dir: str) -> mc
         std.sys.IoError { path, kind } => return mcp.Tool.Result.error(format_store_io_error(path.clone(), std.sys.IoError { path, kind })),
         be => return mcp.Tool.Result.error("Failed to open writable Blood DB at '$db_path': ${bsqlite.error_text(be)}"),
     }
+    let older_same_title: Option<str> = match try muse.storage.find_same_title(mut db, title, project, id) {
+        .Ok(o) => o,
+        .Err(_) => .None,
+    }
     let rec = muse.core.MemoryRecord {
         id: id.clone(),
         title: title.clone(),
@@ -735,8 +929,16 @@ priv fn handle_capture_write(action: str, args_raw: str, project_dir: str) -> mc
     db.close()
     match write_res {
         .Ok(_) => {
-            let struct_j = "{\"id\":${std.json.encode(id)},\"status\":\"candidate\",\"contentHash\":${std.json.encode(hash)}}"
-            make_structured_result("Captured memory $id (status=candidate)", struct_j)
+            let sibling_note = match older_same_title {
+                .Some(older) => " Memory $older has the same title in this project. If the new one replaces it, consider correcting or superseding $older and archiving $id.",
+                .None => "",
+            }
+            let same_json = match older_same_title {
+                .Some(older) => ",\"sameTitleAs\":${std.json.encode(older)}",
+                .None => "",
+            }
+            let struct_j = "{\"id\":${std.json.encode(id)},\"status\":\"candidate\",\"contentHash\":${std.json.encode(hash)}$same_json}"
+            make_structured_result("Captured memory $id (status=candidate)$sibling_note", struct_j)
         }
         .Err(e) => mcp.Tool.Result.error("Capture failed: ${bsqlite.error_text(e)}"),
     }
@@ -906,12 +1108,82 @@ priv fn handle_lifecycle_write(action: str, args_raw: str, project_dir: str) -> 
 }
 
 priv fn handle_state_write(action: str, args_raw: str, project_dir: str) -> mcp.Tool.Result
-    needs { std.sys.Fs }
+    needs { std.sys.Fs, std.sys.Clock }
 {
     let mem_dir = memory_dir_for(project_dir)
     if (try muse.security.ensure_shared_dir(mem_dir)) is .Err(e) {
         return mcp.Tool.Result.error(format_store_io_error(mem_dir, e))
     }
+    if action == "cache_set" || action == "cache_invalidate" {
+        let key = (opt_arg_str(args_raw, "key") ?? "").trim()
+        if key.is_empty() {
+            return mcp.Tool.Result.error("memory_state_write(action='$action') requires non-empty 'key'")
+        }
+        let raw_scope = (opt_arg_str(args_raw, "scope") ?? "project").trim()
+        let scope = if raw_scope.is_empty() { "project" } else { raw_scope.clone() }
+        if !(scope == "global" || scope == "project" || scope.starts_with("project:")) {
+            return mcp.Tool.Result.error("Invalid hot cache scope '$scope': use 'global', 'project', or 'project:<name>'")
+        }
+        let now_ms = muse.storage.now_epoch_ms()
+        let db_path = blood_db_path(project_dir)
+        let db = muse.storage.open_native_rw_db(db_path) catch {
+            std.sys.IoError { path, kind } => return mcp.Tool.Result.error(format_store_io_error(path.clone(), std.sys.IoError { path, kind })),
+            be => return mcp.Tool.Result.error("Failed to open writable Blood DB at '$db_path': ${bsqlite.error_text(be)}"),
+        }
+        if action == "cache_set" {
+            let value = opt_arg_str(args_raw, "value") ?? (opt_arg_str(args_raw, "text") ?? "")
+            if value.trim().is_empty() {
+                db.close()
+                return mcp.Tool.Result.error("memory_state_write(action='cache_set') requires non-empty 'value'")
+            }
+            let refs = extract_json_string_array(args_raw, "refs")
+            if refs.is_empty() {
+                db.close()
+                return mcp.Tool.Result.error("memory_state_write(action='cache_set') requires non-empty 'refs' citations (array or string)")
+            }
+            let refs_joined = std.text.join(refs, "\n")
+            if muse.security.has_secret("$value\n$refs_joined") {
+                db.close()
+                return mcp.Tool.Result.error("Vibeguard blocked cache_set: secret detected")
+            }
+            let refs_json = encode_string_array(refs)
+            let ttl = opt_arg_u64_opt(args_raw, "ttl_seconds")
+            let source = opt_arg_str(args_raw, "source") ?? "agent"
+            let write_res = try muse.storage.set_hot_cache(mut db, scope, key, value, refs_json, source, ttl, now_ms)
+            db.close()
+            match write_res {
+                .Ok(id) => {
+                    let exp_j = match ttl {
+                        .Some(secs) => if secs > 0 { "${now_ms + secs.to_i64() * 1000}" } else { "null" },
+                        .None => "null",
+                    }
+                    make_structured_result(
+                        "Pinned hot fact [$scope] $key (${refs.len()} citation(s))",
+                        "{\"id\":$id,\"scope\":${std.json.encode(scope)},\"key\":${std.json.encode(key)},\"refs\":$refs_json,\"expiresAt\":$exp_j}",
+                    )
+                }
+                .Err(e) => mcp.Tool.Result.error("cache_set failed: ${bsqlite.error_text(e)}"),
+            }
+        } else {
+            let reason = opt_arg_str(args_raw, "reason") ?? "invalidated"
+            let inv_res = try muse.storage.invalidate_hot_cache(mut db, scope, key, reason, now_ms)
+            db.close()
+            match inv_res {
+                .Ok(n) => {
+                    let text = if n == 0 {
+                        "No active hot fact [$scope] $key to invalidate."
+                    } else {
+                        "Invalidated $n hot fact(s) [$scope] $key ($reason)"
+                    }
+                    make_structured_result(
+                        text,
+                        "{\"invalidated\":$n,\"scope\":${std.json.encode(scope)},\"key\":${std.json.encode(key)}}",
+                    )
+                }
+                .Err(e) => mcp.Tool.Result.error("cache_invalidate failed: ${bsqlite.error_text(e)}"),
+            }
+        }
+    } else {
     let text = opt_arg_str(args_raw, "text") ?? (opt_arg_str(args_raw, "constraint") ?? "")
     if text.trim().is_empty() {
         return mcp.Tool.Result.error("memory_state_write(action='$action') requires non-empty 'text'")
@@ -963,6 +1235,7 @@ priv fn handle_state_write(action: str, args_raw: str, project_dir: str) -> mcp.
         }
     } else {
         mcp.Tool.Result.error("Unknown memory_state_write action '$action'")
+    }
     }
 }
 
@@ -1075,7 +1348,7 @@ pub fn dispatch_tool_call(
     } else if tool_name == "memory_knowledge_read" {
         handle_knowledge_ro(action, arguments_raw, dir_override)
     } else if tool_name == "memory_state_read" {
-        handle_state_ro(action, dir_override)
+        handle_state_ro(action, arguments_raw, dir_override)
     } else if tool_name == "memory_provenance_read" {
         handle_provenance_ro(action, arguments_raw, dir_override)
     } else if tool_name == "memory_verify" {

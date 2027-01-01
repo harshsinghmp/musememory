@@ -98,6 +98,26 @@ An agent integrating musememory must follow this order.
 `action: "session"`: it fuses constraints, ranked memories, negative lessons and
 code anchors.
 
+On Pure Blood `v4.0.1+`, `memory_context(action="session")` also returns the
+active `CURRENT.md` constraints and active cited L0 hot-cache facts. Pin a
+durable fact with `memory_state_write(action="cache_set", key=..., value=...,
+refs=[...], ttl_seconds=...)` — `refs` is mandatory, superseded versions are
+invalidated with reason `superseded` instead of overwritten, and values pass
+Vibeguard first. Read active non-expired facts with
+`memory_state_read(action="cache_get")` and retire one with
+`memory_state_write(action="cache_invalidate", key=..., reason=...)`.
+
+### Pure Blood recall and capture hints (`v4.0.1+`)
+
+- `memory_context(action="search"|"recall"|"ranked")` runs FTS5 BM25 first and,
+  when no kept FTS hit remains, falls back to case-insensitive substring
+  matching for partial words and attached prefixes (for example Arabic `مورد`
+  finds `المورد`). Structured output reports `mode: "fts"` or
+  `mode: "substring"`; tombstoned rows stay hidden in both paths.
+- `memory_capture(action="entry")` still writes a duplicate title, but returns
+  `sameTitleAs` and a same-title hint naming the older active memory in the same
+  project (case-insensitive) so the agent can correct or supersede it.
+
 ### The delivery contract
 
 **A commit is not a delivery.** Work is *landed* only when it is reachable from

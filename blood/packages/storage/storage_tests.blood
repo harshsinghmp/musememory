@@ -202,3 +202,161 @@ test "storage: migrate_v11_store backs up, verifies zero-loss parity, and rebuil
         }
     }
 }
+
+priv fn run_hot_cache_roundtrip(db_path: str)
+    needs { std.sys.Fs, std.sys.Clock }
+    fails { bsqlite.Error, std.sys.IoError }
+{
+    let db = open_native_rw_db(db_path)?
+    let res = try {
+        let now = now_epoch_ms()
+        let refs = "[\"m_1\",\"m_2\"]"
+        let id1 = set_hot_cache(mut db, "project", "deploy.cluster", "staging cluster uses eu-west", refs, "agent", .Some(3600), now)?
+        assert id1 > 0
+        let rows = list_hot_cache(mut db, "", "", "project", now, 10)?
+        assert rows.len() == 1
+        assert rows[0].key == "deploy.cluster"
+        assert rows[0].expires_at.is_some()
+
+        let expired = list_hot_cache(mut db, "", "", "", now + 4_000_000, 10)?
+        assert expired.len() == 0
+
+        let id2 = set_hot_cache(mut db, "project", "deploy.cluster", "prod cluster uses us-east", refs, "agent", .None, now + 10)?
+        assert id2 > id1
+        let active = list_hot_cache(mut db, "deploy.cluster", "", "project", now + 100, 10)?
+        assert active.len() == 1
+        assert active[0].value == "prod cluster uses us-east"
+        let hist = db.query("SELECT count(*) FROM hot_cache WHERE scope = 'project' AND key = 'deploy.cluster'")?
+        assert row_i64(hist, 0, 0) == 2
+
+        let inv = invalidate_hot_cache(mut db, "project", "deploy.cluster", "contradicted", now + 200)?
+        assert inv == 1
+        assert list_hot_cache(mut db, "", "", "", now + 300, 10)?.len() == 0
+        assert invalidate_hot_cache(mut db, "project", "deploy.cluster", "again", now + 301)? == 0
+
+        let _ = set_hot_cache(mut db, "global", "user.timezone", "UTC", refs, "agent", .None, now + 400)?
+        let _ = set_hot_cache(mut db, "project", "repo.port", "8123", refs, "agent", .None, now + 400)?
+        let pref = list_hot_cache(mut db, "", "user.", "project", now + 500, 10)?
+        assert pref.len() == 1
+        assert pref[0].scope == "global"
+        assert list_hot_cache(mut db, "", "", "project", now + 500, 10)?.len() == 2
+        assert list_hot_cache(mut db, "", "", "global", now + 500, 10)?.len() == 1
+    }
+    db.close()
+    res?
+}
+
+test "storage: cited hot cache enforces TTL, preserves superseded history, and scopes project+global" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("muse-hot-cache-")?
+        let db_path = std.path.join(tmp.path(), "memory.blood.db")
+        let err_msg = try {
+            run_hot_cache_roundtrip(db_path)?
+            ""
+        } catch {
+            std.sys.IoError { path, kind } => "io: $path $kind"
+            e => "db: ${bsqlite.error_text(e)}"
+        }
+        tmp.close()?
+        if !err_msg.is_empty() {
+            dbg(err_msg)
+            assert false
+        }
+    }
+}
+
+priv fn run_substring_and_same_title(db_path: str)
+    needs { std.sys.Fs }
+    fails { bsqlite.Error, std.sys.IoError }
+{
+    let db = open_native_rw_db(db_path)?
+    let res = try {
+        upsert_memory(mut db, muse.core.MemoryRecord {
+            id: "m_ar", title: "المورد", content: "تفاصيل المورد في المستودع", project: "alpha",
+            mem_type: "fact", status: "confirmed", created_at: "2027-01-01T00:00:00Z", updated_at: "2027-01-01T00:00:00Z",
+        })?
+        upsert_memory(mut db, muse.core.MemoryRecord {
+            id: "m_del", title: "Deleted secret", content: "should never surface", project: "alpha",
+            mem_type: "fact", status: "archived", created_at: "2027-01-01T00:00:00Z", updated_at: "2027-01-01T00:00:00Z",
+            deleted_at: .Some("2027-01-02T00:00:00Z"),
+        })?
+        let _ = rebuild_fts(mut db)?
+        // FTS5 tokenizes Arabic attached prefixes as one token; fallback recovers partial words.
+        assert search_fts(mut db, "مورد", 5)?.len() == 0
+        let sub = search_substring(mut db, "مورد", 5)?
+        assert sub.len() == 1 && sub[0].id == "m_ar"
+        assert search_fts(mut db, "Deleted", 5)?.len() == 0
+        assert search_substring(mut db, "Deleted", 5)?.len() == 0
+
+        upsert_memory(mut db, muse.core.MemoryRecord {
+            id: "m_title_1", title: "Deploy port", content: "old value", project: "alpha",
+            mem_type: "decision", status: "confirmed", created_at: "2027-01-01T00:00:00Z", updated_at: "2027-01-01T00:00:00Z",
+        })?
+        upsert_memory(mut db, muse.core.MemoryRecord {
+            id: "m_title_2", title: "deploy port", content: "new value", project: "alpha",
+            mem_type: "decision", status: "confirmed", created_at: "2027-01-02T00:00:00Z", updated_at: "2027-01-02T00:00:00Z",
+        })?
+        assert find_same_title(mut db, "Deploy port", "alpha", "m_new")? == .Some("m_title_2")
+        assert find_same_title(mut db, "Deploy port", "beta", "m_new")? == .None
+    }
+    db.close()
+    res?
+}
+
+test "storage: substring fallback searches partial words and same-title hint ignores deleted rows" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("muse-substr-")?
+        let db_path = std.path.join(tmp.path(), "memory.blood.db")
+        let err_msg = try {
+            run_substring_and_same_title(db_path)?
+            ""
+        } catch {
+            std.sys.IoError { path, kind } => "io: $path $kind"
+            e => "db: ${bsqlite.error_text(e)}"
+        }
+        tmp.close()?
+        if !err_msg.is_empty() {
+            dbg(err_msg)
+            assert false
+        }
+    }
+}
+
+priv fn run_additive_hot_cache_migration(db_path: str)
+    needs { std.sys.Fs }
+    fails { bsqlite.Error, std.sys.IoError }
+{
+    let first = open_native_rw_db(db_path)?
+    let drop_res = try {
+        let _ = first.exec("DROP TABLE hot_cache")?
+        let _ = first.exec("PRAGMA user_version = 1001")?
+    }
+    first.close()
+    drop_res?
+    let reopened = open_native_rw_db(db_path)?
+    let exists_res = try {
+        hot_cache_table_exists(mut reopened)?
+    }
+    reopened.close()
+    let exists = exists_res?
+    assert exists
+}
+
+test "storage: existing user_version=1001 stores gain hot_cache table on reopen" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("muse-additive-")?
+        let db_path = std.path.join(tmp.path(), "memory.blood.db")
+        let err_msg = try {
+            run_additive_hot_cache_migration(db_path)?
+            ""
+        } catch {
+            std.sys.IoError { path, kind } => "io: $path $kind"
+            e => "db: ${bsqlite.error_text(e)}"
+        }
+        tmp.close()?
+        if !err_msg.is_empty() {
+            dbg(err_msg)
+            assert false
+        }
+    }
+}

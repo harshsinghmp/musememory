@@ -179,3 +179,103 @@ test "mcp: end-to-end stdio JSON-RPC round-trip against Blood v1 store" {
         }
     }
 }
+
+priv fn result_text(res: mcp.Tool.Result) -> str {
+    match res.content.get_view(0) {
+        .Some(mcp.Content.Text { text }) => text.clone(),
+        _ => "",
+    }
+}
+
+priv fn result_structured_text(res: mcp.Tool.Result) -> str {
+    match res.structured {
+        .Some(obj) => {
+            let b = std.bytes.Bytes.with_capacity(obj.as_bytes().len())
+            b.push_bytes(obj.as_bytes())
+            b.into_str_lossy()
+        }
+        .None => "",
+    }
+}
+
+priv fn run_memory_evolution_features(root: str)
+    needs { std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys }
+{
+    let ctx = ServerContext {
+        project_dir: root.clone(),
+        profile: .Full,
+        description_mode: .Full,
+    }
+    // 1. Partial-word fallback (Arabic attached prefix) + duplicate-title hint.
+    let first_ar = dispatch_tool_call(
+        ctx,
+        "memory_capture",
+        "{\"action\":\"entry\",\"title\":\"المورد\",\"content\":\"تفاصيل المورد في المستودع\",\"project\":\"demo\"}",
+    )
+    assert !first_ar.is_error()
+    let second_ar = dispatch_tool_call(
+        ctx,
+        "memory_capture",
+        "{\"action\":\"entry\",\"title\":\"المورد\",\"content\":\"تحديث ثانٍ للمورد\",\"project\":\"demo\"}",
+    )
+    assert !second_ar.is_error()
+    assert result_text(second_ar).contains("has the same title in this project")
+    assert result_structured_text(second_ar).contains("\"sameTitleAs\"")
+
+    let ar_search = dispatch_tool_call(ctx, "memory_context", "{\"action\":\"search\",\"query\":\"مورد\"}")
+    assert !ar_search.is_error()
+    assert result_text(ar_search).contains("المورد")
+    assert result_structured_text(ar_search).contains("\"mode\":\"substring\"")
+
+    // 2. Cited L0 hot cache with TTL, session injection, secret guard, and invalidation.
+    let set_res = dispatch_tool_call(
+        ctx,
+        "memory_state_write",
+        "{\"action\":\"cache_set\",\"key\":\"deploy.port\",\"value\":\"staging runs on 8123\",\"refs\":[\"mem_ref_1\"],\"scope\":\"project\",\"ttl_seconds\":3600}",
+    )
+    assert !set_res.is_error()
+    assert result_text(set_res).contains("Pinned hot fact")
+    assert result_structured_text(set_res).contains("\"refs\":[\"mem_ref_1\"]")
+
+    let get_res = dispatch_tool_call(ctx, "memory_state_read", "{\"action\":\"cache_get\",\"key\":\"deploy.port\"}")
+    assert !get_res.is_error()
+    assert result_structured_text(get_res).contains("staging runs on 8123")
+    assert result_structured_text(get_res).contains("\"refs\":[\"mem_ref_1\"]")
+
+    let sess_res = dispatch_tool_call(ctx, "memory_context", "{\"action\":\"session\"}")
+    assert !sess_res.is_error()
+    assert result_text(sess_res).contains("staging runs on 8123")
+    assert result_structured_text(sess_res).contains("\"hotCacheCount\":1")
+
+    let no_refs = dispatch_tool_call(ctx, "memory_state_write", "{\"action\":\"cache_set\",\"key\":\"bad\",\"value\":\"v\"}")
+    assert no_refs.is_error()
+    assert result_text(no_refs).contains("requires non-empty 'refs'")
+
+    let secret_res = dispatch_tool_call(
+        ctx,
+        "memory_state_write",
+        "{\"action\":\"cache_set\",\"key\":\"bad\",\"value\":\"token=sk-proj-1234567890abcdefghijklmnop\",\"refs\":[\"m\"]}",
+    )
+    assert secret_res.is_error()
+    assert result_text(secret_res).contains("Vibeguard blocked cache_set")
+
+    let inv_res = dispatch_tool_call(
+        ctx,
+        "memory_state_write",
+        "{\"action\":\"cache_invalidate\",\"key\":\"deploy.port\",\"reason\":\"test\"}",
+    )
+    assert !inv_res.is_error()
+    assert result_text(inv_res).contains("Invalidated 1 hot fact")
+    let after_inv = dispatch_tool_call(ctx, "memory_state_read", "{\"action\":\"cache_get\",\"key\":\"deploy.port\"}")
+    assert result_text(after_inv).contains("No active hot facts")
+}
+
+test "mcp: partial-word fallback, duplicate-title hint, and cited hot cache lifecycle" {
+    provide { std.sys.Host } {
+        provide { muse.security.OpenSslSys } {
+            let tmp = std.r#test.TempDir.with_prefix("muse-evolve-mcp-")?
+            run_memory_evolution_features(tmp.path())
+            tmp.close()?
+        }
+    }
+}

@@ -1,0 +1,232 @@
+namespace muse.storage
+
+/// One active L0 hot-cache fact returned by `list_hot_cache`.
+/// Facts are bounded, cited, TTL-aware materialized views inspired by bitter-memory's L0 layer.
+@derive(Eq, Show)
+pub struct HotCacheEntry {
+    pub id: i64
+    pub scope: str
+    pub key: str
+    pub value: str
+    pub refs_json: str
+    pub source: str
+    pub expires_at: Option<i64>
+    pub updated_at: i64
+}
+
+pub fn now_epoch_ms() -> i64 needs { std.sys.Clock } {
+    std.sys.Clock.wall().ns / 1_000_000
+}
+
+/// Returns true when the additive `hot_cache` table exists in this database.
+pub fn hot_cache_table_exists(mut db: bsqlite.Database) -> bool
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let rows = db.query("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'hot_cache'")?
+    if rows.len() == 0 { return false }
+    row_i64(rows, 0, 0) > 0
+}
+
+/// Creates the additive hot-cache table/indexes on stores already stamped `user_version = 1001`.
+/// Called only when the table is absent so existing open paths stay read-mostly and contention-free.
+pub fn ensure_hot_cache_schema(mut db: bsqlite.Database)
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    if hot_cache_table_exists(mut db)? {
+        return
+    }
+    for stmt in muse.core.additive_hot_cache_statements() {
+        let _ = db.exec(stmt)?
+    }
+}
+
+/// Pins or replaces an active L0 fact. Previous versions are invalidated with reason
+/// `superseded` instead of deleted, preserving the citation history for audit.
+/// Returns the active row id (0 if the post-write lookup failed).
+pub fn set_hot_cache(
+    mut db: bsqlite.Database,
+    scope: str,
+    key: str,
+    value: str,
+    refs_json: str,
+    source: str,
+    ttl_seconds: Option<u64>,
+    now_ms: i64,
+) -> i64
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let attempt: u64 = 0
+    loop {
+        match try db.exec("BEGIN IMMEDIATE") {
+            .Ok(_) => break,
+            .Err(.Busy) if attempt < 400 => {
+                busy_backoff(attempt)
+                attempt += 1
+            }
+            .Err(e) => fail e,
+        }
+    }
+    let expires_val: bsqlite.OwnedVal = match ttl_seconds {
+        .Some(secs) => {
+            if secs > 0 {
+                bsqlite.OwnedVal.Int(now_ms + secs.to_i64() * 1000)
+            } else {
+                bsqlite.OwnedVal.Null
+            }
+        }
+        .None => bsqlite.OwnedVal.Null,
+    }
+    let res: Result<i64, bsqlite.Error> = try {
+        let old_params: Vec<bsqlite.OwnedVal> = [
+            bsqlite.OwnedVal.Int(now_ms),
+            bsqlite.OwnedVal.text(scope),
+            bsqlite.OwnedVal.text(key),
+        ]
+        let _ = db.exec_params(
+            "UPDATE hot_cache SET invalidated_at = ?1, invalidation_reason = 'superseded' WHERE scope = ?2 AND key = ?3 AND invalidated_at IS NULL",
+            old_params,
+        )?
+        let params: Vec<bsqlite.OwnedVal> = [
+            bsqlite.OwnedVal.text(scope),
+            bsqlite.OwnedVal.text(key),
+            bsqlite.OwnedVal.text(value),
+            bsqlite.OwnedVal.text(refs_json),
+            bsqlite.OwnedVal.text(source),
+            bsqlite.OwnedVal.Int(now_ms),
+            bsqlite.OwnedVal.Int(now_ms),
+            bsqlite.OwnedVal.Int(now_ms),
+            bsqlite.OwnedVal.Int(now_ms),
+            expires_val,
+        ]
+        let _ = db.exec_params(
+            "INSERT INTO hot_cache (scope, key, value, refs_json, source, access_count, last_accessed_at, created_at, updated_at, evidence_at, expires_at, invalidation_reason) VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?7, ?8, ?9, ?10, '')",
+            params,
+        )?
+        let lookup: Vec<bsqlite.OwnedVal> = [
+            bsqlite.OwnedVal.text(scope),
+            bsqlite.OwnedVal.text(key),
+        ]
+        let rows = db.query_params(
+            "SELECT id FROM hot_cache WHERE scope = ?1 AND key = ?2 AND invalidated_at IS NULL LIMIT 1",
+            lookup,
+        )?
+        if rows.len() > 0 { row_i64(rows, 0, 0) } else { 0 }
+    }
+    match res {
+        .Ok(id) => {
+            let _ = db.exec("COMMIT")?
+            id
+        }
+        .Err(e) => {
+            let _ = try db.exec("ROLLBACK")
+            fail e
+        }
+    }
+}
+
+/// Lists active (non-invalidated, non-expired) L0 facts. Empty `key` means no exact
+/// filter, empty `prefix` means no prefix filter, and empty `scope` means all scopes.
+/// A `project` (or `project:<name>`) scope filter includes `global` entries as fallback,
+/// matching bitter-memory's scope contract; `global` matches only global entries.
+pub fn list_hot_cache(
+    mut db: bsqlite.Database,
+    key: str,
+    prefix: str,
+    scope: str,
+    now_ms: i64,
+    limit: u64,
+) -> Vec<HotCacheEntry>
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    if limit == 0 {
+        return []
+    }
+    if !hot_cache_table_exists(mut db)? {
+        return []
+    }
+    let cap = if limit > 50 { 50 } else { limit }
+    let params: Vec<bsqlite.OwnedVal> = [
+        bsqlite.OwnedVal.Int(now_ms),
+        bsqlite.OwnedVal.text(key),
+        bsqlite.OwnedVal.text(prefix),
+        bsqlite.OwnedVal.text(scope),
+        bsqlite.OwnedVal.Int(cap.to_i64()),
+    ]
+    let rows = db.query_params(
+        """
+        SELECT id, scope, key, value, refs_json, source, expires_at, updated_at
+        FROM hot_cache
+        WHERE invalidated_at IS NULL
+          AND (expires_at IS NULL OR expires_at > ?1)
+          AND (?2 = '' OR key = ?2)
+          AND (?3 = '' OR substr(key, 1, length(?3)) = ?3)
+          AND (?4 = '' OR scope = ?4 OR (scope = 'global' AND ?4 != 'global'))
+        ORDER BY CASE WHEN scope = 'project' THEN 0 WHEN scope = 'global' THEN 1 ELSE 2 END,
+                 updated_at DESC, id DESC
+        LIMIT ?5
+        """,
+        params,
+    )?
+    let out: Vec<HotCacheEntry> = []
+    for i in 0..rows.len() {
+        let expires: Option<i64> = match rows.cell(i, 6) {
+            .Some(v) => if v.is_null() { .None } else { .Some(v.as_i64() ?? 0) },
+            .None => .None,
+        }
+        out.push(HotCacheEntry {
+            id: row_i64(rows, i, 0),
+            scope: row_str(rows, i, 1),
+            key: row_str(rows, i, 2),
+            value: row_str(rows, i, 3),
+            refs_json: row_str(rows, i, 4),
+            source: row_str(rows, i, 5),
+            expires_at: expires,
+            updated_at: row_i64(rows, i, 7),
+        })
+    }
+    out
+}
+
+/// Invalidates active L0 entries for `(scope, key)` with a reason. Returns how many
+/// active rows were retired (0 when no matching active fact exists).
+pub fn invalidate_hot_cache(
+    mut db: bsqlite.Database,
+    scope: str,
+    key: str,
+    reason: str,
+    now_ms: i64,
+) -> u64
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    if !hot_cache_table_exists(mut db)? {
+        return 0
+    }
+    let lookup: Vec<bsqlite.OwnedVal> = [
+        bsqlite.OwnedVal.text(scope),
+        bsqlite.OwnedVal.text(key),
+    ]
+    let rows = db.query_params(
+        "SELECT count(*) FROM hot_cache WHERE scope = ?1 AND key = ?2 AND invalidated_at IS NULL",
+        lookup,
+    )?
+    let active = if rows.len() > 0 { row_i64(rows, 0, 0).to_u64() } else { 0 }
+    if active == 0 {
+        return 0
+    }
+    let params: Vec<bsqlite.OwnedVal> = [
+        bsqlite.OwnedVal.Int(now_ms),
+        bsqlite.OwnedVal.text(reason),
+        bsqlite.OwnedVal.text(scope),
+        bsqlite.OwnedVal.text(key),
+    ]
+    let _ = db.exec_params(
+        "UPDATE hot_cache SET invalidated_at = ?1, invalidation_reason = ?2 WHERE scope = ?3 AND key = ?4 AND invalidated_at IS NULL",
+        params,
+    )?
+    active
+}
