@@ -50,27 +50,79 @@ pub fn render_page(
     let blood_ver = claims.blood_version
     let llms_url = site_url("/llms.txt")
     let llms_full_url = site_url("/llms-full.txt")
+    let favicon_href = site_url("/favicon.svg")
+    let apple_icon_href = site_url("/apple-touch-icon.png")
+
+    let canonical_path = if active_route == "/" {
+        site_url("/")
+    } else if active_route == "/404" {
+        site_url("/404.html")
+    } else if active_route.starts_with("/") {
+        site_url(active_route)
+    } else {
+        site_url("/$active_route")
+    }
+    let canonical_url = "https://harshsinghmp.github.io$canonical_path"
+    let og_image_url = "https://harshsinghmp.github.io/musememory/og.png"
+    let twitter_image_url = "https://harshsinghmp.github.io/musememory/twitter-card.png"
+    let og_alt = "musememory: local-first memory for AI coding agents, written in Blood"
+    let full_title = "$title — musememory"
+    let robots = if active_route == "/404" { "noindex,follow" } else { "index,follow,max-image-preview:large" }
 
     let head_title = html.strict"""
-        <title>$title — musememory</title>
+        <title>$full_title</title>
         """?
     let meta_desc = html.strict"""
         <meta name="description" content="$description" />
         """?
+    let robots_tag = html.strict"""
+        <meta name="robots" content="$robots" />
+        """?
+    let canonical_tag = html.strict"""
+        <link rel="canonical" href="$canonical_url" />
+        """?
+    let social_tags = html.strict"""
+        <meta property="og:type" content="website" />
+        <meta property="og:site_name" content="musememory" />
+        <meta property="og:locale" content="en_US" />
+        <meta property="og:title" content="$full_title" />
+        <meta property="og:description" content="$description" />
+        <meta property="og:url" content="$canonical_url" />
+        <meta property="og:image" content="$og_image_url" />
+        <meta property="og:image:type" content="image/png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="$og_alt" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="$full_title" />
+        <meta name="twitter:description" content="$description" />
+        <meta name="twitter:image" content="$twitter_image_url" />
+        <meta name="twitter:image:alt" content="$og_alt" />
+        <link rel="icon" href="$favicon_href" type="image/svg+xml" />
+        <link rel="apple-touch-icon" href="$apple_icon_href" />
+        """?
+    let json_ld = """
+{"@context":"https://schema.org","@graph":[{"@type":"WebSite","@id":"https://harshsinghmp.github.io/musememory/#website","url":"https://harshsinghmp.github.io/musememory/","name":"musememory","description":"Local-first memory for AI coding agents, written in Blood.","inLanguage":"en"},{"@type":"SoftwareApplication","name":"musememory","alternateName":["memory"],"applicationCategory":"DeveloperApplication","operatingSystem":"Linux, macOS","description":"Local-first memory for AI coding agents, written in Blood. Cited hot facts, secret scanning, and a local store with no background daemon.","url":"https://harshsinghmp.github.io/musememory/","codeRepository":"https://github.com/harshsinghmp/musememory","license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"featureList":["Local-first SQLite memory store","Markdown state files","Cited hot facts with citations and invalidation history","Secret scanning before write","Read/write-separated MCP tools","No background daemon"]}]}
+"""
+    let json_ld_tag = "<script type=\"application/ld+json\">$json_ld</script>"
     let css_tag = html.strict"""
         <link rel="stylesheet" href="$css_href" />
         """?
 
-    let out = std.bytes.Bytes.with_capacity(body_html.len() + 4096)
+    let out = std.bytes.Bytes.with_capacity(body_html.len() + 6144)
     out.push_str("<!DOCTYPE html><html lang=\"en\"><head>")
     out.push_str("<meta charset=\"utf-8\" />")
     out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />")
     out.push_str("<meta name=\"theme-color\" content=\"#090909\" />")
     out.push_str("<meta name=\"color-scheme\" content=\"dark\" />")
+    out.push_str(robots_tag.into_str())
     out.push_str("<link rel=\"preload\" href=\"$font_url\" as=\"font\" type=\"font/woff2\" crossorigin />")
     out.push_str("<link rel=\"preload\" href=\"$mono_url\" as=\"font\" type=\"font/woff2\" crossorigin />")
     out.push_str(head_title.into_str())
     out.push_str(meta_desc.into_str())
+    out.push_str(canonical_tag.into_str())
+    out.push_str(social_tags.into_str())
+    out.push_str(json_ld_tag)
     out.push_str(css_tag.into_str())
     out.push_str("</head><body class=\"landing\">")
     out.push_str("<a class=\"skip-link\" href=\"#main\">Skip to content</a>")

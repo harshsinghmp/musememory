@@ -209,7 +209,7 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
           </div>
         </section>
     """
-    render_page("Local-first memory for AI coding agents", "musememory is a local-first memory engine for AI coding agents: one Pure Blood native binary, 12 lean MCP tools, cited hot cache, and zero background daemons.", "/", body, claims)?
+    render_page("Local-first memory for AI coding agents", "musememory is local-first memory for AI coding agents: a native Blood binary, cited hot facts, secret scanning, and no background daemon.", "/", body, claims)?
 }
 
 /// Minimal 404 page in the same dark editorial shell.
@@ -223,6 +223,30 @@ pub fn render_404_page(claims: SiteClaims) -> str fails { html.Error } {
         </section>
     """
     render_page("Not Found", "Page not found on the musememory site.", "/404", body, claims)?
+}
+
+/// Generates `robots.txt` for the deployed single-page site.
+pub fn render_robots_txt() -> str {
+    """
+    User-agent: *
+    Allow: /
+
+    Sitemap: https://harshsinghmp.github.io/musememory/sitemap.xml
+    """
+}
+
+/// Generates `sitemap.xml` for the deployed single-page site.
+pub fn render_sitemap_xml() -> str {
+    """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+      <url>
+        <loc>https://harshsinghmp.github.io/musememory/</loc>
+        <changefreq>weekly</changefreq>
+        <priority>1.0</priority>
+      </url>
+    </urlset>
+    """
 }
 
 /// Generates `llms.txt` in the same Pure Blood SSG build pass.

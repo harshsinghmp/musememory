@@ -1,83 +1,49 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
-  <rect width="1080" height="1920" fill="#FFFFFF"/>
-  <rect x="0" y="0" width="1080" height="700" fill="#1C5D5F"/>
-<g><line x1="8.0" y1="495.4" x2="62.0" y2="340.6" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
-<line x1="62.0" y1="340.6" x2="134.0" y2="409.4" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
-<line x1="134.0" y1="409.4" x2="194.0" y2="280.4" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
-<line x1="134.0" y1="409.4" x2="212.0" y2="469.6" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
-<line x1="8.0" y1="495.4" x2="80.0" y2="547.0" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
-<line x1="80.0" y1="547.0" x2="212.0" y2="469.6" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
-<circle cx="8.0" cy="495.4" r="9.0" fill="#FFFFFF"/>
-<circle cx="62.0" cy="340.6" r="13.0" fill="#65B8A2"/>
-<circle cx="134.0" cy="409.4" r="17.0" fill="#FFFFFF"/>
-<circle cx="134.0" cy="409.4" r="6.0" fill="#1C5D5F"/>
-<circle cx="194.0" cy="280.4" r="10.0" fill="#AE6EC4"/>
-<circle cx="212.0" cy="469.6" r="12.0" fill="#65B8A2"/>
-<circle cx="80.0" cy="547.0" r="7.0" fill="#AE6EC4"/></g>
-<g><line x1="876.4" y1="495.4" x2="928.6" y2="340.6" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
-<line x1="928.6" y1="340.6" x2="998.2" y2="409.4" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
-<line x1="998.2" y1="409.4" x2="1056.2" y2="280.4" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
-<line x1="998.2" y1="409.4" x2="1073.6" y2="469.6" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
-<line x1="876.4" y1="495.4" x2="946.0" y2="547.0" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
-<line x1="946.0" y1="547.0" x2="1073.6" y2="469.6" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
-<circle cx="876.4" cy="495.4" r="9.0" fill="#FFFFFF"/>
-<circle cx="928.6" cy="340.6" r="13.0" fill="#65B8A2"/>
-<circle cx="998.2" cy="409.4" r="17.0" fill="#FFFFFF"/>
-<circle cx="998.2" cy="409.4" r="6.0" fill="#1C5D5F"/>
-<circle cx="1056.2" cy="280.4" r="10.0" fill="#AE6EC4"/>
-<circle cx="1073.6" cy="469.6" r="12.0" fill="#65B8A2"/>
-<circle cx="946.0" cy="547.0" r="7.0" fill="#AE6EC4"/></g>
-<polyline points="450.00,385.80 493.20,270.60 540.00,349.80 586.80,270.60 630.00,385.80" fill="none" stroke="#FFFFFF" stroke-width="16.00" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="450.00" cy="385.80" r="9.45" fill="#65B8A2"/>
-  <circle cx="493.20" cy="270.60" r="9.45" fill="#65B8A2"/>
-  <circle cx="586.80" cy="270.60" r="9.45" fill="#65B8A2"/>
-  <circle cx="630.00" cy="385.80" r="9.45" fill="#65B8A2"/>
-  <circle cx="540.00" cy="349.80" r="12.76" fill="#FFFFFF"/>
-  <text x="540.0" y="560.0" text-anchor="middle" font-family="Public Sans" font-size="52.0" font-weight="800" letter-spacing="-1.6" fill="#FFFFFF">muse<tspan fill="#65B8A2">memory</tspan></text>
-  <text x="540.0" y="636.0" text-anchor="middle" font-family="Space Mono" font-size="16.0" font-weight="700" letter-spacing="2" fill="#E4F0F1">LOCAL-FIRST MEMORY FOR AI CODING AGENTS</text>
-  <text x="540.0" y="840.0" text-anchor="middle" font-family="Public Sans" font-size="82.0" font-weight="800" letter-spacing="-1.8039999999999998" fill="#1F2A2E">Your agent forgets</text>
-  <text x="540.0" y="932.7" text-anchor="middle" font-family="Public Sans" font-size="82.0" font-weight="800" letter-spacing="-1.8039999999999998" fill="#1F2A2E">everything.</text>
-  <text x="540.0" y="1025.3" text-anchor="middle" font-family="Public Sans" font-size="82.0" font-weight="800" letter-spacing="-1.8039999999999998" fill="#1F2A2E">Give it a memory</text>
-  <text x="540.0" y="1118.0" text-anchor="middle" font-family="Public Sans" font-size="82.0" font-weight="800" letter-spacing="-1.8039999999999998" fill="#1F2A2E">that lasts.</text>
-  <g>
-    <rect x="176.9" y="1228.9" width="151.7" height="52.2"
-      rx="26.1" fill="#E4F0F1" stroke="#9FBFBF" stroke-width="1.2"/>
-    <circle cx="194.0" cy="1255.0" r="4.1" fill="#1C5D5F"/>
-    <text x="204.8" y="1261.3"
-      font-family="Public Sans" font-size="18.0" font-weight="600" fill="#1F2A2E">native binary</text>
-  </g>
-  <g>
-    <rect x="342.7" y="1228.9" width="156.8" height="52.2"
-      rx="26.1" fill="#E4F0F1" stroke="#9FBFBF" stroke-width="1.2"/>
-    <circle cx="359.8" cy="1255.0" r="4.1" fill="#AE6EC4"/>
-    <text x="370.6" y="1261.3"
-      font-family="Public Sans" font-size="18.0" font-weight="600" fill="#1F2A2E">12 MCP tools</text>
-  </g>
-  <g>
-    <rect x="513.4" y="1228.9" width="122.9" height="52.2"
-      rx="26.1" fill="#E4F0F1" stroke="#9FBFBF" stroke-width="1.2"/>
-    <circle cx="530.5" cy="1255.0" r="4.1" fill="#278968"/>
-    <text x="541.3" y="1261.3"
-      font-family="Public Sans" font-size="18.0" font-weight="600" fill="#1F2A2E">3 profiles</text>
-  </g>
-  <g>
-    <rect x="650.4" y="1228.9" width="161.1" height="52.2"
-      rx="26.1" fill="#E4F0F1" stroke="#9FBFBF" stroke-width="1.2"/>
-    <circle cx="667.5" cy="1255.0" r="4.1" fill="#156152"/>
-    <text x="678.3" y="1261.3"
-      font-family="Public Sans" font-size="18.0" font-weight="600" fill="#1F2A2E">zero daemons</text>
-  </g>
-  <g>
-    <rect x="825.5" y="1228.9" width="77.6" height="52.2"
-      rx="26.1" fill="#E4F0F1" stroke="#9FBFBF" stroke-width="1.2"/>
-    <circle cx="842.6" cy="1255.0" r="4.1" fill="#278968"/>
-    <text x="853.4" y="1261.3"
-      font-family="Public Sans" font-size="18.0" font-weight="600" fill="#1F2A2E">MIT</text>
-  </g>
-  <rect x="0" y="1400" width="1080" height="520" fill="#E4F0F1"/>
-  <text x="540.0" y="1516.0" text-anchor="middle" font-family="Space Mono" font-size="22.0" font-weight="700" fill="#1C5D5F">$ curl -fsSL https://raw.githubusercontent.com/</text>
-  <text x="540.0" y="1554.0" text-anchor="middle" font-family="Space Mono" font-size="22.0" font-weight="700" fill="#1C5D5F">harshsinghmp/musememory/main/blood/install.sh | sh</text>
-  <text x="540.0" y="1630.0" text-anchor="middle" font-family="Public Sans" font-size="23.0" font-weight="500" fill="#3E4F55">One native binary. 2 ms cold start. No runtime.</text>
-  <text x="540.0" y="1734.0" text-anchor="middle" font-family="Space Mono" font-size="15.0" font-weight="700" letter-spacing="2.2" fill="#566A70">musememory · LOCAL-FIRST · MIT</text>
+  <rect x="0.0" y="0.0" width="1080.0" height="1920.0" fill="#090909" />
+  <rect x="0.0" y="0.0" width="1080.0" height="17.0" fill="#dc1f3a" />
+<g transform="translate(88.0 103.5) scale(0.7975)">
+    <polyline points="8,52 20,17 32,39 44,17 56,52" fill="none" stroke="#ff4258" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="8" cy="52" r="6" fill="#ff4258"/>
+    <circle cx="20" cy="17" r="6" fill="#dc1f3a"/>
+    <circle cx="44" cy="17" r="6" fill="#dc1f3a"/>
+    <circle cx="56" cy="52" r="6" fill="#ff4258"/>
+    <circle cx="32" cy="39" r="7.5" fill="#dc1f3a"/>
+  </g><text x="151.8" y="144.0" font-family="'Public Sans'" font-size="44.0" font-weight="800" fill="#ff4258" text-anchor="start" letter-spacing="-1.1">musememory</text>
+  <text x="992.0" y="130.0" font-family="'Space Mono'" font-size="15.0" font-weight="700" fill="#8a8a8a" text-anchor="end" letter-spacing="2.4">WRITTEN IN BLOOD</text>
+  <line x1="88.0" y1="204.0" x2="992.0" y2="204.0" stroke="#242424" stroke-width="1"/>
+  <text x="88.0" y="396.0" font-family="'Space Mono'" font-size="16.0" font-weight="700" fill="#8a8a8a" text-anchor="start" letter-spacing="2.56">LOCAL-FIRST MEMORY FOR AI CODING AGENTS</text>
+  <text x="88.0" y="618.0" font-family="'Space Mono'" font-size="112.0" font-weight="700" fill="#f0f0f0" text-anchor="start" letter-spacing="-4">YOUR AGENT</text>
+  <rect x="88.0" y="654.0" width="530.0" height="136.0" fill="#dc1f3a" />
+  <text x="353.0" y="749.2" font-family="'Space Mono'" font-size="112.0" font-weight="700" fill="#ffffff" text-anchor="middle" letter-spacing="-3.36">FORGETS.</text>
+  <text x="88.0" y="920.0" font-family="'Public Sans'" font-size="42.0" font-weight="600" fill="#d4d4d4" text-anchor="start" letter-spacing="-0.4">Give it a local-first memory</text>
+  <text x="88.0" y="976.0" font-family="'Public Sans'" font-size="42.0" font-weight="600" fill="#d4d4d4" text-anchor="start" letter-spacing="-0.4">that lasts.</text>
+  <text x="88.0" y="1040.0" font-family="'Public Sans'" font-size="24.0" font-weight="400" fill="#8a8a8a" text-anchor="start" letter-spacing="0">Cited hot facts. Secret scanning. No cloud account.</text>
+  <rect x="88.0" y="1120.0" width="904.0" height="520.0" fill="#131211" stroke="#242424" stroke-width="1"/>
+  <rect x="88.0" y="1120.0" width="904.0" height="3.6" fill="#dc1f3a" />
+  <text x="146.8" y="1166.0" font-family="'Space Mono'" font-size="18.1" font-weight="400" fill="#8a8a8a" text-anchor="start" letter-spacing="0"># next session</text>
+  <text x="933.2" y="1166.0" font-family="'Space Mono'" font-size="15.1" font-weight="400" fill="#8a8a8a" text-anchor="end" letter-spacing="0">same questions</text>
+  <line x1="146.8" y1="1182.9" x2="933.2" y2="1182.9" stroke="#242424" stroke-width="1"/>
+  <text x="146.8" y="1226.4" font-family="'Space Mono'" font-size="18.1" font-weight="700" fill="#ff4258" text-anchor="start" letter-spacing="0">&gt;</text><text x="175.8" y="1226.4" font-family="'Space Mono'" font-size="18.1" font-weight="400" fill="#d4d4d4" text-anchor="start" letter-spacing="0">where is the auth schema?</text><text x="175.8" y="1250.6" font-family="'Space Mono'" font-size="15.1" font-weight="700" fill="#ff4258" text-anchor="start" letter-spacing="0.4">remembered.</text>
+<text x="146.8" y="1284.5" font-family="'Space Mono'" font-size="18.1" font-weight="700" fill="#ff4258" text-anchor="start" letter-spacing="0">&gt;</text><text x="175.8" y="1284.5" font-family="'Space Mono'" font-size="18.1" font-weight="400" fill="#d4d4d4" text-anchor="start" letter-spacing="0">which table is read-only?</text><text x="175.8" y="1308.7" font-family="'Space Mono'" font-size="15.1" font-weight="700" fill="#ff4258" text-anchor="start" letter-spacing="0.4">remembered.</text>
+<text x="146.8" y="1342.5" font-family="'Space Mono'" font-size="18.1" font-weight="700" fill="#ff4258" text-anchor="start" letter-spacing="0">&gt;</text><text x="175.8" y="1342.5" font-family="'Space Mono'" font-size="18.1" font-weight="400" fill="#d4d4d4" text-anchor="start" letter-spacing="0">why did we reject RS256?</text><text x="175.8" y="1366.7" font-family="'Space Mono'" font-size="15.1" font-weight="700" fill="#ff4258" text-anchor="start" letter-spacing="0.4">remembered.</text>
+  <rect x="146.8" y="1470.7" width="786.5" height="135.4" fill="#dc1f3a" />
+  <text x="173.4" y="1531.2" font-family="'Space Mono'" font-size="27.8" font-weight="700" fill="#ffffff" text-anchor="start" letter-spacing="0.4">REMEMBERED.</text>
+  <text x="173.4" y="1567.4" font-family="'Space Mono'" font-size="15.1" font-weight="400" fill="#ffffff" text-anchor="start" letter-spacing="0">cited hot facts / local store</text>
+  <text x="173.4" y="1591.6" font-family="'Space Mono'" font-size="15.1" font-weight="400" fill="#ffffff" text-anchor="start" letter-spacing="0">secret scanning / no daemons</text>
+  <rect x="88.0" y="1705.0" width="170.3" height="42.5" fill="#0f0e0d" stroke="#3a3938" stroke-width="1"/>
+      <rect x="97.3" y="1724.9" width="6.1" height="6.1" fill="#ff4258" />
+      <text x="107.5" y="1733.4" font-family="'Space Mono'" font-size="17.0" font-weight="700" fill="#d4d4d4" text-anchor="start" letter-spacing="0">native binary</text>
+<rect x="268.5" y="1705.0" width="203.0" height="42.5" fill="#0f0e0d" stroke="#3a3938" stroke-width="1"/>
+      <rect x="277.9" y="1724.9" width="6.1" height="6.1" fill="#ff4258" />
+      <text x="288.1" y="1733.4" font-family="'Space Mono'" font-size="17.0" font-weight="700" fill="#d4d4d4" text-anchor="start" letter-spacing="0">written in Blood</text>
+<rect x="481.7" y="1705.0" width="148.6" height="42.5" fill="#0f0e0d" stroke="#3a3938" stroke-width="1"/>
+      <rect x="491.1" y="1724.9" width="6.1" height="6.1" fill="#ff4258" />
+      <text x="501.3" y="1733.4" font-family="'Space Mono'" font-size="17.0" font-weight="700" fill="#d4d4d4" text-anchor="start" letter-spacing="0">local store</text>
+<rect x="640.5" y="1705.0" width="61.5" height="42.5" fill="#0f0e0d" stroke="#3a3938" stroke-width="1"/>
+      <rect x="649.9" y="1724.9" width="6.1" height="6.1" fill="#ff4258" />
+      <text x="660.0" y="1733.4" font-family="'Space Mono'" font-size="17.0" font-weight="700" fill="#d4d4d4" text-anchor="start" letter-spacing="0">MIT</text>
+  <line x1="88.0" y1="1786.0" x2="992.0" y2="1786.0" stroke="#242424" stroke-width="1"/>
+  <text x="88.0" y="1844.0" font-family="'Space Mono'" font-size="18.0" font-weight="700" fill="#ff4258" text-anchor="start" letter-spacing="0">harshsinghmp.github.io/musememory/</text>
+  <text x="992.0" y="1844.0" font-family="'Space Mono'" font-size="15.0" font-weight="400" fill="#8a8a8a" text-anchor="end" letter-spacing="0">local-first / MIT</text>
 
 </svg>

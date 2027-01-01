@@ -57,6 +57,14 @@ output follows the same rule as the website: the banner says `musememory`, not
 called **Muse**; a bare "Muse" is ambiguous to a reader and to a search engine.
 `musememory` is the safe full name, and it is the only one new copy uses.
 
+**No volatile numbers in brand/social/OG copy unless explicitly requested.**
+Do not hard-code release versions (`v4.x.x`), tool counts, profile counts,
+agent counts, or test counts into OG/Twitter/GitHub preview cards, banners,
+avatars, or launch posts. Keep those figures in `claims.json`, generated docs,
+or release notes where they are verified and maintained. Prefer timeless
+product language such as "local-first memory for AI coding agents", "written
+in Blood", "cited hot facts", "secret scanning", and "no cloud account".
+
 ---
 
 ## 4. What does **not** change
@@ -187,25 +195,32 @@ CHANGELOG sections (including the 3.5.0 `aimm` entry) and `.stversions/**`.
 
 ## 8. Visual identity
 
-The visual system is documented in **[`docs/design-guide.md`](./design-guide.md)**.
-In brief:
+The visual system is documented in **[`docs/design-guide.md`](./design-guide.md)**
+and in the agent-local tokens under `.agents/brand/tokens/`.
 
-- **Palette:** warm teal `#1C5D5F` / deep teal `#156152` / green `#278968` as
-  the primary brand family; white canvas `#FFFFFF`; neutral tint `#E4F0F1`;
-  navy ink `#283338`; plum `#AE6EC4` and mint `#65B8A2` as decorative accents.
-  Purple, mint, and green are never used as semantic status colors or for small
-  text on white.
-- **Type:** Public Sans for display, UI, and body; STIX Two Text for editorial
-  leads and pull quotes; Space Mono for code, labels, and metadata. All faces
-  are vendored locally under the SIL Open Font License.
-- **Shape & depth:** flat color-blocked bands, hairline borders, no drop
-  shadows, radii limited to 0 / 3px / full-pill actions and tags.
-- **Mark:** a flat five-node M-network; no gradients. `musememory` stays
-  lowercase: `muse` in ink/teal and `memory` in brand green (or mint on teal).
-- **Assets:** the brand/banner/social generator lives in
-  `scripts/build-brand-assets.ts` and writes under `assets/brand/`. The
-  deployed Pure Blood SSG consumes the same tokens and self-hosted fonts from
-  `assets/fonts/`. The legacy Astro workspace is retired.
-- **Website surface:** the public site uses the dark blood editorial system in
-  `docs/design-guide.md` section 11; Studio keeps the warm-teal component
-  system.
+- **Theme:** **dark blood** is the canonical public brand theme across the
+  website, Studio, GitHub/social previews, OG/Twitter cards, README banners, and
+  docs. Canvas `#090909`; panels `#131211` / `#0f0e0d`; hairlines `#242424` /
+  `#3a3938`; text `#f0f0f0` / `#d4d4d4`; muted `#8a8a8a`; blood red `#dc1f3a`;
+  hover/link red `#ff4258`; deep red `#c4162f`. The retired warm-teal/mint/plum
+  palette is no longer the public brand theme.
+- **Type:** Public Sans for UI, body, and headings; Space Mono for display
+  hooks, code, labels, and metadata; STIX Two Text as a limited editorial
+  accent. All faces are vendored locally in `assets/fonts/` under the SIL Open
+  Font License. No CDN fonts.
+- **Shape & depth:** flat fills, hairline borders, no shadows/blur/glass/glow/
+  gradients; radii limited to 0–3px for surfaces and full-pill actions/tags.
+  Red stamp blocks carry the emotional punch word.
+- **Mark:** a flat five-node M-network; no gradients. Red on dark, white on red
+  blocks. `musememory` stays lowercase; the public wordmark is red `#ff4258` on
+  the dark canvas.
+- **Voice:** direct, dry, human, slightly self-aware developer humor. Relatable
+  problem first, proof second, product third. No hype, exclamation marks, or
+  fake urgency. See `.agents/brand/voice.md` and `.agents/context/brand.md`.
+- **Assets:** the single generator is `scripts/build-brand-assets.ts`; it writes
+  `assets/brand/**`, `assets/banner.*`, and
+  `assets/social/github-repo-card.png`. The site build copies fonts, OG/Twitter
+  cards, and icons next to `index.html`; `blood/packages/site/layout.blood` wires
+  canonical/robots/Open Graph/Twitter/JSON-LD metadata. Upload the GitHub
+  repository social preview manually in Settings → Social preview (GitHub has
+  no API write for it).

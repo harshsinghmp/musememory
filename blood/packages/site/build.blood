@@ -20,8 +20,8 @@ priv fn write_asset(
 }
 
 /// Builds the single-page Pure Blood static website (`index.html`, `404.html`,
-/// `styles.css`, `llms.txt`, and `llms-full.txt`) into `out_dir` using ACL-safe
-/// `0o666` atomic writes.
+/// `styles.css`, `llms.txt`, `llms-full.txt`, `robots.txt`, and `sitemap.xml`)
+/// into `out_dir` using ACL-safe `0o666` atomic writes.
 pub fn build_static_site(out_dir: str, claims: SiteClaims) -> SiteBuildReport
     needs { std.sys.Fs }
     fails { std.sys.IoError, html.Error }
@@ -39,6 +39,10 @@ pub fn build_static_site(out_dir: str, claims: SiteClaims) -> SiteBuildReport
     bytes = write_asset(out_dir, "llms.txt", render_llms_txt(claims), mut bytes)?
     count += 1
     bytes = write_asset(out_dir, "llms-full.txt", render_llms_full_txt(claims), mut bytes)?
+    count += 1
+    bytes = write_asset(out_dir, "robots.txt", render_robots_txt(), mut bytes)?
+    count += 1
+    bytes = write_asset(out_dir, "sitemap.xml", render_sitemap_xml(), mut bytes)?
     count += 1
 
     SiteBuildReport {

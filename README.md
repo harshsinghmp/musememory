@@ -8,15 +8,15 @@
 
 # musememory
 
-![GitHub Release](https://img.shields.io/github/v/release/harshsinghmp/musememory?style=for-the-badge&logo=github&color=2563EB)
-![Legacy NPM Version](https://img.shields.io/npm/v/musememory?style=for-the-badge&logo=npm&color=CB3837&label=legacy%20npm)
-![MCP Protocol](https://img.shields.io/badge/MCP-2025--11--25-green?style=for-the-badge&logo=anthropic)
-![SQLite Engine](https://img.shields.io/badge/SQLite-WAL_%2B_FTS5-003B57?style=for-the-badge&logo=sqlite&logoColor=white)
-![Architecture](https://img.shields.io/badge/Storage-Zero--Daemon_%2F_Local--First-0D9488?style=for-the-badge)
-![CI Tests](https://img.shields.io/badge/Tests-2318%20Passed-brightgreen?style=for-the-badge&logo=checkmarx)
-![Security](https://img.shields.io/badge/Security-Vibeguard_Zero--Leak-DC2626?style=for-the-badge&logo=shield)
-![Agent Coverage](https://img.shields.io/badge/Agents-Majority%20Supported-4F46E5?style=for-the-badge&logo=openai)
-![License](https://img.shields.io/badge/License-MIT-9333EA?style=for-the-badge)
+![Releases](https://img.shields.io/badge/Releases-GitHub-DC1F3A?style=for-the-badge&logo=github&logoColor=white)
+![Legacy npm](https://img.shields.io/badge/Legacy-npm-3A3938?style=for-the-badge&logo=npm&logoColor=white)
+![MCP](https://img.shields.io/badge/MCP-Protocol-242424?style=for-the-badge&logo=anthropic)
+![SQLite Engine](https://img.shields.io/badge/SQLite-WAL_%2B_FTS5-3A3938?style=for-the-badge&logo=sqlite&logoColor=white)
+![Architecture](https://img.shields.io/badge/Architecture-Zero--Daemon_%2F_Local--First-DC1F3A?style=for-the-badge)
+![CI Tests](https://img.shields.io/badge/Tests-2318%20Passed-DC1F3A?style=for-the-badge&logo=checkmarx)
+![Security](https://img.shields.io/badge/Security-Vibeguard_Zero--Leak-3A3938?style=for-the-badge&logo=shield)
+![Agent Coverage](https://img.shields.io/badge/Agents-Majority%20Supported-DC1F3A?style=for-the-badge&logo=openai)
+![License](https://img.shields.io/badge/License-MIT-242424?style=for-the-badge)
 
 **Local-first, secret-scanned memory for AI coding agents. One native binary, zero daemons, zero cloud accounts.**
 

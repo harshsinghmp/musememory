@@ -2,8 +2,9 @@
  * Release gate for the deployed Pure Blood single-page site.
  *
  * This replaces the retired Astro QA scripts. It exercises the real static
- * build (`index.html`, `404.html`, `styles.css`, `llms.txt`, `llms-full.txt`
- * and the copied fonts) in Chromium at desktop and mobile widths:
+ * build (`index.html`, `404.html`, `styles.css`, `llms.txt`, `llms-full.txt`,
+ * `robots.txt`, `sitemap.xml`, social preview images, and copied fonts) in
+ * Chromium at desktop and mobile widths:
  *
  *   1. required files, base-path assets and metadata
  *   2. critical content and section anchors
@@ -36,7 +37,25 @@ const FONT_FILES = [
   "space-mono-400.woff2",
   "space-mono-700.woff2",
 ];
-const REQUIRED_FILES = ["index.html", "404.html", "styles.css", "llms.txt", "llms-full.txt"];
+const REQUIRED_FILES = [
+  "index.html",
+  "404.html",
+  "styles.css",
+  "llms.txt",
+  "llms-full.txt",
+  "robots.txt",
+  "sitemap.xml",
+];
+const REQUIRED_IMAGES = [
+  "og.png",
+  "twitter-card.png",
+  "favicon.svg",
+  "apple-touch-icon.png",
+  "icon-192.png",
+  "icon-512.png",
+];
+const OG_URL = "https://harshsinghmp.github.io/musememory/og.png";
+const CANONICAL_URL = "https://harshsinghmp.github.io/musememory/";
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -84,13 +103,33 @@ function startServer(dist: string): Promise<{ server: Server; base: string }> {
   });
 }
 
+function pngDimensions(path: string): { w: number; h: number } | null {
+  try {
+    const bytes = readFileSync(path);
+    if (bytes.length < 24) return null;
+    if (bytes.readUInt32BE(0) !== 0x89504e47 || bytes.readUInt32BE(4) !== 0x0d0a1a0a) return null;
+    return { w: bytes.readUInt32BE(16), h: bytes.readUInt32BE(20) };
+  } catch {
+    return null;
+  }
+}
+
 function staticChecks(): void {
   const missing = REQUIRED_FILES.filter((f) => !existsSync(join(DIST, f)));
   record(
     "static:required",
-    "All five Pure Blood SSG files exist",
+    "All required Pure Blood SSG text files exist",
     missing.length === 0,
     missing.length ? `missing: ${missing.join(", ")}` : REQUIRED_FILES.join(", "),
+    "P0",
+  );
+
+  const missingImages = REQUIRED_IMAGES.filter((f) => !existsSync(join(DIST, f)));
+  record(
+    "static:images",
+    "Social preview and icon images are present",
+    missingImages.length === 0,
+    missingImages.length ? `missing: ${missingImages.join(", ")}` : REQUIRED_IMAGES.join(", "),
     "P0",
   );
 
@@ -103,9 +142,30 @@ function staticChecks(): void {
     "P0",
   );
 
+  const og = pngDimensions(join(DIST, "og.png"));
+  const twitter = pngDimensions(join(DIST, "twitter-card.png"));
+  const ogBytes = existsSync(join(DIST, "og.png")) ? readFileSync(join(DIST, "og.png")).length : 0;
+  const twitterBytes = existsSync(join(DIST, "twitter-card.png")) ? readFileSync(join(DIST, "twitter-card.png")).length : 0;
+  record(
+    "static:og-size",
+    "Open Graph and Twitter images meet dimensions and payload budget",
+    og?.w === 1200 &&
+      og?.h === 630 &&
+      twitter?.w === 1200 &&
+      twitter?.h === 628 &&
+      ogBytes > 0 &&
+      ogBytes < 300 * 1024 &&
+      twitterBytes > 0 &&
+      twitterBytes < 300 * 1024,
+    `og=${og?.w ?? "?"}x${og?.h ?? "?"} ${(ogBytes / 1024).toFixed(1)}KB; twitter=${twitter?.w ?? "?"}x${twitter?.h ?? "?"} ${(twitterBytes / 1024).toFixed(1)}KB`,
+    "P0",
+  );
+
   if (missing.length) return;
   const html = readFileSync(join(DIST, "index.html"), "utf8");
   const css = readFileSync(join(DIST, "styles.css"), "utf8");
+  const robots = readFileSync(join(DIST, "robots.txt"), "utf8");
+  const sitemap = readFileSync(join(DIST, "sitemap.xml"), "utf8");
   const noPlaceholders = !/\b(?:lorem ipsum|TODO|FIXME|placeholder)\b/i.test(html);
   record("static:placeholders", "No placeholder copy in the built HTML", noPlaceholders, noPlaceholders ? "clean" : "found placeholder marker");
 
@@ -125,18 +185,49 @@ function staticChecks(): void {
     html.includes('lang="en"') &&
       html.includes('name="description"') &&
       html.includes('name="viewport"') &&
-      html.includes('name="color-scheme"'),
-    "lang, description, viewport, color-scheme",
+      html.includes('name="color-scheme"') &&
+      html.includes(`name="robots" content="index,follow,max-image-preview:large"`) &&
+      html.includes(`rel="canonical" href="${CANONICAL_URL}"`),
+    "lang, description, viewport, color-scheme, robots, canonical",
   );
 
   record(
-    "static:claims",
-    "Published figures match the v4.1.0 claims manifest",
-    html.includes("12 lean MCP tools") &&
-      html.includes("3 profiles") &&
-      html.includes("v4.1.0") &&
-      html.includes("0 background daemons"),
-    "12 tools, 3 profiles, v4.1.0, 0 daemons",
+    "static:social-meta",
+    "Open Graph and Twitter card metadata is complete",
+    html.includes('property="og:type" content="website"') &&
+      html.includes('property="og:site_name" content="musememory"') &&
+      html.includes('property="og:title"') &&
+      html.includes('property="og:description"') &&
+      html.includes(`property="og:url" content="${CANONICAL_URL}"`) &&
+      html.includes(`property="og:image" content="${OG_URL}"`) &&
+      html.includes('property="og:image:width" content="1200"') &&
+      html.includes('property="og:image:height" content="630"') &&
+      html.includes('property="og:image:alt"') &&
+      html.includes('name="twitter:card" content="summary_large_image"') &&
+      html.includes('name="twitter:title"') &&
+      html.includes('name="twitter:description"') &&
+      html.includes('name="twitter:image"') &&
+      html.includes('name="twitter:image:alt"') &&
+      html.includes('application/ld+json'),
+    "OG, Twitter summary_large_image, image dimensions/alt, and JSON-LD",
+    "P0",
+  );
+
+  record(
+    "static:seo-files",
+    "robots.txt and sitemap.xml point at the canonical site",
+    robots.includes("Allow: /") &&
+      robots.includes("Sitemap: https://harshsinghmp.github.io/musememory/sitemap.xml") &&
+      sitemap.includes(`<loc>${CANONICAL_URL}</loc>`),
+    "robots + sitemap wired",
+  );
+
+  record(
+    "static:brand-copy",
+    "Meta copy uses timeless local-first language without volatile counts",
+    html.includes("local-first memory for AI coding agents") &&
+      !/name="description" content="[^"]*\b(?:v\d+\.\d+|\d+\s+(?:lean\s+)?MCP tools)/i.test(html),
+    "timeless description; no version/tool count",
   );
 }
 

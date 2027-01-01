@@ -23,4 +23,11 @@ cp "$ROOT/assets/fonts/public-sans-var.woff2" \
    "$ROOT/assets/fonts/space-mono-400.woff2" \
    "$ROOT/assets/fonts/space-mono-700.woff2" \
    "$OUT/fonts/"
+cp "$ROOT/assets/brand/og.png" \
+   "$ROOT/assets/brand/twitter-card.png" \
+   "$ROOT/assets/brand/favicon.svg" \
+   "$ROOT/assets/brand/apple-touch-icon.png" \
+   "$ROOT/assets/brand/icon-192.png" \
+   "$ROOT/assets/brand/icon-512.png" \
+   "$OUT/"
 echo "Built Pure Blood site at $OUT"
