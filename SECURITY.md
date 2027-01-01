@@ -64,7 +64,7 @@ Research done in good faith under this policy is authorized. We will not pursue 
 - **Read/write separation:** 7 read-only tools, 4 non-destructive write tools, and 1 isolated destructive tool. Profiles are `readonly`, `core`, and `full`; read-only tools open SQLite read-only.
 - **Hot-cache ground rules:** `cache_set` validates every ref against live, non-deleted memory IDs or explicit external anchors (`doc:`, `file:`, `url:`, `session:`, `anchor:`, `http://`, `https://`). Unknown refs fail before a row is written. Superseded and expired pins are not injected into session context.
 - **Output fencing:** recalled memories, state files, and hot-cache resources are returned as untrusted data with fence tokens stripped.
-- **Crypto backend:** SHA-256, CSPRNG, Ed25519, AES-256-GCM, and constant-time compare route through OpenSSL 3 `libcrypto` via `crypto_shim.c` instead of Blood's unaudited `std.crypto`. `musememory doctor` reports the active backend.
+- **Crypto backend:** SHA-256, CSPRNG, Ed25519, AES-256-GCM, and constant-time compare route through OpenSSL 3 `libcrypto` via `crypto_shim.c` instead of Blood's unaudited `std.crypto`. Release binaries dynamically link the system `libcrypto` library; `musememory doctor` reports the active backend.
 - **ACL safety:** shared stores use ACL-compatible modes and atomic writes without `chmod` or `chown`; `doctor` reports ACL damage with repair guidance.
 - **Studio hardening:** strict CSP, same-origin `/api/*` checks, and bearer auth when exposed beyond loopback.
 - **Release verification:** native binaries, SBOMs, and `SHA256SUMS` are published with keyless Cosign bundles on `v4.*` tags.

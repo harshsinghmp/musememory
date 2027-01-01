@@ -9,7 +9,7 @@
 # musememory
 
 ![GitHub Release](https://img.shields.io/github/v/release/harshsinghmp/musememory?style=for-the-badge&logo=github&color=2563EB)
-![NPM Version](https://img.shields.io/npm/v/musememory?style=for-the-badge&logo=npm&color=CB3837)
+![Legacy NPM Version](https://img.shields.io/npm/v/musememory?style=for-the-badge&logo=npm&color=CB3837&label=legacy%20npm)
 ![MCP Protocol](https://img.shields.io/badge/MCP-2025--11--25-green?style=for-the-badge&logo=anthropic)
 ![SQLite Engine](https://img.shields.io/badge/SQLite-WAL_%2B_FTS5-003B57?style=for-the-badge&logo=sqlite&logoColor=white)
 ![Architecture](https://img.shields.io/badge/Storage-Zero--Daemon_%2F_Local--First-0D9488?style=for-the-badge)
@@ -34,9 +34,9 @@ Pasting rules into every prompt does not scale. A cloud memory service adds an a
 
 ## Quick start (60 seconds)
 
-### `v4.x` standalone binary (Pure Blood, zero runtime dependencies)
+### `v4.x` standalone binary (Pure Blood, no Node/Bun runtime)
 
-No Node, Bun, npm, or repo clone required:
+No Node, Bun, npm, or repo clone required. Release binaries link the system OpenSSL 3 `libcrypto` library (plus standard system libraries such as `libc`, `libm`, `libz`, and `libzstd` on Linux):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh | sh
@@ -90,19 +90,20 @@ Your AI Agent (stdio or Streamable HTTP /mcp)
   12 lean MCP tools (7 read-only · 4 write · 1 destructive)
         │
         ├─ Vibeguard secret defense (8 rule families, fail-closed)
-        ├─ Hybrid recall (FTS5 BM25 + semantic vectors + abstention)
+        ├─ Recall (FTS5 BM25 + substring fallback + local trigram vector fallback + abstention)
         ├─ Partial-word and multi-word substring fallback
         ├─ Cited L0 hot cache (TTL, invalidation history, memory://hot)
         ├─ 7-state lifecycle (candidate → confirmed → superseded / stale / conflicted / rejected / archived)
         │
         ▼
-  .memory/ (project)  +  ~/.memory/ (global)
+  .memory/ (project-local Blood store)
 ```
 
 | Path | Scope | What lives there |
 | :--- | :--- | :--- |
-| `.memory/` | Project | Blood-native SQLite store (`memory.blood.db`), `CURRENT.md` (project constraints and handoff), `USER.md` (your preferences), `audit.jsonl`, `sources.json`, `claims.json`, `originals/` |
-| `~/.memory/` | Global | Same layout. Project scope wins on conflict. |
+| `.memory/` | Project | Blood-native SQLite store (`memory.blood.db`: memories, lifecycle, `hot_cache`, provenance, claims, embeddings, FTS), `CURRENT.md` (project constraints and handoff), `USER.md` (your preferences), `CORE.md`, `audit.jsonl`, `originals/`, optional `wiki/index.md` |
+
+Blood v4 resolves only `<project>/.memory/`. It does not read a separate `~/.memory/` global store; the legacy v3.7.1 package had one. Hot-cache rows can still be logically scoped `project`, `project:<name>`, or `global` inside the same SQLite database.
 
 Delete the folder to delete the memory.
 
@@ -152,13 +153,13 @@ For agents, the important calls are:
 
 ## Capabilities at a glance
 
-- **Dual-scope recall:** project `.memory/` overrides global `~/.memory/`, with BM25 FTS5 search, semantic ranking, and zero-content abstention so unrelated memories stay out of your prompt.
+- **Project-local recall:** `.memory/` is the single resolved store root, with BM25 FTS5 search, substring fallback, local trigram similarity fallback, and zero-content abstention so unrelated memories stay out of your prompt. Hot-cache scopes are logical row scopes, not separate directories.
 - **Partial-word fallback:** when FTS5 finds no kept hit, `search`, `recall`, and `ranked` fall back to case-insensitive substring matching (single or multi-word). Tombstoned rows stay hidden in both paths.
 - **Separate flow and identity:** `CURRENT.md` holds project constraints and handoffs; `USER.md` holds personal preferences and style.
 - **Cited L0 hot cache:** pin small durable facts with validated `refs`, optional TTL, and explicit invalidation. `memory_context(action="session")` injects active constraints and hot facts at turn 1; `memory://hot` exposes them as a fenced resource, and Studio includes a Hot Cache tab.
-- **7-state lifecycle:** `candidate`, `confirmed`, `superseded`, `stale`, `conflicted`, `rejected`, and `archived` (tombstone), plus bi-temporal `--as-of` validity checks.
-- **Knowledge compounding:** Obsidian-compatible wiki compilation, entity and provenance tracking, ADRs, playbooks, and evidence case files.
-- **Universal import (30 Engines):** move existing stores from 30 Engines and formats into one local vault.
+- **7-state lifecycle:** `candidate`, `confirmed`, `superseded`, `stale`, `conflicted`, `rejected`, and `archived` (tombstone). The cognition package includes a bi-temporal validity helper; it is not exposed as a v4 MCP/CLI query flag.
+- **Knowledge tools:** compiled wiki index (`wiki/index.md`), entity and provenance tables, ADRs and playbooks stored as typed memories, and snapshot exports.
+- **Upgrade path:** the Pure Blood binary migrates legacy v3.7.1 stores with `musememory upgrade` (backup, parity gate, rollback). The 30 Engines importer belongs to the legacy TypeScript/Bun package, not the v4 binary.
 - **Local Studio dashboard:** run `musememory studio` for a local web console over health, search, capture, constraints, ADRs, provenance, hot cache, and exports.
 
 ### Context compaction
@@ -201,7 +202,7 @@ Measured on `linux-x86_64` (details in [`docs/benchmarks.md`](./docs/benchmarks.
 
 | Metric | `v3.7.1` (TS/Bun) | `v4.1.0` (Pure Blood) |
 | :--- | :--- | :--- |
-| Runtime dependency | Node.js >= 18 or Bun >= 1.2 | None (native binary) |
+| Runtime requirement | Node.js >= 18 or Bun >= 1.2 | No Node/Bun runtime; dynamically links OpenSSL 3 `libcrypto` (plus standard system libs) |
 | Distribution | `dist/index.js` plus runtime | Single native binary |
 | Cold start | ~310 ms (2k store open) | 2 ms (`--version`), 14 ms (15.4 MB legacy store open) |
 | MCP `tools/list` size | 29,591 tokens (legacy flat catalog) | 2,878 full / 1,596 compact / 866 lazy |
@@ -222,6 +223,8 @@ Docker host UID/GID mapping for private `0700` bind mounts:
 ```bash
 docker run --rm -i --user "$(id -u):$(id -g)" -v "$PWD/.memory:/data/.memory" musememory mcp
 ```
+
+The repository `Dockerfile` currently wraps the legacy TypeScript bundle. For `v4.x`, use the native binary on the host or build an internal image from the release asset.
 
 ---
 
@@ -245,7 +248,7 @@ docker run --rm -i --user "$(id -u):$(id -g)" -v "$PWD/.memory:/data/.memory" mu
 | :--- | :--- |
 | [Agent reference](./docs/agent-reference.md) | Machine-facing contract: install, layout, session protocol, hot cache, and failure rules |
 | [CLI and MCP reference](./docs/cli-reference.md) | Generated legacy CLI/MCP surface; see the Pure Blood section in the agent reference for v4 commands |
-| [Agent capabilities](./docs/agent-capabilities.md) | Generated per-platform capability matrix |
+| [Agent capabilities](./docs/agent-capabilities.md) | Generated legacy TypeScript capability matrix (see note in file) |
 | [MCP tool matrix](./docs/mcp-tool-matrix.json) | Authoritative JSON list of the 12 lean tools |
 
 ### Operations and brand
@@ -268,11 +271,13 @@ rm -f "${HOME}/.local/bin/musememory" "${HOME}/.local/bin/memory"
 
 Remove the `musememory` entry from each agent's MCP config file. Memory directories stay untouched until you delete them.
 
-To also delete all stored project and global memories (irreversible):
+To also delete the current project's stored memories (irreversible):
 
 ```bash
-rm -rf .memory "${HOME}/.memory"
+rm -rf .memory
 ```
+
+Legacy v3.7.1 installs may also have a separate `~/.memory/` directory; Blood v4 does not read it.
 
 ### Legacy npm/Bun package
 

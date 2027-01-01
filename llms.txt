@@ -1,10 +1,10 @@
 # musememory
 
-> musememory is local-first memory for AI coding agents. One Pure Blood native binary, 12 lean MCP tools, cited hot cache, 30 import Engines, zero background daemons, MIT licensed.
+> musememory is local-first memory for AI coding agents. One Pure Blood native binary, 12 lean MCP tools, cited hot cache, zero background daemons, MIT licensed.
 >
 > Version 4.1.0 · https://harshsinghmp.github.io/musememory/
 
-musememory gives an AI agent a memory that survives between sessions. Decisions, active constraints, cited hot facts, and negative lessons stay in `.memory/` beside the code. Every write is scanned for credentials before it is stored, and code citations are checked against the live filesystem.
+musememory gives an AI agent a memory that survives between sessions. Decisions, active constraints, cited hot facts, and negative lessons stay in `.memory/` beside the code. Content writes and hot-cache pins are scanned for credentials before they are stored.
 
 ## Install
 
@@ -14,15 +14,15 @@ musememory doctor
 musememory connect --list
 ```
 
-No account, no API key, no config file, no background daemon. The store is two plain directories: `.memory/` inside each project and `~/.memory/` globally.
+No account, no API key, no config file, no background daemon. Release binaries have no Node, Bun, or npm runtime and link the system OpenSSL 3 `libcrypto` library. The store is `.memory/` inside the project. Blood v4 does not read a separate `~/.memory/` global store; the legacy v3.7.1 package had one. The SQLite database `memory.blood.db` holds memories and hot facts; `CURRENT.md`, `USER.md`, and `CORE.md` are Markdown state files.
 
-Legacy TypeScript/Bun `v3.7.1` remains available as `npx musememory`; the `v4.x` release line is distributed as native binaries.
+Legacy TypeScript/Bun `v3.7.1` remains available as `npx musememory`; the `v4.x` release line is distributed as native binaries. Moving a legacy store into Blood is done with `musememory upgrade` (backup, parity check, rollback).
 
 ## Hot cache and compaction
 
-- Pin a small durable fact with `memory_state_write(action="cache_set",key,value,refs,ttl_seconds)`. Each ref must name a live memory ID or an explicit external anchor (`doc:`, `file:`, `url:`, `session:`, `anchor:`).
+- Pin a small durable fact with `memory_state_write(action="cache_set",key,value,refs,ttl_seconds)`. Each ref must name a live memory ID or an explicit external anchor (`doc:`, `file:`, `url:`, `session:`, `anchor:`, `http://`, `https://`).
 - Read active facts with `memory_state_read(action="cache_get")` or the MCP resource `memory://hot`. Studio exposes the same list in its Hot Cache tab.
-- `memory_context(action="session")` injects active `CURRENT.md` constraints and active, non-expired hot facts.
+- `memory_context(action="session")` injects active `CURRENT.md` constraints, the handoff note, and active, non-expired hot facts. It does not include `USER.md` or a ranked memory list; request those separately with `memory_state_read(action="user")` or `memory_context(action="search"|"recall")`.
 - `memory_state_read(action="compaction_check")` reports `{currentBytes, shouldCompact}` against the 16,384-byte `CURRENT.md` threshold. Pure Blood `v4.1.0` does not install harness lifecycle hooks; re-call `memory_context(action="session")` after a host compacts context.
 
 ## Documentation
@@ -30,7 +30,7 @@ Legacy TypeScript/Bun `v3.7.1` remains available as `npx musememory`; the `v4.x`
 - [README](README.md): quickstart, command surface, proof, and FAQ.
 - [Agent reference](docs/agent-reference.md): the exact contract for install, layout, session protocol, hot cache, trust gates, and failure semantics.
 - [Pure Blood port](blood/README.md): architecture, typed effects, ACL safety, and verified Blood receipts.
-- [CLI and MCP reference](docs/cli-reference.md): generated legacy surface; the v4 grouped CLI is documented in the agent reference.
+- [CLI and MCP reference](docs/cli-reference.md): generated legacy v3.7.1 surface; the v4 grouped CLI is documented in the agent reference.
 - [User guide](docs/user-guide.md): the daily ground, constrain, and capture loop.
 - [Concepts](docs/concepts.md): storage, lifecycle, retrieval, trust gates, and hot cache.
 - [Team setup](docs/team-getting-started.md): Studio and MCP HTTP, auth, and ACL recipes.
@@ -62,26 +62,26 @@ Regenerate the first two with `bun run claims:generate`.
 
 | Tool | Safety | Purpose |
 | --- | :---: | --- |
-| `memory_context` | `RO` | Session start, search, recall, read, ranked/tree search, query, recovery, orchestrate, episodes, enclave, overlays, lifecycle inspection. |
-| `memory_code_read` | `RO` | Code intelligence, AST graph, anchors, drift, rationale, impact, PR context, bug clusters, tech debt, preflight checks. |
-| `memory_knowledge_read` | `RO` | Wiki, entities, PageIndex search, ADRs, procedural and remediation playbooks. |
-| `memory_state_read` | `RO` | `CURRENT.md`, compaction check, `USER.md`, `CORE.md`, settings, and cited hot-cache reads. |
-| `memory_provenance_read` | `RO` | Sources, claims, frozen runs, prompt templates, Gauntlet loop status. |
-| `memory_verify` | `RO` | Audit, validate, strict verify, ROI, health, sentry, flaky tests, attestation, schema introspection, profiles, agent and provider detection. |
-| `memory_sync_read` | `RO` | Peer sync broadcast and status, mesh status/query/audit, snapshot export. |
-| `memory_capture` | `W` | Persist entries, negative lessons, observations, harvests, transcripts, sessions, feedback, curate, enrich, template-gated verify. |
-| `memory_lifecycle_write` | `W` | Confirm, supersede/change, stale/end, correct, revert, reject, link, resolve conflict, archive, rehydrate, promote, consolidate, rollup, distill. |
-| `memory_state_write` | `W` | Update `CURRENT.md`, checkpoints, handoffs, `USER.md`, `CORE.md`, settings, and hot-cache pins or invalidation. |
-| `memory_ops_write` | `W` | Index graph or PageIndex, create anchors, compile wiki, record ADR/playbook/source/claim/freeze/loop, sync ingest/pool, mesh link, migrate, connect. |
-| `memory_destructive` | `DEST` | Isolated destructive gate: delete, forget, restore, import, disconnect PageIndex, reconcile anchors. |
+| `memory_context` | `RO` | Session context (constraints, fenced hot facts, handoff, counts), FTS5/substring search and recall, direct read, read-only SQL query, original recovery (`more`), open loops, and lifecycle status. Some catalog actions alias search or lifecycle paths. |
+| `memory_code_read` | `RO` | Preflight command/file checks, anchor and drift checks, graph status, and search-backed rationale/impact helpers. |
+| `memory_knowledge_read` | `RO` | Wiki pages, ADR and playbook lists, entity provenance queries, and search-backed wiki/PageIndex helpers. |
+| `memory_state_read` | `RO` | `CURRENT.md`, compaction check, `USER.md`, `CORE.md`, settings, and cited hot-cache reads (`cache_get`). |
+| `memory_provenance_read` | `RO` | Source ledger, claim ledger, original/freeze counts, built-in prompt templates, and loop/conflict status. |
+| `memory_verify` | `RO` | Audit count, health/validate/strict checks, schema introspection (`describe`), profiles, agent/provider lists, and attestation shape check. |
+| `memory_sync_read` | `RO` | Snapshot export (OKF/MessagePack/portable), broadcast/status, and mesh status/query/audit. |
+| `memory_capture` | `W` | Persist entries and negative lessons (`entry`, `negative`) with Vibeguard; `observe`/`transcript` store originals; other catalog capture actions are compatibility paths. |
+| `memory_lifecycle_write` | `W` | Confirm, reject, supersede/change, stale/end, archive, rehydrate/restore, resolve conflict, link, and correct; rollup/consolidate/distill/promote/revert compatibility actions are accepted. |
+| `memory_state_write` | `W` | Update `CURRENT.md` constraints, checkpoints or handoffs, `USER.md`, `CORE.md`, settings, and hot-cache pins or invalidation. |
+| `memory_ops_write` | `W` | Write anchors, provenance and claim rows, ADR/playbook entries, wiki index, PageIndex originals, sync/mesh state, and freeze snapshots; `migrate`/`connect` return command guidance. |
+| `memory_destructive` | `DEST` | Isolated destructive gate: delete/forget tombstone, restore to candidate, import an entry, disconnect PageIndex metadata, reconcile anchors. |
 
 12 lean read/write-separated tools are registered in total (7 RO, 4 W, 1 DEST), exposed through 3 profiles (`readonly`, `core`, `full`). Full per-action schemas are served by `memory_verify(action="describe", tool="<tool>", sub_action="<action>")`.
 
 ## Behaviour an agent must know
 
-1. Call `memory_context(action="session")` on the first turn of any session.
-2. Capture decisions, fixes, and constraints as they happen with `memory_capture`.
-3. Supersede rather than delete when knowledge changes.
-4. Every write is scanned for credentials and refused if one is present.
-5. Every code citation is verified against the live filesystem at write time and re-checked at recall; drifted memories are withheld and reported.
-6. Hot-cache refs must resolve to live memory IDs or explicit external anchors; expired and superseded facts are not injected.
+1. Call `memory_context(action="session")` on the first turn of any session. Request `memory_state_read(action="user")` for preferences and `memory_context(action="search"|"recall")` for memories when needed.
+2. Capture decisions, fixes, and constraints as they happen with `memory_capture`; record constraints with `memory_state_write(action="current")`.
+3. Supersede rather than delete when knowledge changes, and archive only through the explicit lifecycle actions.
+4. Vibeguard scans content writes, state writes, and hot-cache pins for credentials and refuses a match.
+5. Hot-cache refs must resolve to live memory IDs or explicit external anchors; expired and superseded facts are not injected. Anchor/drift tools report missing stored paths; the legacy write-time citation verifier is not part of the v4 binary.
+6. Use `memory_state_read(action="compaction_check")` to inspect `CURRENT.md` size and re-call `memory_context(action="session")` after host compaction.

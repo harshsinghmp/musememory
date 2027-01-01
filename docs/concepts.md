@@ -20,26 +20,24 @@ There are three common workarounds:
 
 musememory takes a different route: one native binary, an in-process SQLite store, explicit write and read tools over MCP, and no background service.
 
-## 2. Two scopes, one engine
+## 2. Project-local store
 
 ```text
 project repository
   .memory/
-    memory.blood.db     Blood-native SQLite, WAL + FTS5, user_version = 1001
+    memory.blood.db     SQLite: memories, lifecycle, hot_cache, provenance, claims,
+                        embeddings, FTS5, user_version = 1001
     CURRENT.md          project constraints, handoff, open loops
     USER.md             operator preferences
     CORE.md             permanent core partitions
-    audit.jsonl         append-only audit trail
-    sources.json        provenance sources
-    claims.json         recorded claims
+    audit.jsonl         JSONL audit events for selected operations
     originals/          preserved original content
-    wiki/               compiled knowledge pages
-
-home directory
-  ~/.memory/            same layout for global scope; project scope wins on conflict
+    wiki/index.md       compiled wiki index (after wiki_compile)
 ```
 
-Both scopes are plain local files. Delete the directory and the memory is gone. Back it up, inspect it, or keep the Markdown state files under version control.
+Blood v4 resolves only `<project>/.memory/`. It does not read a separate `~/.memory/` global store; the legacy TypeScript/Bun v3.7.1 package had one. Hot-cache entries can be logically labeled `project`, `project:<name>`, or `global` inside the same SQLite database, but that is a row scope, not a second directory.
+
+The store is local files. Delete the directory and the memory is gone. Back it up, inspect it, or keep the Markdown state files under version control.
 
 ### `CURRENT.md` versus `USER.md`
 
@@ -47,10 +45,10 @@ Both scopes are plain local files. Delete the directory and the memory is gone. 
 
 ## 3. Storage and runtime
 
-- **Engine:** Pure Blood `0.0.30` compiled to a single dependency-free binary for `linux-x64`, `linux-arm64`, and `darwin-arm64`.
+- **Engine:** Pure Blood `0.0.30` compiled to a single native binary for `linux-x64`, `linux-arm64`, and `darwin-arm64`. No Node or Bun runtime is required; release binaries dynamically link the system OpenSSL 3 `libcrypto` library (plus standard system libraries).
 - **Database:** `bsqlite` with WAL mode, `busy_timeout = 5000ms`, FTS5 search, and `user_version = 1001`.
 - **Crypto:** SHA-256, CSPRNG, Ed25519, AES-256-GCM, and constant-time compare route through OpenSSL 3 `libcrypto` via the `crypto_shim.c` FFI layer. `musememory doctor` reports the backend as `audited (OpenSSL 3 libcrypto via FFI)`.
-- **ACL safety:** private stores use private permissions; shared stores use ACL-safe modes and atomic writes instead of `chmod` or `chown`.
+- **ACL safety:** store directories and files use ACL-compatible modes and atomic writes instead of `chmod` or `chown`; grant shared access with `setfacl`.
 - **Effects:** Blood declares capabilities per package. The retrieval, cognition, and core packages have `caps: []`; read-only MCP tools open SQLite read-only.
 - **Distribution:** GitHub Releases and `blood/install.sh` with fail-closed `SHA256SUMS`, optional keyless Cosign verification, CycloneDX SBOMs, and the site/Wasm artifacts.
 
@@ -115,11 +113,11 @@ Hot facts are still untrusted reference data. They are fenced when returned and 
 ## 7. Trust gates
 
 - **Vibeguard:** checks writes against 8 credential rule families and fails closed. Blocked content is not stored and not echoed back.
-- **Citation validation:** code citations are checked against the live filesystem; hot-cache refs are checked against active memory IDs or explicit anchors. Drifted memories are reported or withheld instead of served as current truth.
+- **Hot-cache citations:** refs are checked against active memory IDs or explicit anchors. Code-anchor/drift tools check stored paths and report missing files; the legacy TypeScript write-time citation verifier is not part of the Blood v4 binary.
 - **Read/write separation:** 7 read-only tools, 4 non-destructive write tools, and 1 destructive tool. Profiles control exposure: `readonly`, `core`, `full`.
 - **No network by default:** all 12 MCP tools declare `openWorldHint: false`.
 - **Prompt fencing:** recalled memory, state files, and hot-cache payloads are wrapped as untrusted data so a stored note cannot quietly become a system instruction.
-- **Audit trail:** lifecycle edits, invalidations, and destructive actions append audit records.
+- **Audit log:** selected capture and lifecycle compatibility actions append JSONL events to `audit.jsonl`; `memory_verify(action="audit")` reports the entry count.
 
 ## 8. Compaction
 

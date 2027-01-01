@@ -1,6 +1,6 @@
 # Benchmarks and Verification
 
-This page reports measured numbers from this repository only. It does not name or rank other products. Every published figure traces to `claims.json`, a committed report under `benchmarks/`, or a command in this document.
+This page reports measured numbers from this repository only. It does not name or rank other products. Every published figure traces to `claims.json`, a committed report under `benchmarks/`, a verification receipt in `blood/README.md`, or a command in this document.
 
 ## `v4.1.0` Pure Blood measurements
 
@@ -10,7 +10,7 @@ Measured on `linux-x86_64` with Blood `0.0.30` and OpenSSL 3 `libcrypto`:
 | :--- | :--- | :--- |
 | Cold start (`--version`) | 2 ms | release receipt, `blood/README.md` |
 | Legacy v11 open (15.4 MB) | 14 ms | release receipt |
-| Binary distribution | Single native ELF, no JS runtime | `v4.1.0` release assets |
+| Binary distribution | Single native ELF, no JS runtime; dynamically links `libcrypto.so.3`, `libc`, `libm`, `libz`, `libzstd` on linux-x64 | `v4.1.0` release build checked with `ldd` |
 | MCP `tools/list` tokens | 2,878 full, 1,596 compact, 866 lazy | `claims.json` baseline vs legacy flat catalog at 29,591 |
 | Migrated store size | 15.4 MB v11 to 11.1 MB Blood v1 | migration receipt |
 | Migration parity | 3,927/3,927 hashes present, 0 missing | v11 fixture receipt |
@@ -64,8 +64,8 @@ Percentiles are nearest-rank over warm samples. One unrecorded warm-up call pays
 | Capability | Status in `v4.1.0` Pure Blood | Notes |
 | :--- | :--- | :--- |
 | Local-only storage | Yes | SQLite with WAL and FTS5 under `.memory/`; no cloud and no daemon |
-| Dual scope | Yes | Project `.memory/` and global `~/.memory/`; project wins on conflict |
-| Lifecycle | Yes | 7 states; tombstones are restorable and audit-tracked |
+| Project-local storage | Yes | `<project>/.memory/` is the only resolved store root; hot-cache `global` is a logical row scope in the same DB. Legacy v3.7.1 had a separate `~/.memory/` store |
+| Lifecycle | Yes | 7 states; tombstones are restorable to candidate |
 | Partial-word recall | Yes | FTS5 BM25 first, then case-insensitive substring fallback (`mode: "substring"`) |
 | Multi-word fallback | Yes | Every term must appear as a substring in title or content |
 | Cited L0 hot cache | Yes | Validated refs, optional TTL, invalidation history, session injection, `memory://hot`, Studio tab |
@@ -93,7 +93,7 @@ bun run claims:check
 
 ## Honesty rules
 
-- Every number in a published surface must trace to `claims.json`, a named test, or a committed `benchmarks/<date>.json` report.
+- Every number in a published surface must trace to `claims.json`, a named test, a committed `benchmarks/<date>.json` report, or a verification receipt in `blood/README.md`.
 - Unmeasured values are written as "not measured", never estimated.
 - Lab latency is not field latency. The machine and run date stay attached to the report.
 - Capability rows describe this repository only. Competitor names, scores, and screenshots do not appear here.

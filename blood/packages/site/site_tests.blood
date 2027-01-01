@@ -14,7 +14,7 @@ test "site: single page renders the dark blood editorial landing with anchors an
     assert idx.contains("memory://hot")
     assert idx.contains("doc:staging-runbook")
     assert idx.contains("Hot Cache")
-    assert idx.contains("30 import Engines")
+    assert idx.contains("legacy v3.7.1 store")
     assert idx.contains("Vibeguard blocked write")
     assert idx.contains("musememory v4.1.0")
     assert idx.contains("musememory v4.1.0 (blood 0.0.30, schema v1/1001, 12 lean tools, 3 profiles)")

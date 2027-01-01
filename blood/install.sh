@@ -1,6 +1,6 @@
 #!/bin/sh
-# musememory Pure Blood native binary installer (Option A: 100% dependency-free).
-# Zero Node, zero Bun, zero npm required.
+# musememory Pure Blood native binary installer (Option A: no JS runtime).
+# Zero Node, zero Bun, zero npm required; release binaries link system OpenSSL 3 libcrypto.
 #
 # Usage:
 #   sh blood/install.sh [--version <tag>] [--dir <bin-dir>] [--dry-run]
@@ -78,7 +78,7 @@ ASSET_URL="${BASE_URL}/${ASSET}"
 SUMS_URL="${BASE_URL}/SHA256SUMS"
 
 if [ "$DRY_RUN" -eq 1 ]; then
-    echo "musememory install --dry-run (Option A: dependency-free native binary)"
+    echo "musememory install --dry-run (Option A: native binary, no Node/Bun runtime)"
     echo "  platform: ${OS}-${ARCH}"
     echo "  asset:    ${ASSET_URL}"
     echo "  checksum: ${SUMS_URL}"

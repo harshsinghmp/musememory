@@ -348,5 +348,5 @@ Contrast checked with axe-core (desktop + mobile): body `#d4d4d4` on `#090909` (
 - Next-step cards: four columns with 2px `#dc1f3a` top rules.
 - Questions: two-column `<h3>`/`<p>` grid.
 - Files produced by `site build`: `index.html`, `404.html`, `styles.css`, `llms.txt`, `llms-full.txt` (5 files).
-- Demo and FAQ now show the validated hot-cache citation contract (`doc:` anchors and `memory://hot`).
+- Demo shows a `doc:` hot-cache citation anchor; the guide section and Studio expose `memory://hot` and the Hot Cache tab.
 - Browser gate (`bun run site:qa`) checks the 5 files, fonts, base-path URLs, keyboard skip link, axe-core WCAG 2.2 AA, no-JS readability, 320/768/1280 reflow, and 404 recovery in Chromium.

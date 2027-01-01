@@ -11,7 +11,6 @@ pub struct SiteClaims {
     pub mcp_tools: u64 = 12
     pub mcp_profiles: u64 = 3
     pub agent_platforms: u64 = 52
-    pub migrator_providers: u64 = 30
     pub credential_rules: u64 = 8
     pub background_daemons: u64 = 0
     pub ts_tests_count: u64 = 2318

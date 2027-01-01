@@ -72,8 +72,8 @@ existing install keeps working.
 | On-disk store & every file path | `.memory/`, `.memory/**`, `CURRENT.md`, `USER.md`, `CORE.md` |
 | MCP tool names (`v4.x`) | 12 lean `memory_*` tools (`memory_context`, `memory_code_read`, `memory_knowledge_read`, `memory_state_read`, `memory_provenance_read`, `memory_verify`, `memory_sync_read`, `memory_capture`, `memory_lifecycle_write`, `memory_state_write`, `memory_ops_write`, `memory_destructive`) — do not rename them; breaking a registered tool name breaks clients |
 | Environment variables | `MUSE_*` (e.g. `MUSE_MCP_ALLOW_EXTERNAL_DIR`) |
-| Schema keys, JSON fields, CLI commands & flags | unchanged |
-| Code identifiers | `MuseContextInput`, `MuseHookEvent`, `resolveMuseContext`, `MUSE_MEMORY_DIRECTIVE`, … |
+| Legacy schema keys and JSON fields | unchanged by the 3.5 label rename; Pure Blood v4 later replaced the CLI/tool surface with 12 lean tools and grouped commands (see `docs/agent-reference.md`) |
+| Code identifiers (legacy TypeScript) | `MuseContextInput`, `MuseHookEvent`, `resolveMuseContext`, `MUSE_MEMORY_DIRECTIVE`, … remain in the legacy `src/` tree; Blood uses `muse.*` namespaces |
 | Assistant persona | `AGENTS.md` "Operating Identity: Muse" — a persona name, not the product |
 | Package's historical identifier | `MuseMemory` may appear only where it names the package itself, never in new copy |
 

@@ -32,8 +32,8 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
           <p>Every new chat starts blank. You repeat the same architecture rules, the agent undoes yesterday's fix, and context compaction wipes out the constraints you just explained. musememory is a persistent memory engine written in Blood that gives coding agents a local store they can read and write over MCP, with cited hot facts and no background daemon.</p>
           <p class="hero-agent"><b>Tell your agent</b><span>Install musememory with <a href="#install">the command below</a> and read <a href="https://github.com/harshsinghmp/musememory/blob/main/docs/agent-reference.md">the agent reference</a>.</span></p>
           <p class="hero-links"><a class="hero-start" href="#install">Install musememory</a><a href="#how">How it works</a><a href="#benchmarks">Benchmarks</a><a href="#questions">Questions</a><a href="$repo">GitHub</a></p>
-          <p class="hero-note">One dependency-free native binary. ${claims.mcp_tools} lean MCP tools, ${claims.mcp_profiles} profiles, ${claims.background_daemons} background daemons, MIT licensed.</p>
-          <p class="hero-note">Pre-release software: Blood is early pre-alpha. Keep a backup before migrating, and run <code>musememory doctor --json</code> to inspect schema, ACL, and crypto status.</p>
+          <p class="hero-note">One native binary, no Node or Bun runtime. ${claims.mcp_tools} lean MCP tools, ${claims.mcp_profiles} profiles, ${claims.background_daemons} background daemons, MIT licensed.</p>
+          <p class="hero-note">Pre-release software: Blood is early pre-alpha. Keep a backup before migrating. Release binaries link the system OpenSSL 3 <code>libcrypto</code> library; run <code>musememory doctor --json</code> to inspect schema, ACL, and crypto status.</p>
         </section>
 
         <div class="demo" id="demo">
@@ -68,10 +68,10 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
         <section class="split" id="how">
           <div>
             <h2>A small memory that survives the session</h2>
-            <p>The pain is not storage. It is re-explaining the same constraints on every turn and discovering too late that an agent ignored one. musememory puts durable decisions, active constraints, and cited hot facts in <code>.memory/</code> as SQLite and Markdown you can read, back up, or commit to git.</p>
+            <p>The pain is not storage. It is re-explaining the same constraints on every turn and discovering too late that an agent ignored one. musememory keeps durable decisions and cited hot facts in the Blood-native SQLite store at <code>.memory/memory.blood.db</code>. Active constraints, preferences, and core notes live beside it as Markdown files (<code>CURRENT.md</code>, <code>USER.md</code>, <code>CORE.md</code>). You can back up the folder, and keep the state files under version control.</p>
             <ul>
               <li>12 lean MCP tools: 7 read-only, 4 write, and 1 isolated destructive gate, enforced by Blood's effects.</li>
-              <li>Vibeguard blocks credential-shaped values before they reach SQLite or Markdown.</li>
+              <li>Vibeguard blocks credential-shaped values before they reach the SQLite store or the Markdown state files.</li>
               <li>Cited L0 hot facts require valid memory IDs or explicit external anchors such as <code>doc:</code> or <code>file:</code>, support optional TTL, and keep invalidation history.</li>
               <li><code>memory://hot</code> exposes the active facts as a fenced MCP resource, and Studio shows them in a Hot Cache tab.</li>
             </ul>
@@ -93,7 +93,7 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
           <div class="bench-top">
             <div><h2>Small and fast</h2></div>
             <div>
-              <p>A native binary with no runtime, no daemon, and a small MCP surface. Compare measured startup, context cost, and store size.</p>
+              <p>A native binary with no Node or Bun runtime, no daemon, and a small MCP surface. Compare measured startup, context cost, and store size.</p>
               <p><a href="https://github.com/harshsinghmp/musememory/blob/main/docs/benchmarks.md">All results, and how we measure</a></p>
             </div>
           </div>
@@ -138,11 +138,11 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
             <p><a href="https://github.com/harshsinghmp/musememory/blob/main/SECURITY.md">Security and limits</a></p>
           </div>
           <figure class="panel term-panel">
-            <pre class="code" tabindex="0"><code><span class="prompt">&#36;</span> memory capture "auth config" "token=sk-proj-..."
+            <pre class="code" tabindex="0"><code><span class="prompt">&#36;</span> musememory memory capture --title "auth config" --content "token=sk-proj-..."
     <span class="red">Vibeguard blocked write: detected secret pattern</span>
     <span class="red">(OpenAI / Anthropic / Generic AI API Key)</span>
 
-    <span class="prompt">&#36;</span> memory_destructive(action="delete")  # profile=readonly
+    <span class="prompt">&#36;</span> musememory --profile readonly memory delete --id m_123
     <span class="red">Tool 'memory_destructive' is not enabled in profile 'readonly'</span></code></pre>
           </figure>
         </section>
@@ -150,16 +150,16 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
         <section class="split" id="install">
           <div>
             <h2>Try it without an API key</h2>
-            <p>One binary installs the engine, CLI, MCP server, Studio, and static-site builder. Run <code>musememory doctor --json</code> to verify schema, ACL mask, and crypto backend; <code>musememory mcp</code> speaks JSON-RPC over stdio. The installer also supports ${claims.migrator_providers} import Engines for moving an existing store into one local vault.</p>
-            <p><a href="$repo/blob/main/blood/install.sh">Read the installer</a> · <a href="$repo/blob/main/docs/cli-reference.md">CLI reference</a></p>
+            <p>One binary installs the engine, CLI, MCP server, Studio, and static-site builder. Run <code>musememory doctor --json</code> to verify schema, ACL mask, and crypto backend; <code>musememory mcp</code> speaks JSON-RPC over stdio. The <code>upgrade</code> command migrates a legacy v3.7.1 store with a backup, parity check, and rollback.</p>
+            <p><a href="$repo/blob/main/blood/install.sh">Read the installer</a> · <a href="$repo/blob/main/docs/agent-reference.md">Agent reference</a></p>
           </div>
           <figure class="panel term-panel">
             <pre class="code" tabindex="0"><code><span class="prompt">&#36;</span> curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh | sh
     Installed musememory (linux-x64) to ~/.local/bin/musememory
-    <span class="prompt">&#36;</span> musememory version
+    <span class="prompt">&#36;</span> musememory --version
     musememory v${claims.version} (blood ${claims.blood_version}, schema v1/1001, ${claims.mcp_tools} lean tools, ${claims.mcp_profiles} profiles)
     <span class="prompt">&#36;</span> musememory doctor --json
-    {"engine":"blood","healthy":true,"schemaVersion":1001,"cryptoAudit":"audited (OpenSSL 3 libcrypto via FFI)"}</code></pre>
+    {"engine":"blood","healthy":true,"store":".memory","storeExists":true,"dbPath":".memory/memory.blood.db","schemaVersion":1001,"memoryCount":1,"aclDamaged":false,"aclMask":"rwx","cryptoAudit":"audited (OpenSSL 3 libcrypto via FFI)","profileNotice":null}</code></pre>
           </figure>
         </section>
 
@@ -168,7 +168,7 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
           <ul>
             <li><a href="$repo/blob/main/README.md"><b>Guide</b><span>From an empty folder to a memory your agent uses every session.</span></a></li>
             <li><a href="$repo/blob/main/docs/agent-reference.md"><b>Agent reference</b><span>Every tool, action, profile, and session protocol, in one page.</span></a></li>
-            <li><a href="$repo/blob/main/docs/cli-reference.md"><b>CLI reference</b><span>Doctor, upgrade, Studio, site build, connect, and memory commands.</span></a></li>
+            <li><a href="$repo/blob/main/docs/cli-reference.md"><b>Legacy CLI reference</b><span>Generated v3.7.1 command and MCP surface. The v4 grouped commands live in the agent reference.</span></a></li>
             <li><a href="$repo/blob/main/blood/README.md"><b>Pure Blood port</b><span>Architecture, typed effects, ACL safety, and verified Blood receipts.</span></a></li>
           </ul>
         </section>
@@ -177,7 +177,7 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
           <h2>Questions</h2>
           <div>
             <h3>What is musememory?</h3>
-            <p>A persistent memory engine for AI coding agents, written in Blood. It gives agents read/write-separated MCP tools over a local SQLite and Markdown store, with no background daemon and no network calls by default.</p>
+            <p>A persistent memory engine for AI coding agents, written in Blood. It gives agents read/write-separated MCP tools over a local Blood-native SQLite memory store with Markdown state files, with no background daemon and no network calls by default.</p>
           </div>
           <div>
             <h3>Do I need an API key?</h3>
@@ -185,15 +185,15 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
           </div>
           <div>
             <h3>Where is my data stored?</h3>
-            <p>In <code>.memory/</code> inside each project (and <code>~/.memory/</code> for global scope): a Blood-native SQLite store, Markdown state files, and audit logs you can read, back up, or commit to git.</p>
+            <p>In <code>.memory/</code> inside the project: SQLite store <code>memory.blood.db</code> for memories and hot facts, Markdown state files (<code>CURRENT.md</code>, <code>USER.md</code>, <code>CORE.md</code>), and <code>audit.jsonl</code>. Blood v4 does not read a separate global store; hot-cache scopes are logical rows in the same database. Back up the folder; keep the Markdown state files under version control.</p>
           </div>
           <div>
             <h3>Does it work with my agent?</h3>
-            <p>Yes. musememory connects to the majority of coding agents people run, including Claude Code, Cursor, Codex, Windsurf, Gemini CLI, OpenCode, Hermes, and OpenClaw, over MCP.</p>
+            <p>Yes. <code>musememory connect</code> prints ready-to-paste MCP configuration for the majority of coding agents people run, including Claude Code, Cursor, Codex, Windsurf, Gemini CLI, OpenCode, Hermes, and OpenClaw.</p>
           </div>
           <div>
             <h3>What happens to passwords and keys?</h3>
-            <p>They are refused. Every write is scanned by Vibeguard before persistence; a suspected key or token stops the write and the value is never stored or echoed back.</p>
+            <p>They are refused. Content writes and hot-cache pins are scanned by Vibeguard before persistence; a suspected key or token stops the write and the value is never stored or echoed back.</p>
           </div>
           <div>
             <h3>What if a note becomes wrong?</h3>
@@ -205,7 +205,7 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
           </div>
           <div>
             <h3>Is it really local?</h3>
-            <p>Yes. One native binary, zero background services, and <code>openWorldHint: false</code> on every MCP tool. The installer and MCP server never require Node, Bun, or npm at runtime.</p>
+            <p>Yes. One native binary, zero background services, and <code>openWorldHint: false</code> on every MCP tool. The installer and MCP server never require Node, Bun, or npm at runtime; release binaries link the system OpenSSL 3 <code>libcrypto</code> library.</p>
           </div>
         </section>
     """
@@ -237,8 +237,8 @@ pub fn render_llms_txt(claims: SiteClaims) -> str {
     - MCP tools: ${claims.mcp_tools} read/write-separated (7 RO, 4 W, 1 DEST)
     - Profiles: ${claims.mcp_profiles} (readonly, core, full)
     - Background daemons: ${claims.background_daemons}
-    - Import Engines: ${claims.migrator_providers}
-    - Distribution: single dependency-free native binary (${claims.blood_cold_start_ms} cold start)
+    - Distribution: single native binary, no Node/Bun runtime; links OpenSSL 3 libcrypto (${claims.blood_cold_start_ms} cold start)
+    - Migration: musememory upgrade migrates a legacy v3.7.1 store with backup, parity check, and rollback
 
     ## Routes
     - $base/ (single-page site: guide, benchmarks, installer, questions)

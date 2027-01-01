@@ -7,7 +7,7 @@ pub fn resource_uris() -> Vec<(str, str, str)> {
         ("memory://user", "Operator preferences and coding style (USER.md)", "text/markdown"),
         ("memory://core", "Core project invariants (CORE.md)", "text/markdown"),
         ("memory://hot", "Active cited L0 hot-cache facts (fenced JSON)", "text/markdown"),
-        ("memory://stats", "Store lifecycle counts and crypto audit status", "application/json"),
+        ("memory://stats", "Health snapshot: store, memory count, schema version, and crypto audit status", "application/json"),
     ]
 }
 

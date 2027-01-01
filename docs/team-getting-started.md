@@ -35,7 +35,7 @@ musememory doctor --dir /srv/musememory --json
 musememory --version
 ```
 
-Expect `engine: "blood"`, `schemaVersion: 1001`, `dbPath` ending in `memory.blood.db`, and `cryptoAudit: "audited (OpenSSL 3 libcrypto via FFI)"`.
+Expect `engine: "blood"`, `schemaVersion: 1001`, `dbPath` ending in `memory.blood.db`, and `cryptoAudit: "audited (OpenSSL 3 libcrypto via FFI)"`. Release binaries have no Node/Bun/npm runtime and link the system OpenSSL 3 `libcrypto` library.
 
 ### Run Studio with bearer auth
 
@@ -141,7 +141,7 @@ find ./.memory -type d -exec setfacl -d -m m::rwx {} +
 ## 5. Memory governance
 
 - **Shared project memory:** decisions, verified fixes, hard constraints, and release rules. Confirm or supersede instead of deleting.
-- **Personal preferences:** keep in `USER.md` or a local global store, not in shared project constraints.
+- **Personal preferences:** keep in `USER.md` or a separate project store, not in shared project constraints. Blood v4 resolves only the project `.memory/` directory.
 - **Hot-cache pins:** require a live memory ID or explicit external anchor. Keep values short and use `ttl_seconds` for facts that go stale, such as staging hosts or temporary ports.
 - **Secrets:** Vibeguard blocks credential-shaped values on write. Never put secrets in `CURRENT.md`, hot facts, prompts, or shared memories.
 - **Profiles:** give read-only reviewers `readonly`. Reserve `full` for operators who need destructive tools.

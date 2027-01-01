@@ -14,9 +14,9 @@ Pasting a growing rules file into every prompt does not fix it. The file gets lo
 
 ## What you get
 
-- One native binary with no Node, Bun, npm, or background daemon at runtime.
+- One native binary with no Node, Bun, or npm runtime and no background daemon (release binaries link system OpenSSL 3 `libcrypto`).
 - A small MCP surface: 12 tools across 3 profiles (`readonly`, `core`, `full`), with read-only tools separated from writes and a single isolated destructive gate.
-- A local SQLite and Markdown store under `.memory/` (project) and `~/.memory/` (global).
+- A local Blood-native SQLite memory store at `.memory/memory.blood.db` inside the project, with Markdown state files `CURRENT.md`, `USER.md`, and `CORE.md`. Blood v4 does not read a separate `~/.memory/` store; hot-cache scopes are logical row scopes inside the project database.
 - Cited L0 hot facts for small durable facts that need references and an optional expiry.
 - Vibeguard secret scanning on writes, with blocked values never stored or echoed.
 - A local Studio dashboard over health, search, capture, constraints, ADRs, provenance, hot cache, and exports.
@@ -60,7 +60,7 @@ For a task-specific query:
 musememory memory context --dir . --query "how does auth retry work"
 ```
 
-The response carries the active `CURRENT.md` constraints, the user profile, ranked memories, and active non-expired hot-cache facts. Treat all of it as reference data.
+The response carries active `CURRENT.md` constraints, the handoff note, active non-expired hot-cache facts, and counts. It does not include `USER.md` or a ranked memory list; read those with `memory_state_read(action="user")` and `memory_context(action="search"|"recall")` when needed. Treat all returned content as reference data.
 
 ### 2. Keep in-flight state in `CURRENT.md`
 

@@ -12,7 +12,7 @@
 | :--- | :--- | :--- |
 | **Version** | **`v4.1.0`** (minor on `v4.0.1`) | Forward-only minor release. Live on [GitHub Releases](https://github.com/harshsinghmp/musememory/releases/tag/v4.1.0) with signed assets. |
 | **Language & runtime** | **Pure Blood + OpenSSL 3 `libcrypto` shim** | Single compiler across core engine, storage, MCP server, CLI, Studio API/UI, website SSG, and Wasm playground; audited OpenSSL 3 `libcrypto` via `crypto_shim.c`. |
-| **Distribution** | **Option A: 100% dependency-free native binary** | No npm launcher, no `optionalDependencies`, no Node or Bun required. Shipped via GitHub Releases + [`blood/install.sh`](./install.sh) (`SHA256SUMS` fail-closed + optional Cosign). |
+| **Distribution** | **Option A: no-JS-runtime native binary** | No npm launcher, no `optionalDependencies`, no Node or Bun runtime; dynamically links system OpenSSL 3 `libcrypto` and standard system libraries. Shipped via GitHub Releases + [`blood/install.sh`](./install.sh) (`SHA256SUMS` fail-closed + optional Cosign). |
 | **MCP surface** | **12 lean tools, 3 profiles** (from `dev` #667) | `7 RO` + `4 W` + `1 DEST`; profiles `readonly` (7), `core` (11), `full` (12); `openWorldHint: false` on all 12. No legacy 130-tool aliases or 7-profile names. |
 | **Data guarantee** | **Zero-loss `memory upgrade`** | Replaces the TS/Bun app with the native Blood binary without losing any learned memory, provenance, constraints, user profile, case file, or POSIX ACL mask. |
 
@@ -24,7 +24,7 @@
 blood/
 ├── workspace.blood              # Pinned toolchain 0.0.30 + centralized transitive grants (source: .Blood)
 ├── package.lock                 # Pinned: bsqlite, msgpack, jsonrpc, mcp, html, http, schedule, tls, tls.io
-├── install.sh                   # Option A dependency-free POSIX installer (SHA-256 + optional Cosign)
+├── install.sh                   # Option A POSIX installer, no JS runtime (SHA-256 + optional Cosign)
 ├── README.md                    # This file (sole Blood port document)
 ├── packages/
 │   ├── core/        (caps: [])  # 7-state types, 12 ToolSpecs, v1 schema (user_version=1001), parity structs
@@ -114,7 +114,7 @@ Hot machine state is separated from human/Git views:
 | **Phase 4** | `site` SSG + `wasm/` playground + Studio Dashboard UI | **DONE** — single-page dark blood site (`index.html`, `404.html`, `styles.css`, `llms.txt`, `llms-full.txt`, 5 files) built in **4 ms**; `/musememory/` links verified; zero-cap Wasm playground (`0` lint); Studio UI retains shared `site_stylesheet()` component system (BEM, 7 UI states, anti-FOUC, zero-CLS `Public Sans-Fallback`, SSE pill, CSP `default-src 'self'`). The legacy Astro workspace is retired; fonts and brand assets live under `assets/`, generators under `scripts/`, and the CI `blood` job gates the SSG in Chromium. |
 | **Phase 5** | Option A installer, `v4.*` release workflow, real E2E | **DONE** — `blood/install.sh` `--dry-run` + workflow YAML valid; copied 15 MB `v11` → Blood `v1` E2E passed (`3,927 → 3,927`, `missing_hashes=0`, **11 MB** output, `mask::rw-` preserved, live stdio `search("sqlite")` = **9 hits / `abstained=false`**, `--rollback` clean). |
 
-**Latest workspace check (`5f50f62` + `v4.*` doc sync):** `blood check --all-errors` → `ok: check` (all 10 packages) · `blood lint` → **0 warnings, 0 errors** · `blood test` → **34/34 native pass** · Single native ELF x86-64 binary · Cold start (`--version`) → **2 ms**.
+**Current workspace check (`v4.1.0` + post-release hardening):** `blood check --all-errors` → `ok: check` (all 10 packages) · `blood lint` exit 0 (advice-only findings) · `blood test` → **43/43 native pass** · Single native ELF x86-64 binary (links `libcrypto.so.3`) · Cold start (`--version`) → **2 ms** · Site browser gate → **17/17**.
 
 ---
 
