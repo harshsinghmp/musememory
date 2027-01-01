@@ -1,6 +1,6 @@
 # Core Concepts
 
-> A conceptual map of **musememory `v4.1.0` Pure Blood**: what it stores, how recall works, where trust gates sit, and how hot facts differ from ordinary memories.
+> A conceptual map of **musememory `v4.1.1` Pure Blood**: what it stores, how recall works, where trust gates sit, and how hot facts differ from ordinary memories.
 >
 > For exact commands and failure semantics see [`agent-reference.md`](./agent-reference.md). For the rewrite history and receipts see [`../blood/README.md`](../blood/README.md).
 
@@ -121,7 +121,7 @@ Hot facts are still untrusted reference data. They are fenced when returned and 
 
 ## 8. Compaction
 
-Agent hosts compact long conversations. musememory does not control that event and does not ship automatic harness hooks in `v4.1.0`. What it provides is:
+Agent hosts compact long conversations. musememory does not control that event and does not ship automatic harness hooks in `v4.1.1`. What it provides is:
 
 - `memory_state_read(action="compaction_check")`: returns whether `CURRENT.md` exceeds the 16,384-byte compaction threshold.
 - `memory_context(action="session")`: the explicit reload call to run after the host compacts or restarts a session.

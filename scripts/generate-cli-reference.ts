@@ -83,7 +83,7 @@ lines.push(
 lines.push("");
 lines.push(
   `> **Legacy surface:** this file is generated from the legacy TypeScript/Bun ` +
-    `\`src/cli.ts\` and \`src/mcp.ts\` (v3.7.1). Pure Blood \`v4.1.0\` uses a grouped CLI ` +
+    `\`src/cli.ts\` and \`src/mcp.ts\` (v3.7.1). Pure Blood \`v4.1.1\` uses a grouped CLI ` +
     `and 12 lean MCP tools; see [\`agent-reference.md\`](./agent-reference.md) for the ` +
     `current contract. Do not treat the legacy flags below as v4 commands.`,
 );

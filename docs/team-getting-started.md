@@ -1,7 +1,7 @@
 # Team Getting Started
 
 > **Audience:** engineering leads and developers sharing one musememory store across a team.
-> This guide targets the **`v4.1.0` Pure Blood** binary. Share one local store or run one Studio host on loopback or a trusted LAN. Do not put SQLite on a network filesystem.
+> This guide targets the **`v4.1.1` Pure Blood** binary. Share one local store or run one Studio host on loopback or a trusted LAN. Do not put SQLite on a network filesystem.
 
 ---
 

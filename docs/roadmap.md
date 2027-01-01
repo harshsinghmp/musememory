@@ -1,9 +1,9 @@
 # Roadmap
 
-> Active direction for musememory after **`v4.1.0`** (2027-01-01).
+> Active direction for musememory after **`v4.1.1`** (2027-01-02).
 > Release history lives in [`../CHANGELOG.md`](../CHANGELOG.md). Architecture and verified receipts live in [`../blood/README.md`](../blood/README.md).
 
-## Current baseline: `v4.1.0` Pure Blood
+## Current baseline: `v4.1.1` Pure Blood
 
 Shipped and verified:
 
@@ -15,7 +15,7 @@ Shipped and verified:
 - Single-page Pure Blood SSG (`index.html`, `404.html`, `styles.css`, `llms.txt`, `llms-full.txt`) built in about 4 ms.
 - OpenSSL 3 `libcrypto` FFI backend for SHA-256, CSPRNG, Ed25519, AES-256-GCM, and constant-time compare.
 
-## Shipped after `v4.1.0` (unreleased)
+## Shipped in `v4.1.1`
 
 - Retired the legacy Astro workspace (`apps/website`). Fonts, brand images, showreel assets, and generators moved under `assets/` and `scripts/`.
 - Tightened hot-cache citations: `cache_set` rejects unknown or deleted memory IDs unless the ref is an explicit external anchor. Multi-word partial fallback, `memory://hot`, Studio `/api/hot-cache`, and the Hot Cache tab are tested.

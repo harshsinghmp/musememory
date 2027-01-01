@@ -2,7 +2,7 @@
 
 > **Audience:** developers pairing daily with coding agents such as Claude Code, Cursor, Codex, Windsurf, Gemini CLI, OpenCode, Hermes, and OpenClaw.
 >
-> This guide covers the current **`v4.1.0` Pure Blood** binary. The legacy `v3.7.1` TypeScript/Bun command set is described in [`cli-reference.md`](./cli-reference.md).
+> This guide covers the current **`v4.1.1` Pure Blood** binary. The legacy `v3.7.1` TypeScript/Bun command set is described in [`cli-reference.md`](./cli-reference.md).
 
 ---
 
@@ -32,7 +32,7 @@ musememory --version
 The installer places `musememory` and a `memory` symlink in `~/.local/bin` by default. `musememory --version` prints:
 
 ```text
-musememory v4.1.0 (blood 0.0.30, schema v1/1001, 12 lean tools, 3 profiles)
+musememory v4.1.1 (blood 0.0.30, schema v1/1001, 12 lean tools, 3 profiles)
 ```
 
 Find your agent ID and print the MCP config entry:
@@ -125,7 +125,7 @@ Long sessions get compacted by the host agent. musememory cannot see that event.
 
 `memory_state_read(action="compaction_check")` returns `{ "currentBytes": N, "shouldCompact": boolean }`, where the threshold is 16,384 bytes for `CURRENT.md`.
 
-Pure Blood `v4.1.0` does not install harness lifecycle hooks. If your host supports hooks, wire a post-compaction `memory_context(action="session")` call there. Otherwise, ask the agent to call it again after a compaction or restart.
+Pure Blood `v4.1.1` does not install harness lifecycle hooks. If your host supports hooks, wire a post-compaction `memory_context(action="session")` call there. Otherwise, ask the agent to call it again after a compaction or restart.
 
 ## Recall behavior
 

@@ -1,7 +1,7 @@
 # Agent Reference
 
 > **Audience**: AI coding agents and the engineers wiring them.
-> This is the machine-facing contract for **`v4.1.0` Pure Blood**.
+> This is the machine-facing contract for **`v4.1.1` Pure Blood**.
 >
 > Human guides: [`user-guide.md`](./user-guide.md), [`concepts.md`](./concepts.md), and the [README](../README.md).
 >
@@ -11,7 +11,7 @@
 > - [`../claims.json`](../claims.json), every countable claim generated from source.
 > - `https://harshsinghmp.github.io/musememory/llms.txt` and `llms-full.txt`, the deployed site for agents.
 >
-> **Legacy note:** [`cli-reference.md`](./cli-reference.md) is generated from the legacy TypeScript/Bun `v3.7.1` surface. The Pure Blood `v4.1.0` commands are the grouped surface in section 4 below.
+> **Legacy note:** [`cli-reference.md`](./cli-reference.md) is generated from the legacy TypeScript/Bun `v3.7.1` surface. The Pure Blood `v4.1.1` commands are the grouped surface in section 4 below.
 
 ---
 
@@ -24,7 +24,7 @@ musememory --version
 musememory connect --list
 ```
 
-- Release `v4.1.0` publishes native binaries for `linux-x64`, `linux-arm64`, and `darwin-arm64`, plus `SHA256SUMS`, CycloneDX SBOMs, keyless Cosign bundles, `playground.wasm`, and the single-page static site.
+- Release `v4.1.1` publishes native binaries for `linux-x64`, `linux-arm64`, and `darwin-arm64`, plus `SHA256SUMS`, CycloneDX SBOMs, keyless Cosign bundles, `playground.wasm`, and the single-page static site.
 - No Node, Bun, npm, or daemon is required at runtime. Release binaries dynamically link the system OpenSSL 3 `libcrypto` library (and standard system libraries such as `libc`, `libm`, `libz`, and `libzstd` on Linux).
 - Blood is pre-alpha software. Back up `.memory/` before migrating or upgrading, and verify `musememory doctor --json` after any change.
 - `musememory connect <agent-id> --profile core` prints the MCP config entry. `musememory connect --list` lists supported platform IDs.
@@ -64,9 +64,9 @@ Store directories and files are created with ACL-compatible modes (`0o775` direc
 { "currentBytes": 1234, "shouldCompact": false }
 ```
 
-`shouldCompact` becomes true when `CURRENT.md` exceeds 16,384 bytes. This is a read-only signal only. Pure Blood `v4.1.0` does not install harness lifecycle hooks or intercept a host compaction event. If your harness has hooks, wire a post-compaction call to `memory_context(action="session")` there. The legacy TypeScript guide mentions `--with-hooks`, but the Blood `v4.1.0` CLI does not install hook packs.
+`shouldCompact` becomes true when `CURRENT.md` exceeds 16,384 bytes. This is a read-only signal only. Pure Blood `v4.1.1` does not install harness lifecycle hooks or intercept a host compaction event. If your harness has hooks, wire a post-compaction call to `memory_context(action="session")` there. The legacy TypeScript guide mentions `--with-hooks`, but the Blood `v4.1.1` CLI does not install hook packs.
 
-## 4. CLI surface (`v4.1.0`)
+## 4. CLI surface (`v4.1.1`)
 
 ```text
 musememory --version
@@ -166,7 +166,7 @@ Retires a key with a `reason` (default `invalidated`). The version stays in the 
 | Superseded or manually invalidated | No | No | No | Yes |
 | Deleted or tombstoned memory ref on write | Rejected at write | n/a | n/a | n/a |
 
-## 7. Recall and capture behavior (`v4.1.0+`)
+## 7. Recall and capture behavior (`v4.1.1+`)
 
 - `memory_context(action="search"|"recall"|"ranked")` runs FTS5 BM25 first. When no kept FTS hit remains, it falls back to case-insensitive substring matching over active titles and contents. Structured output reports `mode: "fts"` or `mode: "substring"`.
 - A single partial word matches its containing word (`migr` finds `migration`).
@@ -176,7 +176,7 @@ Retires a key with a `reason` (default `invalidated`). The version stays in the 
 
 ## 8. Upgrade contract
 
-Upgrading a legacy `v3.7.1` store into Blood `v4.1.0`:
+Upgrading a legacy `v3.7.1` store into Blood `v4.1.1`:
 
 1. **Pre-flight (read-only):** inspect ACL masks; abort the affected store with exact `setfacl` guidance if damaged. `--dry-run` performs zero writes.
 2. **Backup snapshot:** copy `.memory/` into `.memory/.backup-pre-blood-<stamp>/` with `MANIFEST.sha256`.

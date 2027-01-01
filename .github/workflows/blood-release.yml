@@ -125,11 +125,15 @@ jobs:
           path: release-dist
           merge-multiple: true
 
-      - name: Generate SHA256SUMS and CycloneDX SBOM
+      - name: Package site archive, checksums, and CycloneDX SBOM
         env:
           TAG: ${{ github.ref_name }}
         run: |
           cd release-dist
+          tar -czf musememory-site.tar.gz \
+            --exclude='musememory-*' \
+            --exclude='SHA256SUMS' \
+            --exclude='blood-sbom*' .
           sha256sum musememory-* > SHA256SUMS
           cat > blood-sbom.cdx.json <<EOF
           {
@@ -179,4 +183,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release upload "$TAG" release-dist/* --clobber
+          mapfile -t assets < <(find release-dist -maxdepth 1 -type f | sort)
+          gh release upload "$TAG" "${assets[@]}" --clobber

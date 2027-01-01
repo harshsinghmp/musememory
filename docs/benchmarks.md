@@ -2,7 +2,7 @@
 
 This page reports measured numbers from this repository only. It does not name or rank other products. Every published figure traces to `claims.json`, a committed report under `benchmarks/`, a verification receipt in `blood/README.md`, or a command in this document.
 
-## `v4.1.0` Pure Blood measurements
+## `v4.1.1` Pure Blood measurements
 
 Measured on `linux-x86_64` with Blood `0.0.30` and OpenSSL 3 `libcrypto`:
 
@@ -10,7 +10,7 @@ Measured on `linux-x86_64` with Blood `0.0.30` and OpenSSL 3 `libcrypto`:
 | :--- | :--- | :--- |
 | Cold start (`--version`) | 2 ms | release receipt, `blood/README.md` |
 | Legacy v11 open (15.4 MB) | 14 ms | release receipt |
-| Binary distribution | Single native ELF, no JS runtime; dynamically links `libcrypto.so.3`, `libc`, `libm`, `libz`, `libzstd` on linux-x64 | `v4.1.0` release build checked with `ldd` |
+| Binary distribution | Single native ELF, no JS runtime; dynamically links `libcrypto.so.3`, `libc`, `libm`, `libz`, `libzstd` on linux-x64 | `v4.1.1` release build checked with `ldd` |
 | MCP `tools/list` tokens | 2,878 full, 1,596 compact, 866 lazy | `claims.json` baseline vs legacy flat catalog at 29,591 |
 | Migrated store size | 15.4 MB v11 to 11.1 MB Blood v1 | migration receipt |
 | Migration parity | 3,927/3,927 hashes present, 0 missing | v11 fixture receipt |
@@ -19,7 +19,7 @@ Measured on `linux-x86_64` with Blood `0.0.30` and OpenSSL 3 `libcrypto`:
 | Static site build | About 4 ms, 5 files (`index.html`, `404.html`, `styles.css`, `llms.txt`, `llms-full.txt`) | `blood test` site receipt |
 | Wasm playground | 3,116 bytes raw, 1,782 bytes gzipped | `blood/README.md` |
 | Native Blood tests | 43/43 pass, 0 failed | `blood test` on `0.0.30` |
-| Legacy TS/Bun baseline | 2,318 pass, 0 fail, 135,387 assertions across 344 files | `claims.json` and `bun test` |
+| Legacy TS/Bun baseline | 2,318 pass, 0 fail, 135,350 assertions across 344 files | `claims.json` and `bun test` |
 | Background daemons | 0 | architecture invariant |
 
 The `SiteClaims` defaults in `blood/packages/site/layout.blood` mirror `claims.json`; `test/marketing_claims.test.ts` fails if they drift. The site copy interpolates those values instead of restating them as prose.
@@ -61,7 +61,7 @@ Percentiles are nearest-rank over warm samples. One unrecorded warm-up call pays
 
 ## Capability matrix
 
-| Capability | Status in `v4.1.0` Pure Blood | Notes |
+| Capability | Status in `v4.1.1` Pure Blood | Notes |
 | :--- | :--- | :--- |
 | Local-only storage | Yes | SQLite with WAL and FTS5 under `.memory/`; no cloud and no daemon |
 | Project-local storage | Yes | `<project>/.memory/` is the only resolved store root; hot-cache `global` is a logical row scope in the same DB. Legacy v3.7.1 had a separate `~/.memory/` store |

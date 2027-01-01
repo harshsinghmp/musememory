@@ -213,7 +213,7 @@ Measured on `linux-x86_64` (details in [`docs/benchmarks.md`](./docs/benchmarks.
 Legacy test suite baseline (TypeScript/Bun):
 
 ```bash
-bun test  # 2318 pass, 0 fail, 135387 assertions across 344 files
+bun test  # 2318 pass, 0 fail, 135350 assertions across 344 files
 ```
 
 Pure Blood native checks: `blood check --all-errors` clean, `blood test` passes, `tsc --noEmit` clean.
