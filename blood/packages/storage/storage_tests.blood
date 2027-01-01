@@ -272,7 +272,7 @@ priv fn run_substring_and_same_title(db_path: str)
     let db = open_native_rw_db(db_path)?
     let res = try {
         upsert_memory(mut db, muse.core.MemoryRecord {
-            id: "m_ar", title: "المورد", content: "تفاصيل المورد في المستودع", project: "alpha",
+            id: "m_partial", title: "Migration ledger", content: "Tracks migration history across releases", project: "alpha",
             mem_type: "fact", status: "confirmed", created_at: "2027-01-01T00:00:00Z", updated_at: "2027-01-01T00:00:00Z",
         })?
         upsert_memory(mut db, muse.core.MemoryRecord {
@@ -281,10 +281,10 @@ priv fn run_substring_and_same_title(db_path: str)
             deleted_at: .Some("2027-01-02T00:00:00Z"),
         })?
         let _ = rebuild_fts(mut db)?
-        // FTS5 tokenizes Arabic attached prefixes as one token; fallback recovers partial words.
-        assert search_fts(mut db, "مورد", 5)?.len() == 0
-        let sub = search_substring(mut db, "مورد", 5)?
-        assert sub.len() == 1 && sub[0].id == "m_ar"
+        // FTS5 matches whole tokens; a short prefix query falls back to substring matching.
+        assert search_fts(mut db, "migr", 5)?.len() == 0
+        let sub = search_substring(mut db, "migr", 5)?
+        assert sub.len() == 1 && sub[0].id == "m_partial"
         assert search_fts(mut db, "Deleted", 5)?.len() == 0
         assert search_substring(mut db, "Deleted", 5)?.len() == 0
 

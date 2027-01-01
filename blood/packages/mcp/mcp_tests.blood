@@ -206,26 +206,26 @@ priv fn run_memory_evolution_features(root: str)
         profile: .Full,
         description_mode: .Full,
     }
-    // 1. Partial-word fallback (Arabic attached prefix) + duplicate-title hint.
-    let first_ar = dispatch_tool_call(
+    // 1. Partial-word fallback + duplicate-title hint.
+    let first_partial = dispatch_tool_call(
         ctx,
         "memory_capture",
-        "{\"action\":\"entry\",\"title\":\"المورد\",\"content\":\"تفاصيل المورد في المستودع\",\"project\":\"demo\"}",
+        "{\"action\":\"entry\",\"title\":\"Migration ledger\",\"content\":\"Tracks migration history across releases\",\"project\":\"demo\"}",
     )
-    assert !first_ar.is_error()
-    let second_ar = dispatch_tool_call(
+    assert !first_partial.is_error()
+    let second_partial = dispatch_tool_call(
         ctx,
         "memory_capture",
-        "{\"action\":\"entry\",\"title\":\"المورد\",\"content\":\"تحديث ثانٍ للمورد\",\"project\":\"demo\"}",
+        "{\"action\":\"entry\",\"title\":\"Migration ledger\",\"content\":\"Updated migration ledger notes\",\"project\":\"demo\"}",
     )
-    assert !second_ar.is_error()
-    assert result_text(second_ar).contains("has the same title in this project")
-    assert result_structured_text(second_ar).contains("\"sameTitleAs\"")
+    assert !second_partial.is_error()
+    assert result_text(second_partial).contains("has the same title in this project")
+    assert result_structured_text(second_partial).contains("\"sameTitleAs\"")
 
-    let ar_search = dispatch_tool_call(ctx, "memory_context", "{\"action\":\"search\",\"query\":\"مورد\"}")
-    assert !ar_search.is_error()
-    assert result_text(ar_search).contains("المورد")
-    assert result_structured_text(ar_search).contains("\"mode\":\"substring\"")
+    let partial_search = dispatch_tool_call(ctx, "memory_context", "{\"action\":\"search\",\"query\":\"migr\"}")
+    assert !partial_search.is_error()
+    assert result_text(partial_search).contains("Migration ledger")
+    assert result_structured_text(partial_search).contains("\"mode\":\"substring\"")
 
     // 2. Cited L0 hot cache with TTL, session injection, secret guard, and invalidation.
     let set_res = dispatch_tool_call(

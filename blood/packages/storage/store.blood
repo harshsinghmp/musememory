@@ -381,9 +381,9 @@ pub fn search_fts(mut db: bsqlite.Database, query: str, limit: u64) -> Vec<FtsHi
     out
 }
 
-/// Partial-word / non-token substring fallback adapted from blood-memory's FTS fallback.
-/// FTS5 matches whole tokens, so an Arabic query such as `مورد` misses `المورد` and a
-/// query for a fragment misses its containing word. This scans active titles/contents
+/// Partial-word substring fallback adapted from blood-memory's FTS fallback.
+/// FTS5 matches whole tokens, so a short query such as `migr` misses `migration` and
+/// a query for a fragment misses its containing word. This scans active titles/contents
 /// with case-insensitive substring matching and returns matching rows deterministically.
 pub fn search_substring(mut db: bsqlite.Database, query: str, limit: u64) -> Vec<FtsHit>
     needs { std.sys.Fs }

@@ -111,8 +111,8 @@ Vibeguard first. Read active non-expired facts with
 
 - `memory_context(action="search"|"recall"|"ranked")` runs FTS5 BM25 first and,
   when no kept FTS hit remains, falls back to case-insensitive substring
-  matching for partial words and attached prefixes (for example Arabic `مورد`
-  finds `المورد`). Structured output reports `mode: "fts"` or
+  matching for partial words (for example `migr` finds `migration`).
+  Structured output reports `mode: "fts"` or
   `mode: "substring"`; tombstoned rows stay hidden in both paths.
 - `memory_capture(action="entry")` still writes a duplicate title, but returns
   `sameTitleAs` and a same-title hint naming the older active memory in the same

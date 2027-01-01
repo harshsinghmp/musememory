@@ -413,7 +413,7 @@ priv fn handle_context_ro(action: str, args_raw: str, project_dir: str) -> mcp.T
             lines.push("- ${h.id}: ${h.title} (${h.project})")
         }
         if kept_json.is_empty() {
-            // blood-memory fallback: partial-word / attached-prefix recall when FTS tokens miss.
+            // blood-memory fallback: partial-word recall when FTS tokens miss.
             let sub_res = try muse.storage.search_substring(mut db, clean_q, limit)
             match sub_res {
                 .Ok(sub_hits) => {
