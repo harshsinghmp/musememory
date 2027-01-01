@@ -130,6 +130,7 @@ memory scan-secrets
 
 - **Dual-scope recall:** project `.memory/` overrides global `~/.memory/`, with BM25 FTS5 search, semantic ranking, and zero-content abstention so unrelated memories stay out of your prompt.
 - **Separate flow and identity:** `CURRENT.md` holds project constraints and handoffs; `USER.md` holds your personal preferences and style.
+- **Cited L0 hot cache:** pin small durable facts with required `refs`, optional TTL, and explicit invalidation; `memory_context(action="session")` injects active constraints and hot facts at turn 1, and superseded versions are archived instead of overwritten.
 - **7-state lifecycle:** `candidate`, `confirmed`, `superseded`, `stale`, `conflicted`, `rejected`, and `archived` (tombstone), plus bi-temporal `--as-of` validity checks.
 - **Knowledge compounding:** Obsidian-compatible wiki compilation, entity/provenance tracking, ADRs, playbooks, and evidence case files.
 - **Universal import (30 Engines):** migrate existing stores from 30 Engines and formats into one local store.
@@ -173,7 +174,7 @@ Measured on `linux-x86_64` (details in [`docs/benchmarks.md`](./docs/benchmarks.
 | Runtime dependency | Node.js >= 18 or Bun >= 1.2 | None (native binary) |
 | Distribution | `dist/index.js` + runtime | Single native binary (no JS runtime) |
 | Cold start | ~310 ms (2k store open) | 2 ms (`--version`), 14 ms (15.4 MB legacy DB open) |
-| Static site build | Astro + `node_modules` | 4 ms (10 files, zero JS toolchain) |
+| Static site build | Astro + `node_modules` | 4 ms (5 files, single page, zero JS toolchain) |
 | Background daemons | 0 | 0 |
 
 Test suite baseline (`v3.7.1`, legacy TS/Bun):

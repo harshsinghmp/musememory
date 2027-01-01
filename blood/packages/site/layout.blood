@@ -14,7 +14,7 @@ pub struct SiteClaims {
     pub credential_rules: u64 = 8
     pub background_daemons: u64 = 0
     pub ts_tests_count: u64 = 2318
-    pub blood_tests_count: u64 = 36
+    pub blood_tests_count: u64 = 43
     pub blood_cold_start_ms: str = "2 ms"
 }
 
@@ -29,18 +29,12 @@ pub fn site_url(rel: str) -> str {
     }
 }
 
-priv fn nav_link(label: str, rel: str, active_route: str) -> str fails { html.Error } {
-    let href_raw = site_url(rel)
-    let href = html.Url.parse(href_raw)?
-    let cls = if active_route == rel { "site-nav__link site-nav__link--active" } else { "site-nav__link" }
-    let attrs = html.Attrs.new().class(cls).url("href", href)
-    let frag = html.strict"""
-        <a $attrs>$label</a>
-        """?
-    frag.into_str()
-}
-
-/// Renders a complete, escaped, responsive HTML5 page using `html.strict` and shared brand tokens.
+/// Renders the dark single-page musememory site shell.
+///
+/// The palette follows the bloodpkgs editorial system: `#090909` canvas,
+/// `#131211` panels, `#242424` hairlines, `#f0f0f0` text, `#8a8a8a` muted
+/// copy, and `#dc1f3a` / `#ff4258` blood-red accents. Green/teal brand colors
+/// are retired on the website surface.
 pub fn render_page(
     title: str,
     description: str,
@@ -49,17 +43,11 @@ pub fn render_page(
     claims: SiteClaims,
 ) -> str fails { html.Error } {
     let css_href = html.Url.parse(site_url("/styles.css"))?
-    let font_url = html.Url.parse(site_url("/fonts/public-sans-var.woff2"))?
-    let home_href = html.Url.parse(site_url("/"))?
-    let n_docs = nav_link("Docs", "/docs", active_route)?
-    let n_cmp = nav_link("Compare", "/compare", active_route)?
-    let n_bench = nav_link("Benchmarks", "/benchmarks", active_route)?
-    let n_agents = nav_link("Agents", "/agents", active_route)?
-    let n_play = nav_link("Playground", "/playground", active_route)?
+    let font_url = site_url("/fonts/public-sans-var.woff2")
+    let mono_url = site_url("/fonts/space-mono-400.woff2")
+    let home_href = site_url("/")
     let ver = claims.version
     let blood_ver = claims.blood_version
-    let tools_n = claims.mcp_tools
-    let prof_n = claims.mcp_profiles
     let llms_url = site_url("/llms.txt")
     let llms_full_url = site_url("/llms-full.txt")
 
@@ -72,41 +60,26 @@ pub fn render_page(
     let css_tag = html.strict"""
         <link rel="stylesheet" href="$css_href" />
         """?
-    let brand_tag = html.strict"""
-        <a class="site-nav__brand" href="$home_href"><span class="site-nav__brand-mark" aria-hidden="true"><svg viewBox="0 0 64 64" width="24" height="24" fill="none"><polyline points="8,52 20,17 32,39 44,17 56,52" stroke="var(--accent-primary)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8" cy="52" r="6" fill="var(--accent-primary)"/><circle cx="20" cy="17" r="6" fill="var(--brand-purple)"/><circle cx="44" cy="17" r="6" fill="var(--brand-green)"/><circle cx="56" cy="52" r="6" fill="var(--accent-primary)"/><circle cx="32" cy="39" r="7.5" fill="var(--text-primary)"/></svg></span><span class="site-nav__wordmark">muse<span class="site-nav__brand-tail">memory</span></span> <span class="site-nav__badge">v$ver</span></a>
-        """?
 
-    let out = std.bytes.Bytes.with_capacity(body_html.len() + 2048)
+    let out = std.bytes.Bytes.with_capacity(body_html.len() + 4096)
     out.push_str("<!DOCTYPE html><html lang=\"en\"><head>")
     out.push_str("<meta charset=\"utf-8\" />")
     out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />")
-    out.push_str("<meta name=\"theme-color\" content=\"#1C5D5F\" />")
-    out.push_str("<meta name=\"color-scheme\" content=\"light dark\" />")
-    out.push_str(anti_fouc_script())
+    out.push_str("<meta name=\"theme-color\" content=\"#090909\" />")
+    out.push_str("<meta name=\"color-scheme\" content=\"dark\" />")
     out.push_str("<link rel=\"preload\" href=\"$font_url\" as=\"font\" type=\"font/woff2\" crossorigin />")
+    out.push_str("<link rel=\"preload\" href=\"$mono_url\" as=\"font\" type=\"font/woff2\" crossorigin />")
     out.push_str(head_title.into_str())
     out.push_str(meta_desc.into_str())
     out.push_str(css_tag.into_str())
-    out.push_str("</head><body>")
+    out.push_str("</head><body class=\"landing\">")
     out.push_str("<a class=\"skip-link\" href=\"#main\">Skip to content</a>")
-    out.push_str("<header class=\"site-nav\"><div class=\"container site-nav__inner\">")
-    out.push_str(brand_tag.into_str())
-    out.push_str("<nav class=\"site-nav__links\" aria-label=\"Primary\">")
-    out.push_str(n_docs)
-    out.push_str(n_cmp)
-    out.push_str(n_bench)
-    out.push_str(n_agents)
-    out.push_str(n_play)
-    out.push_str("<button class=\"btn btn--sm no-print\" type=\"button\" id=\"theme-toggle\" aria-label=\"Toggle color theme\">Theme</button>")
-    out.push_str("</nav></div></header>")
-    out.push_str("<main id=\"main\" class=\"container site-main\">")
+    out.push_str("<header class=\"landing-header\"><a class=\"site-title\" href=\"$home_href\"><svg viewBox=\"0 0 64 64\" width=\"26\" height=\"26\" fill=\"none\" aria-hidden=\"true\"><polyline points=\"8,52 20,17 32,39 44,17 56,52\" stroke=\"currentColor\" stroke-width=\"7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"8\" cy=\"52\" r=\"6\" fill=\"currentColor\"/><circle cx=\"20\" cy=\"17\" r=\"6\" fill=\"currentColor\"/><circle cx=\"44\" cy=\"17\" r=\"6\" fill=\"currentColor\"/><circle cx=\"56\" cy=\"52\" r=\"6\" fill=\"currentColor\"/><circle cx=\"32\" cy=\"39\" r=\"7.5\" fill=\"currentColor\"/></svg><span>musememory</span><span class=\"site-version\">v$ver</span></a>")
+    out.push_str("<nav class=\"aux-nav\" aria-label=\"Sections\"><a href=\"#how\">Guide</a><a href=\"#benchmarks\">Benchmarks</a><a href=\"#questions\">Questions</a><a href=\"https://github.com/harshsinghmp/musememory\">GitHub</a></nav></header>")
+    out.push_str("<main id=\"main\" class=\"main-content\">")
     out.push_str(body_html)
     out.push_str("</main>")
-    out.push_str("<footer class=\"site-footer\"><div class=\"container site-footer__inner\">")
-    out.push_str("<span>musememory v$ver — Pure Blood SSG (blood $blood_ver, $tools_n lean tools, $prof_n profiles, 0 daemons)</span>")
-    out.push_str("<span><a class=\"site-footer__link\" href=\"$llms_url\">llms.txt</a> · <a class=\"site-footer__link\" href=\"$llms_full_url\">llms-full.txt</a></span>")
-    out.push_str("</div></footer>")
-    out.push_str("<script>(function(){var b=document.getElementById('theme-toggle');if(!b)return;b.addEventListener('click',function(){var cur=document.documentElement.getAttribute('data-theme')==='light'?'dark':'light';document.documentElement.setAttribute('data-theme',cur);try{localStorage.setItem('muse-theme',cur);}catch(e){}});})();</script>")
+    out.push_str("<footer class=\"landing-footer\"><span>musememory v$ver · Pure Blood $blood_ver</span><span class=\"landing-footer__links\"><a href=\"$llms_url\">llms.txt</a><a href=\"$llms_full_url\">llms-full.txt</a><a href=\"https://github.com/harshsinghmp/musememory/blob/main/CHANGELOG.md\">Changelog</a><a href=\"https://github.com/harshsinghmp/musememory/blob/main/LICENSE\">MIT license</a></span></footer>")
     out.push_str("</body></html>")
     out.into_str_lossy()
 }

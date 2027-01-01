@@ -19,8 +19,9 @@ priv fn write_asset(
     total_bytes + content.len()
 }
 
-/// Builds the complete Pure Blood static website (7 HTML routes, `styles.css`,
-/// `llms.txt`, and `llms-full.txt`) into `out_dir` using ACL-safe `0o666` atomic writes.
+/// Builds the single-page Pure Blood static website (`index.html`, `404.html`,
+/// `styles.css`, `llms.txt`, and `llms-full.txt`) into `out_dir` using ACL-safe
+/// `0o666` atomic writes.
 pub fn build_static_site(out_dir: str, claims: SiteClaims) -> SiteBuildReport
     needs { std.sys.Fs }
     fails { std.sys.IoError, html.Error }
@@ -29,19 +30,9 @@ pub fn build_static_site(out_dir: str, claims: SiteClaims) -> SiteBuildReport
     let bytes: u64 = 0
     let count: u64 = 0
 
-    bytes = write_asset(out_dir, "styles.css", site_stylesheet(), mut bytes)?
+    bytes = write_asset(out_dir, "styles.css", landing_stylesheet(), mut bytes)?
     count += 1
     bytes = write_asset(out_dir, "index.html", render_index_page(claims)?, mut bytes)?
-    count += 1
-    bytes = write_asset(out_dir, "docs.html", render_docs_page(claims)?, mut bytes)?
-    count += 1
-    bytes = write_asset(out_dir, "compare.html", render_compare_page(claims)?, mut bytes)?
-    count += 1
-    bytes = write_asset(out_dir, "benchmarks.html", render_benchmarks_page(claims)?, mut bytes)?
-    count += 1
-    bytes = write_asset(out_dir, "agents.html", render_agents_page(claims)?, mut bytes)?
-    count += 1
-    bytes = write_asset(out_dir, "playground.html", render_playground_page(claims)?, mut bytes)?
     count += 1
     bytes = write_asset(out_dir, "404.html", render_404_page(claims)?, mut bytes)?
     count += 1

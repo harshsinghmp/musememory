@@ -1,40 +1,23 @@
 namespace muse.site
 
-test "site: all 7 routes render with /musememory base path, anti-FOUC, and accessible SVGs" {
+test "site: single page renders the dark blood editorial landing with anchors and claims" {
     let claims = SiteClaims {}
     let idx = render_index_page(claims)?
-    assert idx.contains("href=\"/musememory/docs\"")
-    assert idx.contains("href=\"/musememory/playground\"")
     assert idx.contains("href=\"/musememory/styles.css\"")
-    assert idx.contains("muse-theme")
-    assert idx.contains("aria-labelledby=\"arch-title arch-desc\"")
-
-    let docs = render_docs_page(claims)?
-    assert docs.contains("memory_context")
-    assert docs.contains("memory_destructive")
-    assert docs.contains("chmod 0700")
-    assert docs.contains("OpenSSL 3")
-
-    let cmp = render_compare_page(claims)?
-    assert cmp.contains("Single native binary")
-    assert cmp.contains("2 ms")
-
-    let bench = render_benchmarks_page(claims)?
-    assert bench.contains("3,927 / 3,927")
-    assert bench.contains("310.4 ms")
-
-    let agents = render_agents_page(claims)?
-    assert site_agent_ids().len() == 52
-    assert agents.contains("data-agent=\"opencode\"")
-    assert agents.contains("data-agent=\"openharness\"")
-
-    let pg = render_playground_page(claims)?
-    assert pg.contains("/musememory/playground.wasm")
-    assert pg.contains("aria-live=\"polite\"")
-
-    let nf = render_404_page(claims)?
-    assert nf.contains("404")
-    assert nf.contains("href=\"/musememory/\"")
+    assert idx.contains("content=\"#090909\"")
+    assert idx.contains("<mark>local-first</mark>")
+    assert idx.contains("href=\"#benchmarks\"")
+    assert idx.contains("href=\"#questions\"")
+    assert idx.contains("href=\"#install\"")
+    assert idx.contains("bench-startup")
+    assert idx.contains("memory_context(action=&quot;session&quot;)")
+    assert idx.contains("Vibeguard blocked write")
+    assert idx.contains("musememory v4.0.1")
+    assert idx.contains("musememory v4.0.1 (blood 0.0.30, schema v1/1001, 12 lean tools, 3 profiles)")
+    assert idx.contains("href=\"/musememory/llms.txt\"")
+    assert idx.contains("href=\"/musememory/llms-full.txt\"")
+    assert !idx.contains("#1C5D5F")
+    assert !idx.contains("brand-teal")
 }
 
 test "site: html.strict escapes injected XSS payloads in page titles and descriptions" {
@@ -44,8 +27,16 @@ test "site: html.strict escapes injected XSS payloads in page titles and descrip
     assert out.contains("&lt;script&gt;alert(1)&lt;/script&gt;")
 }
 
-test "site: stylesheet includes zero-CLS Public Sans-Fallback, brand fonts, reduced motion, and print CSS" {
-    let css = site_stylesheet()
+test "site: stylesheet uses blood palette and removes teal/green theme tokens" {
+    let css = landing_stylesheet()
+    assert css.contains("#090909")
+    assert css.contains("#131211")
+    assert css.contains("#242424")
+    assert css.contains("#dc1f3a")
+    assert css.contains("#ff4258")
+    assert !css.contains("#1C5D5F")
+    assert !css.contains("#156152")
+    assert !css.contains("#278968")
     assert css.contains("Public Sans-Fallback")
     assert css.contains("size-adjust:")
     assert css.contains("scroll-padding-top")
@@ -56,7 +47,27 @@ test "site: stylesheet includes zero-CLS Public Sans-Fallback, brand fonts, redu
     assert css.contains("@media print")
 }
 
-test "site: build_static_site writes all 10 files (7 routes, CSS, llms.txt, llms-full.txt)" {
+test "site: 404 page uses the same single-page shell and recovery link" {
+    let claims = SiteClaims {}
+    let nf = render_404_page(claims)?
+    assert nf.contains("404") || nf.contains("not in memory")
+    assert nf.contains("href=\"/musememory/\"")
+    assert nf.contains("content=\"#090909\"")
+}
+
+test "site: llms-full.txt lists all 12 lean tools and 52 agents" {
+    let claims = SiteClaims {}
+    let full = render_llms_full_txt(claims)
+    assert full.contains("memory_context")
+    assert full.contains("memory_destructive")
+    assert full.contains("memory_state_read")
+    assert full.contains("cited hot cache")
+    assert site_agent_ids().len() == 52
+    assert full.contains("- opencode")
+    assert full.contains("single-page site")
+}
+
+test "site: build_static_site writes all 5 files (single page, 404, CSS, llms.txt, llms-full.txt)" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("muse-p4-site-")?
         let files_written: u64 = 0
@@ -76,10 +87,13 @@ test "site: build_static_site writes all 10 files (7 routes, CSS, llms.txt, llms
         total_bytes = rep.total_bytes
         let has_llms = (try std.sys.Fs.exists(std.path.join(tmp.path(), "llms-full.txt"))) is .Ok(true)
         let has_css = (try std.sys.Fs.exists(std.path.join(tmp.path(), "styles.css"))) is .Ok(true)
+        let has_index = (try std.sys.Fs.exists(std.path.join(tmp.path(), "index.html"))) is .Ok(true)
+        let has_docs_route = (try std.sys.Fs.exists(std.path.join(tmp.path(), "docs.html"))) is .Ok(true)
         tmp.close()?
         assert err_msg is .None
-        assert files_written == 10
+        assert files_written == 5
         assert total_bytes > 10000
-        assert has_llms && has_css
+        assert has_llms && has_css && has_index
+        assert !has_docs_route
     }
 }
