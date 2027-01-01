@@ -14,12 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.1.0] - 2027-01-01
+
 ### Added
 - **Cited L0 hot cache with TTL and history (`blood/packages/storage/hot_cache.blood`, `blood/packages/mcp/dispatch.blood`):** Pin small durable facts with `memory_state_write(action="cache_set", key, value, refs, ttl_seconds)`; citations are required, Vibeguard scans values, superseded versions are invalidated instead of deleted, and `memory_context(action="session")` injects active constraints plus active hot facts at turn 1. `memory_state_read(action="cache_get")` returns active non-expired entries; `memory_state_write(action="cache_invalidate")` retires one. Existing stores at `user_version = 1001` gain the additive table on reopen.
 - **Partial-word recall and duplicate-title hint (`blood/packages/storage/store.blood`, `blood/packages/mcp/dispatch.blood`):** `memory_context(action="search"|"recall"|"ranked")` falls back to case-insensitive substring matching when FTS5 tokens miss partial words (structuredContent `mode: "substring"`), and tombstoned rows stay hidden in both paths. `memory_capture(action="entry")` returns `sameTitleAs` plus a same-title hint naming an older active memory in the project without blocking the write.
 
 ### Changed
 - **Single-page dark blood website (`blood/packages/site/`):** Rebuilt the deployed Pure Blood SSG as one long-scroll editorial landing modeled on the bloodpkgs layout — `#090909` canvas, `#131211` panels, `#242424` hairlines, `#f0f0f0`/`#8a8a8a` copy, and `#dc1f3a`/`#ff4258` accents — with stamped hero marks, a code/session demo, CSS-only benchmark tabs, guardrail and install terminals, next-step cards, and a two-column FAQ. Build output is now 5 files (`index.html`, `404.html`, `styles.css`, `llms.txt`, `llms-full.txt`); Studio keeps the shared `site_stylesheet()` component system.
+
+**Full Changelog**: https://github.com/harshsinghmp/musememory/compare/v4.0.1...v4.1.0
 
 ## [4.0.1] - 2027-01-01
 
