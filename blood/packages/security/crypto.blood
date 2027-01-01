@@ -2,7 +2,7 @@ namespace muse.security
 
 /// Explicit security audit notice surfaced by `memory doctor`.
 /// All cryptographic primitives route through OpenSSL 3 `libcrypto` via FFI
-/// (`crypto_shim.c`), replacing Blood 0.0.26's unaudited `std.crypto`.
+/// (`crypto_shim.c`), replacing Blood 0.0.30's unaudited `std.crypto`.
 pub const CRYPTO_AUDIT_STATUS: str = "audited (OpenSSL 3 libcrypto via FFI)"
 
 /// Foreign binding to the minimal OpenSSL 3 `libcrypto` shim (`crypto_shim.c`).

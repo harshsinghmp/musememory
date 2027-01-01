@@ -167,7 +167,7 @@ pub fn render_benchmarks_page(claims: SiteClaims) -> str fails { html.Error } {
       <div class="card-grid">
         <article class="card"><span class="card__kicker">Migration Parity</span><p class="card__value">3,927 / 3,927</p><p class="card__body">15.4 MB legacy v11 store migrated to 11.1 MB (-27.8%) with 0 missing hashes.</p></article>
         <article class="card"><span class="card__kicker">4-Process WAL Stress</span><p class="card__value">1,000 / 1,000</p><p class="card__body">4 parallel OS processes x 250 inserts; zero lost writes or hung locks.</p></article>
-        <article class="card"><span class="card__kicker">Wasm Playground Probe</span><p class="card__value">1,606 B gz</p><p class="card__body">2,843 B raw wasm32-unknown-unknown cdylib (--release --opt z).</p></article>
+        <article class="card"><span class="card__kicker">Wasm Playground Probe</span><p class="card__value">1,782 B gz</p><p class="card__body">3,116 B raw wasm32-unknown-unknown cdylib (--release --opt z).</p></article>
       </div>
     </section>
     """

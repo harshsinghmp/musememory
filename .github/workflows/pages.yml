@@ -28,9 +28,9 @@ jobs:
       - name: Install OpenSSL 3 development libraries
         run: sudo apt-get update && sudo apt-get install -y libssl-dev
 
-      - name: Install pinned Blood toolchain (0.0.26)
+      - name: Install pinned Blood toolchain (0.0.30)
         env:
-          BLOOD_TAG: "0.0.26"
+          BLOOD_TAG: "0.0.30"
         run: |
           curl -fsSL "https://blood-lang.org/install.sh" -o /tmp/blood-install.sh
           sh /tmp/blood-install.sh

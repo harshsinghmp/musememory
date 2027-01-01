@@ -14,7 +14,7 @@ on:
       blood_version:
         description: "Blood compiler version tag"
         required: false
-        default: "0.0.26"
+        default: "0.0.30"
 
 permissions:
   contents: write
@@ -54,7 +54,7 @@ jobs:
 
       - name: Install Blood toolchain
         env:
-          BLOOD_TAG: ${{ inputs.blood_version || '0.0.26' }}
+          BLOOD_TAG: ${{ inputs.blood_version || '0.0.30' }}
         run: |
           echo "Install Blood ${BLOOD_TAG} from pinned release archive (verify SHA-256 before executing)."
           curl -fsSL "https://blood-lang.org/install.sh" -o /tmp/blood-install.sh
@@ -88,7 +88,7 @@ jobs:
 
       - name: Install Blood toolchain
         env:
-          BLOOD_TAG: ${{ inputs.blood_version || '0.0.26' }}
+          BLOOD_TAG: ${{ inputs.blood_version || '0.0.30' }}
         run: |
           curl -fsSL "https://blood-lang.org/install.sh" -o /tmp/blood-install.sh
           sh /tmp/blood-install.sh
