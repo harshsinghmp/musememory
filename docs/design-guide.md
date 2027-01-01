@@ -308,9 +308,44 @@ Rules:
 | Public design guide (committed) | `docs/design-guide.md` |
 | Naming & voice (committed) | `docs/brand.md` |
 | Astro site tokens & components | `apps/website/src/styles/global.css`, `src/components/*`, `src/layouts/Base.astro` |
-| Pure Blood SSG (deployed v4 site) | `blood/packages/site/tokens.blood`, `layout.blood`, `figures.blood`, `pages.blood` |
+| Pure Blood SSG (deployed v4 site) | `blood/packages/site/landing_theme.blood`, `layout.blood`, `pages.blood`, `build.blood` (Studio keeps shared `tokens.blood` `site_stylesheet()`) |
 | Brand/banner/OG raster assets | `apps/website/scripts/build-brand-assets.ts` → `apps/website/public/**`, `assets/banner.*` |
 | Website fonts | `apps/website/src/assets/fonts/*.woff2` + `apps/website/public/fonts/*.woff2` |
 | Pure Blood fonts | copied from `apps/website/src/assets/fonts/` into `release-site/fonts/` by `.github/workflows/pages.yml` |
 | A11y/visual gates | `apps/website/scripts/audit-a11y.ts`, `audit-visual.ts`, `qa-gate.ts` |
 | Local agent design tokens (uncommitted) | `.agents/brand/design.md`, `.agents/brand/tokens/*` |
+
+---
+
+## 11. Single-page website — dark blood system (`v4.0.1+`)
+
+The deployed Pure Blood SSG (`blood/packages/site/`) is one long-scroll editorial landing modeled on the `discord.bloodpkgs.org` layout, replacing the warm-teal website theme. It keeps Public Sans for prose and Space Mono for the display/code voice, with red stamped uppercase `<mark>` highlights, dark code/session panels, CSS-only benchmark tabs, red-ruled next-step cards and a two-column FAQ.
+
+### 11.1 Palette
+
+| Role | Token | Value |
+| :--- | :--- | :--- |
+| Canvas | `--bg` | `#090909` |
+| Panel | `--panel` | `#131211` |
+| Panel inset | `--panel-2` | `#0f0e0d` |
+| Hairline / strong rule | `--line` / `--line-strong` | `#242424` / `#3a3938` |
+| Primary text | `--text` | `#f0f0f0` |
+| Body copy | `--text-soft` | `#d4d4d4` |
+| Muted copy / metadata | `--muted` | `#8a8a8a` |
+| Blood red fill (marks, buttons, bars) | `--red` | `#dc1f3a` |
+| Blood red hover / link text | `--red-hover` | `#ff4258` |
+| Deep red hover | `--red-deep` | `#c4162f` |
+| Code accents | `--code-blue` / `--code-orange` / `--code-string` / `--code-purple` | `#79c0ff` / `#ff7b72` / `#a5d6ff` / `#d2a8ff` |
+
+Contrast checked with axe-core (desktop + mobile): body `#d4d4d4` on `#090909` (13.4:1), muted `#8a8a8a` on `#090909`/`#131211` (5.4–5.8:1), links `#ff4258` on `#090909`/`#131211` (5.5–5.9:1), white on `#dc1f3a` (4.9:1). Green/teal tokens (`#1C5D5F`, `#156152`, `#278968`) are absent from the landing stylesheet.
+
+### 11.2 Layout contract
+
+- Header: red uppercase wordmark + version badge; mono anchor nav (`Guide`, `Benchmarks`, `Questions`, `GitHub`).
+- Hero: Space Mono display with `#dc1f3a` stamped marks, agent instruction panel, red primary CTA, muted pre-release note.
+- Demo: 5/7 split of a Blood code panel and a `# session` chat panel.
+- Split sections: prose left / code or terminal panel right; `.term-panel .code` wraps long lines.
+- Benchmarks: three CSS radio tabs (`Startup`, `MCP context`, `Store size`) with hatched comparison bars and `#dc1f3a` bars for musememory.
+- Next-step cards: four columns with 2px `#dc1f3a` top rules.
+- Questions: two-column `<h3>`/`<p>` grid.
+- Files produced by `site build`: `index.html`, `404.html`, `styles.css`, `llms.txt`, `llms-full.txt` (5 files).

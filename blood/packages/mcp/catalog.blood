@@ -78,7 +78,7 @@ pub fn tool_actions(tool_name: str) -> Vec<str> {
             "pageindex_search", "adr_list", "playbook_recall", "remediation_playbooks",
         ]
     } else if tool_name == "memory_state_read" {
-        ["current", "compaction_check", "user", "core", "settings"]
+        ["current", "compaction_check", "user", "core", "settings", "cache_get"]
     } else if tool_name == "memory_provenance_read" {
         [
             "source_list", "claim_list", "freeze_list",
@@ -104,7 +104,7 @@ pub fn tool_actions(tool_name: str) -> Vec<str> {
             "distill_observations", "distill_route",
         ]
     } else if tool_name == "memory_state_write" {
-        ["current", "checkpoint", "handoff", "user", "core", "settings"]
+        ["current", "checkpoint", "handoff", "user", "core", "settings", "cache_set", "cache_invalidate"]
     } else if tool_name == "memory_ops_write" {
         [
             "graph_index", "anchor_create", "wiki_compile", "pageindex_index",
@@ -128,7 +128,7 @@ pub fn tool_description(tool_name: str) -> str {
     } else if tool_name == "memory_knowledge_read" {
         "Read-only access to compiled wiki pages, extracted entities, PageIndex trees, Architecture Decision Records (ADRs), and procedural playbooks."
     } else if tool_name == "memory_state_read" {
-        "Read-only access to active working constraints (CURRENT.md), compaction threshold checks, user persona profile (USER.md), permanent core partitions (CORE.md), and unified settings."
+        "Read-only access to active working constraints (CURRENT.md), compaction threshold checks, user persona profile (USER.md), permanent core partitions (CORE.md), unified settings, and cited L0 hot-cache facts (cache_get)."
     } else if tool_name == "memory_provenance_read" {
         "Read-only access to provenance Source Ledger, Claim Ledger, frozen run snapshots, prompt templates, and Gauntlet iteration loop status."
     } else if tool_name == "memory_verify" {
@@ -140,7 +140,7 @@ pub fn tool_description(tool_name: str) -> str {
     } else if tool_name == "memory_lifecycle_write" {
         "Non-destructive lifecycle transitions and knowledge compounding: confirm, supersede, stale, reject, link, resolve_conflict, archive, rehydrate, promote, consolidate, and distill."
     } else if tool_name == "memory_state_write" {
-        "Non-destructive state and configuration updates: append active constraints (CURRENT.md), record checkpoints or handoffs, update USER.md, edit CORE.md, and update settings."
+        "Non-destructive state and configuration updates: append active constraints (CURRENT.md), record checkpoints or handoffs, update USER.md, edit CORE.md, update settings, and pin or invalidate cited L0 hot-cache facts (cache_set/cache_invalidate)."
     } else if tool_name == "memory_ops_write" {
         "Non-destructive builders, ledgers, sync ingest, mesh linking, migration, and agent wiring: graph_index, anchor_create, wiki_compile, adr_record, source_add, claim_record, migrate, and connect."
     } else if tool_name == "memory_destructive" {
@@ -248,6 +248,12 @@ priv fn sub_action_schema_json(tool_name: str, sub_action: str) -> str {
         "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"target_id\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"id\"]}"
     } else if tool_name == "memory_state_write" && (sub_action == "current" || sub_action == "handoff") {
         "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"},\"constraint\":{\"type\":\"string\"}},\"required\":[\"text\"]}"
+    } else if tool_name == "memory_state_read" && sub_action == "cache_get" {
+        "{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"},\"prefix\":{\"type\":\"string\"},\"scope\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\"}}}"
+    } else if tool_name == "memory_state_write" && sub_action == "cache_set" {
+        "{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"},\"value\":{\"type\":\"string\"},\"refs\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"scope\":{\"type\":\"string\"},\"ttl_seconds\":{\"type\":\"integer\"},\"source\":{\"type\":\"string\"}},\"required\":[\"key\",\"value\",\"refs\"]}"
+    } else if tool_name == "memory_state_write" && sub_action == "cache_invalidate" {
+        "{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"},\"scope\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"key\"]}"
     } else if tool_name == "memory_destructive" {
         "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"id\"]}"
     } else if tool_name == "memory_verify" && sub_action == "describe" {

@@ -203,5 +203,52 @@ pub fn native_schema_statements() -> Vec<str> {
             value TEXT NOT NULL
         )
         """,
+        """
+        CREATE TABLE IF NOT EXISTS hot_cache (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            scope TEXT NOT NULL DEFAULT 'project',
+            key TEXT NOT NULL,
+            value TEXT NOT NULL,
+            refs_json TEXT NOT NULL,
+            source TEXT NOT NULL DEFAULT 'agent',
+            access_count INTEGER NOT NULL DEFAULT 1,
+            last_accessed_at INTEGER NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            evidence_at INTEGER NOT NULL DEFAULT 0,
+            expires_at INTEGER,
+            invalidated_at INTEGER,
+            invalidation_reason TEXT NOT NULL DEFAULT ''
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_hot_cache_key ON hot_cache(scope, key, invalidated_at)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_hot_cache_active ON hot_cache(scope, key) WHERE invalidated_at IS NULL",
+    ]
+}
+
+/// Additive DDL statements kept in sync with `native_schema_statements` for stores
+/// already stamped at `BLOOD_SCHEMA_VERSION` (1001). Executed only when the table is absent.
+pub fn additive_hot_cache_statements() -> Vec<str> {
+    [
+        """
+        CREATE TABLE IF NOT EXISTS hot_cache (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            scope TEXT NOT NULL DEFAULT 'project',
+            key TEXT NOT NULL,
+            value TEXT NOT NULL,
+            refs_json TEXT NOT NULL,
+            source TEXT NOT NULL DEFAULT 'agent',
+            access_count INTEGER NOT NULL DEFAULT 1,
+            last_accessed_at INTEGER NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            evidence_at INTEGER NOT NULL DEFAULT 0,
+            expires_at INTEGER,
+            invalidated_at INTEGER,
+            invalidation_reason TEXT NOT NULL DEFAULT ''
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_hot_cache_key ON hot_cache(scope, key, invalidated_at)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_hot_cache_active ON hot_cache(scope, key) WHERE invalidated_at IS NULL",
     ]
 }

@@ -21,7 +21,7 @@ pub fn handle_resources_list(id_json: str) -> str {
 
 /// Renders JSON-RPC response payload for `resources/read` (fenced untrusted output).
 pub fn handle_resources_read(ctx: ServerContext, id_json: str, uri: str) -> str
-    needs { std.sys.Fs }
+    needs { std.sys.Fs, std.sys.Clock }
 {
     let mem_dir = memory_dir_for(ctx.project_dir)
     if uri == "memory://current" {
@@ -137,7 +137,7 @@ priv fn extract_json_str_field(raw: str, key: str) -> Option<str> {
 }
 
 /// Intercepts `resources/*` and `prompts/*` JSON-RPC methods before handing off to `mcp.Session`.
-pub fn maybe_handle_ext_rpc(ctx: ServerContext, message: [u8]) -> Option<str> needs { std.sys.Fs } {
+pub fn maybe_handle_ext_rpc(ctx: ServerContext, message: [u8]) -> Option<str> needs { std.sys.Fs, std.sys.Clock } {
     let buf = std.bytes.Bytes.with_capacity(message.len())
     buf.push_bytes(message)
     let raw = buf.into_str_lossy()
