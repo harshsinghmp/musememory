@@ -317,7 +317,7 @@ Rules:
 
 ---
 
-## 11. Single-page website — dark blood system (`v4.0.1+`)
+## 11. Single-page website — dark blood system (`v4.1.0+`)
 
 The deployed Pure Blood SSG (`blood/packages/site/`) is one long-scroll editorial landing modeled on the `discord.bloodpkgs.org` layout, replacing the warm-teal website theme. It keeps Public Sans for prose and Space Mono for the display/code voice, with red stamped uppercase `<mark>` highlights, dark code/session panels, CSS-only benchmark tabs, red-ruled next-step cards and a two-column FAQ.
 

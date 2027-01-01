@@ -98,7 +98,7 @@ An agent integrating musememory must follow this order.
 `action: "session"`: it fuses constraints, ranked memories, negative lessons and
 code anchors.
 
-On Pure Blood `v4.0.1+`, `memory_context(action="session")` also returns the
+On Pure Blood `v4.1.0+`, `memory_context(action="session")` also returns the
 active `CURRENT.md` constraints and active cited L0 hot-cache facts. Pin a
 durable fact with `memory_state_write(action="cache_set", key=..., value=...,
 refs=[...], ttl_seconds=...)` — `refs` is mandatory, superseded versions are
@@ -107,7 +107,7 @@ Vibeguard first. Read active non-expired facts with
 `memory_state_read(action="cache_get")` and retire one with
 `memory_state_write(action="cache_invalidate", key=..., reason=...)`.
 
-### Pure Blood recall and capture hints (`v4.0.1+`)
+### Pure Blood recall and capture hints (`v4.1.0+`)
 
 - `memory_context(action="search"|"recall"|"ranked")` runs FTS5 BM25 first and,
   when no kept FTS hit remains, falls back to case-insensitive substring
