@@ -44,11 +44,14 @@ test "site: html.strict escapes injected XSS payloads in page titles and descrip
     assert out.contains("&lt;script&gt;alert(1)&lt;/script&gt;")
 }
 
-test "site: stylesheet includes zero-CLS Inter-Fallback, reduced motion, and print CSS" {
+test "site: stylesheet includes zero-CLS Public Sans-Fallback, brand fonts, reduced motion, and print CSS" {
     let css = site_stylesheet()
-    assert css.contains("Inter-Fallback")
-    assert css.contains("size-adjust: 107.4%")
+    assert css.contains("Public Sans-Fallback")
+    assert css.contains("size-adjust:")
     assert css.contains("scroll-padding-top")
+    assert css.contains("Public Sans")
+    assert css.contains("STIX Two Text")
+    assert css.contains("Space Mono")
     assert css.contains("prefers-reduced-motion")
     assert css.contains("@media print")
 }

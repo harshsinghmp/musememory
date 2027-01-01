@@ -43,6 +43,12 @@ jobs:
           cd blood
           blood build --release -o /tmp/musememory-blood packages/cli
           /tmp/musememory-blood site build --out ../release-site
+          mkdir -p ../release-site/fonts
+          cp ../apps/website/src/assets/fonts/public-sans-var.woff2 \
+             ../apps/website/src/assets/fonts/stix-two-text-400.woff2 \
+             ../apps/website/src/assets/fonts/space-mono-400.woff2 \
+             ../apps/website/src/assets/fonts/space-mono-700.woff2 \
+             ../release-site/fonts/
           cd wasm
           blood build --target wasm32-unknown-unknown --release --opt z --emit cdylib -o ../../release-site/playground.wasm
 

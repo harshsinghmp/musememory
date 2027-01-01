@@ -20,20 +20,24 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
     let docs_url = site_url("/docs")
     let play_url = site_url("/playground")
     let arch_svg = render_architecture_svg()
+    let net_svg = render_network_motif_svg()
     let body = """
-    <section class="hero">
-      <span class="hero__eyebrow">Local-first · Zero daemons · Pure Blood v${claims.blood_version}</span>
-      <h1 class="hero__title">Memory that stays on your machine.</h1>
-      <p class="hero__lead">Persistent, secret-scanned, read/write-separated memory for ${claims.agent_platforms} AI coding agents. One dependency-free native binary, ${claims.blood_cold_start_ms} cold start, ${claims.mcp_tools} lean MCP tools, and ${claims.mcp_profiles} safe profiles.</p>
-      <div class="hero__install">
-        <code>curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh | sh</code>
-        <button class="btn btn--sm no-print" type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText('curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh | sh')">Copy</button>
+    <section class="hero hero--home">
+      <div class="hero__copy">
+        <span class="hero__eyebrow">Local-first · Zero daemons · Pure Blood v${claims.blood_version}</span>
+        <h1 class="hero__title">Memory that stays on your machine.</h1>
+        <p class="hero__lead">Persistent, secret-scanned, read/write-separated memory for ${claims.agent_platforms} AI coding agents. One dependency-free native binary, ${claims.blood_cold_start_ms} cold start, ${claims.mcp_tools} lean MCP tools, and ${claims.mcp_profiles} safe profiles.</p>
+        <div class="hero__install">
+          <code>curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh | sh</code>
+          <button class="btn btn--sm no-print" type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText('curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh | sh')">Copy</button>
+        </div>
+        <div class="hero__actions">
+          <a class="btn btn--primary" href="$docs_url">Read the Docs</a>
+          <a class="btn" href="$play_url">Try Wasm Playground</a>
+          <a class="btn" href="https://github.com/harshsinghmp/musememory">Star on GitHub</a>
+        </div>
       </div>
-      <div class="hero__actions">
-        <a class="btn btn--primary" href="$docs_url">Read the Docs</a>
-        <a class="btn" href="$play_url">Try Wasm Playground</a>
-        <a class="btn" href="https://github.com/harshsinghmp/musememory">Star on GitHub</a>
-      </div>
+      <div class="hero__art">$net_svg</div>
     </section>
 
     <section class="section">

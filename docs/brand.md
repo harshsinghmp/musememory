@@ -182,3 +182,26 @@ Records that keep their old wording on purpose: `.agents/archive/**`,
 `.agents/artifacts/**`, `.agents/plans/**`, `.agents/research/**`,
 `.agents/context/ticket-plan.md`, `docs/launch/**`, `docs/research/**`, released
 CHANGELOG sections (including the 3.5.0 `aimm` entry) and `.stversions/**`.
+
+---
+
+## 7. Visual identity
+
+The visual system is documented in **[`docs/design-guide.md`](./design-guide.md)**.
+In brief:
+
+- **Palette:** warm teal `#1C5D5F` / deep teal `#156152` / green `#278968` as
+  the primary brand family; white canvas `#FFFFFF`; neutral tint `#E4F0F1`;
+  navy ink `#283338`; plum `#AE6EC4` and mint `#65B8A2` as decorative accents.
+  Purple, mint, and green are never used as semantic status colors or for small
+  text on white.
+- **Type:** Public Sans for display, UI, and body; STIX Two Text for editorial
+  leads and pull quotes; Space Mono for code, labels, and metadata. All faces
+  are vendored locally under the SIL Open Font License.
+- **Shape & depth:** flat color-blocked bands, hairline borders, no drop
+  shadows, radii limited to 0 / 3px / full-pill actions and tags.
+- **Mark:** a flat five-node M-network; no gradients. `musememory` stays
+  lowercase: `muse` in ink/teal and `memory` in brand green (or mint on teal).
+- **Assets:** the brand/banner/social generator lives in
+  `apps/website/scripts/build-brand-assets.ts`. Both the Astro site and the
+  deployed Pure Blood SSG consume the same tokens and self-hosted fonts.

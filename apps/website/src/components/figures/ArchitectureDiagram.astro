@@ -17,24 +17,24 @@
  *
  * Colour contract: hex values are inlined because an inline SVG cannot read
  * the page's custom properties. They mirror the site tokens
- * (`--bg`, `--line`, `--text`, `--cyan`).
+ * (`--surface-*`, `--border-*`, `--text-*`, `--brand-teal`).
  */
 import claims from "../../../../../claims.json";
 
 /* ── Design tokens ─────────────────────────────────────────────────────── */
-const FONT = "Inter, ui-sans-serif, system-ui, sans-serif";
-const SURFACE_RAISED = "#0c1019";
-const SURFACE_PANEL = "#101624";
-const LINE_STRONG = "rgba(148,163,216,0.3)";
-const TEXT = "#e8ecf8";
-const TEXT_DIM = "#9aa5c3";
-const TEXT_FAINT = "#8791ad";
-const CYAN = "#4fd6e0";
+const FONT = "Public Sans, ui-sans-serif, system-ui, sans-serif";
+const SURFACE_RAISED = "#FFFFFF";
+const SURFACE_PANEL = "#E4F0F1";
+const LINE_STRONG = "rgba(28,93,95,0.30)";
+const TEXT = "#1F2A2E";
+const TEXT_DIM = "#3E4F55";
+const TEXT_FAINT = "#566A70";
+const CYAN = "#1C5D5F";
 
 /** Stroke weight shared by every outline in the figure set. */
 const STROKE = 1.5;
 /** Corner radius shared by every rounded box in the figure set. */
-const RADIUS = 8;
+const RADIUS = 3;
 
 /* ── Geometry ──────────────────────────────────────────────────────────── */
 const VIEW = { w: 720, h: 474 };
@@ -232,7 +232,7 @@ const descId = `architecture-desc-${uid}`;
         y1={leg.fromY}
         x2={leg.toX}
         y2={leg.toY}
-        stroke="rgba(148,163,216,0.45)"
+        stroke="rgba(28,93,95,0.45)"
         stroke-width={STROKE}
         marker-end={`url(#${arrowId})`}
       />
@@ -247,7 +247,7 @@ const descId = `architecture-desc-${uid}`;
       width={MCP.w}
       height={MCP.h}
       rx={RADIUS}
-      fill="rgba(79,214,224,0.1)"
+      fill="rgba(28,93,95,0.10)"
       stroke={CYAN}
       stroke-width={STROKE}
     />
@@ -279,8 +279,8 @@ const descId = `architecture-desc-${uid}`;
     width={BAND.w}
     height={BAND.h}
     rx={RADIUS + 4}
-    fill="rgba(79,214,224,0.03)"
-    stroke="rgba(79,214,224,0.22)"
+    fill="rgba(28,93,95,0.04)"
+    stroke="rgba(28,93,95,0.22)"
     stroke-width={STROKE}
   />
   <text x="44" y="218" fill={TEXT} font-size="12" font-weight="600">
@@ -296,8 +296,8 @@ const descId = `architecture-desc-${uid}`;
       width={PILL.w}
       height={PILL.h}
       rx={RADIUS}
-      fill="rgba(79,214,224,0.12)"
-      stroke="rgba(79,214,224,0.4)"
+      fill="rgba(28,93,95,0.12)"
+      stroke="rgba(28,93,95,0.4)"
       stroke-width={STROKE}
     />
     <text
@@ -392,7 +392,7 @@ const descId = `architecture-desc-${uid}`;
         y1={ENGINE.y + ENGINE.h}
         x2={storeCenter(store)}
         y2={store.y}
-        stroke="rgba(148,163,216,0.45)"
+        stroke="rgba(28,93,95,0.45)"
         stroke-width={STROKE}
         marker-end={`url(#${arrowId})`}
       />

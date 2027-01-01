@@ -50,6 +50,7 @@ Load on demand. Full index (incl. retained-but-inapplicable standards): [Standar
 
 ### 🎨 Brand Identity, UI & Accessibility System
 - 🎨 [Brand & Naming](./docs/brand.md) — **the canonical name** (`musememory`), pronunciation, the keep-list (package, binaries, `.memory/`, `muse_*`, `MUSE_*`), do/don't, and the Meta-Muse rationale.
+- 🎨 [Design Guide](./docs/design-guide.md) — Canonical light-first visual system: palette roles, Public Sans/STIX Two Text/Space Mono typography, flat color-block layout, components, motion, and asset production.
 - 🎨 [Design System & UI Standards](./.agents/brand/design.md) — Token architecture, 7 required UI component states, fluid typography.
 - 📐 [Semantic BEM CSS Conventions](./.agents/brand/bem-conventions.md) — Block-Element-Modifier architecture and shallow depth rules.
 - ♿ [Accessibility (A11y) Baseline](./.agents/brand/a11y.md) — WCAG 2.2 AA mandates, contrast ratios, hit targets, axe-core zero-tolerance.

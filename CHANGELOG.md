@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Brand refresh across the website, Pure Blood SSG, and generated assets:** Introduced the light-first warm-teal design system in `docs/design-guide.md` (white canvas, teal `#1C5D5F`/`#156152`, green `#278968`, purple `#AE6EC4`, mint `#65B8A2`, navy `#283338`, neutral `#E4F0F1`; Public Sans + STIX Two Text + Space Mono; flat color-block bands, hairlines, pill actions, no gradients/glows/shadows). Restyled the Astro site, Pure Blood static site, brand/social/banner assets, favicons, and README GIF generator; added vendored fonts and TTF instances for deterministic rendering.
 ## [4.0.0] - 2026-12-30
 
 ### Added

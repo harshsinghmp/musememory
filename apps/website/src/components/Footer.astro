@@ -85,10 +85,13 @@ const columns = [
 
 <style>
   .footer {
-    border-block-start: 1px solid var(--border-subtle);
-    background: var(--surface-raised);
+    background: var(--brand-teal);
+    color: var(--text-on-band);
     padding-block: var(--space-2xl) var(--space-lg);
   }
+  .footer :focus-visible { outline-color: #FFFFFF; }
+  .footer :global(.brand-word),
+  .footer :global(.brand-word span) { color: #FFFFFF; }
   .footer-grid {
     display: grid;
     grid-template-columns: minmax(0, 1.6fr) repeat(4, minmax(0, 1fr));
@@ -100,13 +103,13 @@ const columns = [
   }
   .footer-logo:hover { text-decoration: none; }
   .footer-brand p {
-    color: var(--text-secondary);
+    color: var(--text-on-band-soft);
     font-size: var(--text-sm);
     margin-block-start: var(--space-sm);
     max-width: 34ch;
   }
   .footer-brand .footer-meta {
-    color: var(--text-tertiary);
+    color: var(--text-on-band-soft);
     font-size: var(--text-2xs);
     font-family: var(--font-mono);
   }
@@ -118,28 +121,32 @@ const columns = [
   .footer-col-title {
     font-size: var(--text-2xs);
     font-weight: 700;
-    letter-spacing: 0.13em;
+    font-family: var(--font-mono);
+    letter-spacing: 0.12em;
     text-transform: uppercase;
-    color: var(--text-tertiary);
+    color: #FFFFFF;
     margin-block-end: var(--space-3xs);
   }
   .footer-col a {
-    color: var(--text-secondary);
+    color: var(--text-on-band-soft);
     font-size: var(--text-sm);
+    min-block-size: 1.75rem;
+    display: inline-flex;
+    align-items: center;
   }
   .footer-col a:hover {
-    color: var(--text-primary);
-    text-decoration: none;
+    color: #FFFFFF;
+    text-decoration: underline;
   }
   .footer-base {
     margin-block-start: var(--space-xl);
     padding-block-start: var(--space-md);
-    border-block-start: 1px solid var(--border-subtle);
+    border-block-start: 1px solid rgb(255 255 255 / 28%);
     display: flex;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--space-xs);
-    color: var(--text-tertiary);
+    color: var(--text-on-band-soft);
     font-size: var(--text-xs);
   }
   @media (max-width: 960px) {

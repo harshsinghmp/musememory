@@ -8,7 +8,7 @@
  *   - the hero primary CTA is visible without scrolling (home)
  *   - exactly one h1 per page, headings in descending order
  *   - mobile nav contract: nav links hidden, CTA still reachable (≤ 760px)
- *   - Inter is applied to body text
+ *   - Public Sans is applied to body text
  *   - zero console errors / page errors
  *
  * Screenshots land in /tmp/muse-visual/ for eyeballing.
@@ -234,7 +234,7 @@ async function reviewPage(
   const isNarrow = vp.w <= 760;
   if (isNarrow && !res.navHidden) add("FAIL", "mobile nav contract broken: .nav-links should be hidden ≤760px");
   if (!res.ctaVisible) add("FAIL", "nav CTA not visible");
-  if (!/Inter/i.test(res.font)) add("WARN", `body font-family lacks Inter: ${res.font.slice(0, 60)}`);
+  if (!/Public Sans/i.test(res.font)) add("WARN", `body font-family lacks Public Sans: ${res.font.slice(0, 60)}`);
   if (path === "/" && res.heroCtaAboveFold === false) add("FAIL", "hero primary CTA not visible without scrolling");
   if (consoleErrors.length) add("WARN", `console errors: ${consoleErrors.slice(0, 2).join(" ~ ").slice(0, 160)}`);
 

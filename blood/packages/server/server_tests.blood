@@ -67,7 +67,7 @@ priv fn run_server_routes_test(root: str) needs { std.sys.Fs, std.sys.Clock, mus
     let ui = route_request(cfg, "GET", "/", .None, .Some("127.0.0.1:7777"), .None, "")
     assert ui.status == 200 && ui.body.contains("musememory Studio") && ui.body.contains("skeleton-line") && ui.body.contains("role=\"dialog\"")
     let css = route_request(cfg, "GET", "/studio.css", .None, .Some("127.0.0.1:7777"), .None, "")
-    assert css.status == 200 && css.content_type.contains("text/css") && css.body.contains("Inter-Fallback") && css.body.contains("@media print")
+    assert css.status == 200 && css.content_type.contains("text/css") && css.body.contains("Public Sans-Fallback") && css.body.contains("@media print")
 
     // 6. Streamable HTTP POST /mcp round-trip
     let mcp_list = route_request(cfg, "POST", "/mcp", .None, .Some("127.0.0.1:7777"), .None, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}")
