@@ -2,7 +2,7 @@
 
 > **Generated file** — produced by `scripts/generate-cli-reference.ts` from `src/cli.ts` and `src/mcp.ts`. Do not hand-edit: regenerate it after any CLI or MCP change (`bun run scripts/generate-cli-reference.ts`).
 
-> **Legacy surface:** this file is generated from the legacy TypeScript/Bun `src/cli.ts` and `src/mcp.ts` (v3.7.1). Pure Blood `v4.1.0` uses a grouped CLI and 12 lean MCP tools; see [`agent-reference.md`](./agent-reference.md) for the current contract. Do not treat the legacy flags below as v4 commands.
+> **Legacy surface:** this file is generated from the legacy TypeScript/Bun `src/cli.ts` and `src/mcp.ts` (v3.7.1). Pure Blood `v4.1.1` uses a grouped CLI and 12 lean MCP tools; see [`agent-reference.md`](./agent-reference.md) for the current contract. Do not treat the legacy flags below as v4 commands.
 
 This is the complete legacy machine-facing surface. For narrative guidance see [`agent-reference.md`](./agent-reference.md); for the human walkthrough see [`user-guide.md`](./user-guide.md).
 

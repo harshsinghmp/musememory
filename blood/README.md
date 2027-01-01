@@ -1,7 +1,7 @@
 # musememory Pure Blood Port (`v4.x.x`)
 
-> **Single source of truth** for the Pure Blood **`v4.1.0`** release (`v4.0.0` landed via PR #668, #670, #671, #672; `v4.0.1` patch via PR #679–#683; `v4.1.0` adds PR #684).
-> Upgraded from **`v3.7.1`** → **`v4.0.0`**; **`v4.1.0`** adds the cited L0 hot cache, partial-word recall, duplicate-title hint, and single-page dark blood website on Blood `0.0.30`. Post-`v4.1.0` hardening tightens hot-cache citations, adds `memory://hot` and Studio Hot Cache, retires the legacy Astro workspace, and adds a Blood CI browser gate.
+> **Single source of truth** for the Pure Blood **`v4.1.1`** release (`v4.0.0` landed via PR #668, #670, #671, #672; `v4.0.1` patch via PR #679–#683; `v4.1.0` shipped PR #684; `v4.1.1` hotfix adds PR #686 hardening).
+> Upgraded from **`v3.7.1`** → **`v4.0.0`**; **`v4.1.0`** added the cited L0 hot cache, partial-word recall, duplicate-title hint, and single-page dark blood website on Blood `0.0.30`. **`v4.1.1`** hardens hot-cache citations, adds multi-word substring fallback, adds `memory://hot` and Studio Hot Cache, retires the legacy Astro workspace, aligns brand/SEO previews, and fixes the release site pipeline.
 > Last verified: **2027-01-01** on **`linux-x64`** with **Blood `0.0.30 (#b47e811c)`** + OpenSSL 3 `libcrypto` (`crypto_shim.c`) *(previous `v4.0.0` release verified 2026-12-30 across `linux-x64`, `linux-arm64`, and `darwin-arm64` on Blood `0.0.26 (#9278c48e)`)*.
 
 ---
@@ -10,7 +10,7 @@
 
 | Decision | Choice | Why |
 | :--- | :--- | :--- |
-| **Version** | **`v4.1.0`** (minor on `v4.0.1`) | Forward-only minor release. Live on [GitHub Releases](https://github.com/harshsinghmp/musememory/releases/tag/v4.1.0) with signed assets. |
+| **Version** | **`v4.1.1`** (hotfix on `v4.1.0`) | Out-of-band production hotfix. Live on [GitHub Releases](https://github.com/harshsinghmp/musememory/releases/tag/v4.1.1) with signed assets. |
 | **Language & runtime** | **Pure Blood + OpenSSL 3 `libcrypto` shim** | Single compiler across core engine, storage, MCP server, CLI, Studio API/UI, website SSG, and Wasm playground; audited OpenSSL 3 `libcrypto` via `crypto_shim.c`. |
 | **Distribution** | **Option A: no-JS-runtime native binary** | No npm launcher, no `optionalDependencies`, no Node or Bun runtime; dynamically links system OpenSSL 3 `libcrypto` and standard system libraries. Shipped via GitHub Releases + [`blood/install.sh`](./install.sh) (`SHA256SUMS` fail-closed + optional Cosign). |
 | **MCP surface** | **12 lean tools, 3 profiles** (from `dev` #667) | `7 RO` + `4 W` + `1 DEST`; profiles `readonly` (7), `core` (11), `full` (12); `openWorldHint: false` on all 12. No legacy 130-tool aliases or 7-profile names. |
@@ -114,7 +114,7 @@ Hot machine state is separated from human/Git views:
 | **Phase 4** | `site` SSG + `wasm/` playground + Studio Dashboard UI | **DONE** — single-page dark blood site (`index.html`, `404.html`, `styles.css`, `llms.txt`, `llms-full.txt`, 5 files) built in **4 ms**; `/musememory/` links verified; zero-cap Wasm playground (`0` lint); Studio UI retains shared `site_stylesheet()` component system (BEM, 7 UI states, anti-FOUC, zero-CLS `Public Sans-Fallback`, SSE pill, CSP `default-src 'self'`). The legacy Astro workspace is retired; fonts and brand assets live under `assets/`, generators under `scripts/`, and the CI `blood` job gates the SSG in Chromium. |
 | **Phase 5** | Option A installer, `v4.*` release workflow, real E2E | **DONE** — `blood/install.sh` `--dry-run` + workflow YAML valid; copied 15 MB `v11` → Blood `v1` E2E passed (`3,927 → 3,927`, `missing_hashes=0`, **11 MB** output, `mask::rw-` preserved, live stdio `search("sqlite")` = **9 hits / `abstained=false`**, `--rollback` clean). |
 
-**Current workspace check (`v4.1.0` + post-release hardening):** `blood check --all-errors` → `ok: check` (all 10 packages) · `blood lint` exit 0 (advice-only findings) · `blood test` → **43/43 native pass** · Single native ELF x86-64 binary (links `libcrypto.so.3`) · Cold start (`--version`) → **2 ms** · Site browser gate → **17/17**.
+**Current workspace check (`v4.1.1`):** `blood check --all-errors` → `ok: check` (all 10 packages) · `blood lint` exit 0 (advice-only findings) · `blood test` → **43/43 native pass** · Single native ELF x86-64 binary (links `libcrypto.so.3`) · Cold start (`--version`) → **2 ms** · Site browser gate → **21/21**.
 
 ---
 
@@ -155,7 +155,7 @@ Run this checklist on every `anomalyco/blood` bump until Blood stabilizes:
   - `std.Tape` property test (`8/8` seeds native): SHA-256 determinism, `constant_time_eq` reflexivity, AES-256-GCM seal/open round-trip, tag-tamper fail-closed, and prompt-fencing bounds.
   - Live Studio HTTP smoke test matching `apps/widget/src-tauri/src/studio.rs` (`studio --port 0`): banner + `/api/health` + `/` pass; `cargo test` **`13/13` pass**.
   - **Cross-UID POSIX ACL soak test (`harsh` + `openbot` `uid=999`, 2026-12-30):** 4 concurrent workers (2 `harsh` + 2 `sudo -u openbot`) ran against a shared POSIX ACL store → **`40/40` writes, `40/40` reads**, `doctor --json` healthy (`memoryCount=41`, `aclDamaged=false`, `aclMask="rwx"`, `audited (OpenSSL 3 libcrypto via FFI)`), `getfacl` intact (`mask::rw-` on `memory.blood.db` and `CURRENT.md`). Caught & fixed 3 real bugs in `store.blood`: hyphenated FTS5 query quoting (`quote_fts_query`), transactional `BEGIN IMMEDIATE` `rebuild_fts`, and bounded `Busy` retry on `open_rw`/`open` + `busy_timeout`-first DDL skip fast path.
-- [x] **Astro workspace retirement (post-`v4.1.0`):** `apps/website/` removed; shared fonts, brand assets, and showreel moved to `assets/`; generators and site QA moved to `scripts/`; `pages.yml` copies fonts from `assets/fonts/`; CI now runs Blood check/lint/test, `site:build`, and `site:qa` (Chromium + axe) instead of the Astro gate.
+- [x] **Astro workspace retirement (`v4.1.1`):** `apps/website/` removed; shared fonts, brand assets, and showreel moved to `assets/`; generators and site QA moved to `scripts/`; `pages.yml` copies fonts from `assets/fonts/`; CI now runs Blood check/lint/test, `site:build`, and `site:qa` (Chromium + axe) instead of the Astro gate.
 - [ ] **P2 (remaining):** Retire legacy TS/Bun artifacts (`src/`, `bin/`, `crates/muse-core`, `bun.lock`, `tests`) **only** after `v4.x` cutover + dogfood soak + explicit principal approval.
 - [ ] **P3:** Evaluate post-1.0 Blood central package registry, audited TLS/crypto, and native Windows runner.
 

@@ -51,7 +51,7 @@ Generated files must be regenerated, never hand-edited:
 - `docs/cli-reference.md`: `bun run scripts/generate-cli-reference.ts`
 - `docs/agent-capabilities.md`: `bun run scripts/generate-agent-matrix.ts`
 
-`docs/cli-reference.md` and `docs/agent-capabilities.md` currently describe the legacy TypeScript/Bun surface. The `v4.1.0` Pure Blood commands are documented in `docs/agent-reference.md`.
+`docs/cli-reference.md` and `docs/agent-capabilities.md` currently describe the legacy TypeScript/Bun surface. The `v4.1.1` Pure Blood commands are documented in `docs/agent-reference.md`.
 
 ## Docs and assets
 

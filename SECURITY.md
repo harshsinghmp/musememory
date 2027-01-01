@@ -10,7 +10,7 @@ musememory stores what an agent is told to remember, so a weakness here is a wea
 | **3.7.x** (legacy TypeScript/Bun package) | Legacy compatibility only; upgrade to `v4.x` for current fixes. |
 | **≤ 3.6** | Unsupported. |
 
-Release `v4.1.0` is published from [GitHub Releases](https://github.com/harshsinghmp/musememory/releases/tag/v4.1.0) as signed native binaries for `linux-x64`, `linux-arm64`, and `darwin-arm64`. Run `musememory --version` for the binary or `memory --version` for the legacy npm package.
+Release `v4.1.1` is published from [GitHub Releases](https://github.com/harshsinghmp/musememory/releases/tag/v4.1.1) as signed native binaries for `linux-x64`, `linux-arm64`, and `darwin-arm64`. Run `musememory --version` for the binary or `memory --version` for the legacy npm package.
 
 ## Reporting a vulnerability
 
