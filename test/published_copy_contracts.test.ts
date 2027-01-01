@@ -89,12 +89,12 @@ describe("Published-copy contracts", () => {
       expect(claims.latency.networkMillis).toBe(300);
     });
 
-    it("the Pure Blood site reads claim-backed facts from SiteClaims", () => {
+    it("the Pure Blood site keeps benchmark facts while avoiding version/tool counts", () => {
       const pages = readFileSync(join(ROOT, "blood/packages/site/pages.blood"), "utf8");
       expect(pages).toContain("claims.blood_cold_start_ms");
-      expect(pages).toContain("claims.mcp_tools");
-      expect(pages).toContain("claims.mcp_profiles");
-      expect(pages).toContain("claims.background_daemons");
+      expect(pages).not.toContain("claims.mcp_tools");
+      expect(pages).not.toContain("claims.mcp_profiles");
+      expect(pages).not.toContain("claims.background_daemons");
     });
 
     it("the site does not hardcode the latency string that SiteClaims owns", () => {

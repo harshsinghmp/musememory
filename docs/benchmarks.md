@@ -19,7 +19,7 @@ Measured on `linux-x86_64` with Blood `0.0.30` and OpenSSL 3 `libcrypto`:
 | Static site build | About 4 ms, 5 files (`index.html`, `404.html`, `styles.css`, `llms.txt`, `llms-full.txt`) | `blood test` site receipt |
 | Wasm playground | 3,116 bytes raw, 1,782 bytes gzipped | `blood/README.md` |
 | Native Blood tests | 43/43 pass, 0 failed | `blood test` on `0.0.30` |
-| Legacy TS/Bun baseline | 2,318 pass, 0 fail, 135,386 assertions across 344 files | `claims.json` and `bun test` |
+| Legacy TS/Bun baseline | 2,318 pass, 0 fail, 135,387 assertions across 344 files | `claims.json` and `bun test` |
 | Background daemons | 0 | architecture invariant |
 
 The `SiteClaims` defaults in `blood/packages/site/layout.blood` mirror `claims.json`; `test/marketing_claims.test.ts` fails if they drift. The site copy interpolates those values instead of restating them as prose.

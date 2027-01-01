@@ -32,7 +32,7 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
           <p>Every new chat starts blank. You repeat the same architecture rules, the agent undoes yesterday's fix, and context compaction wipes out the constraints you just explained. musememory is a persistent memory engine written in Blood that gives coding agents a local store they can read and write over MCP, with cited hot facts and no background daemon.</p>
           <p class="hero-agent"><b>Tell your agent</b><span>Install musememory with <a href="#install">the command below</a> and read <a href="https://github.com/harshsinghmp/musememory/blob/main/docs/agent-reference.md">the agent reference</a>.</span></p>
           <p class="hero-links"><a class="hero-start" href="#install">Install musememory</a><a href="#how">How it works</a><a href="#benchmarks">Benchmarks</a><a href="#questions">Questions</a><a href="$repo">GitHub</a></p>
-          <p class="hero-note">One native binary, no Node or Bun runtime. ${claims.mcp_tools} lean MCP tools, ${claims.mcp_profiles} profiles, ${claims.background_daemons} background daemons, MIT licensed.</p>
+          <p class="hero-note">Native binary with no Node or Bun runtime. Cited hot facts, secret scanning, no background daemons, MIT licensed.</p>
           <p class="hero-note">Pre-release software: Blood is early pre-alpha. Keep a backup before migrating. Release binaries link the system OpenSSL 3 <code>libcrypto</code> library; run <code>musememory doctor --json</code> to inspect schema, ACL, and crypto status.</p>
         </section>
 
@@ -70,7 +70,7 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
             <h2>A small memory that survives the session</h2>
             <p>The pain is not storage. It is re-explaining the same constraints on every turn and discovering too late that an agent ignored one. musememory keeps durable decisions and cited hot facts in the Blood-native SQLite store at <code>.memory/memory.blood.db</code>. Active constraints, preferences, and core notes live beside it as Markdown files (<code>CURRENT.md</code>, <code>USER.md</code>, <code>CORE.md</code>). You can back up the folder, and keep the state files under version control.</p>
             <ul>
-              <li>12 lean MCP tools: 7 read-only, 4 write, and 1 isolated destructive gate, enforced by Blood's effects.</li>
+              <li>Read/write-separated MCP tools with an isolated destructive gate, enforced by Blood's effects.</li>
               <li>Vibeguard blocks credential-shaped values before they reach the SQLite store or the Markdown state files.</li>
               <li>Cited L0 hot facts require valid memory IDs or explicit external anchors such as <code>doc:</code> or <code>file:</code>, support optional TTL, and keep invalidation history.</li>
               <li><code>memory://hot</code> exposes the active facts as a fenced MCP resource, and Studio shows them in a Hot Cache tab.</li>
@@ -108,8 +108,8 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
               <figcaption><b>Less is better.</b> Measured cold start and legacy read-only open on linux-x86_64.</figcaption>
               <ul>
                 <li class="ours"><span class="bench-name">musememory native CLI</span><span class="bench-track"><span class="bench-bar" style="width:0.7%"></span></span><span class="bench-value">${claims.blood_cold_start_ms}</span></li>
-                <li><span class="bench-name">Blood v11 open (15.4 MB)</span><span class="bench-track"><span class="bench-bar" style="width:4.5%"></span></span><span class="bench-value">14.0 ms</span></li>
-                <li><span class="bench-name">TS/Bun cold open (2k)</span><span class="bench-track"><span class="bench-bar" style="width:100%"></span></span><span class="bench-value">310.4 ms</span></li>
+                <li><span class="bench-name">Legacy store open (15.4 MB)</span><span class="bench-track"><span class="bench-bar" style="width:4.5%"></span></span><span class="bench-value">14.0 ms</span></li>
+                <li><span class="bench-name">Legacy cold open (2k)</span><span class="bench-track"><span class="bench-bar" style="width:100%"></span></span><span class="bench-value">310.4 ms</span></li>
               </ul>
             </figure>
             <figure>
@@ -118,14 +118,14 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
                 <li class="ours"><span class="bench-name">Lean full catalog</span><span class="bench-track"><span class="bench-bar" style="width:9.7%"></span></span><span class="bench-value">2,878</span></li>
                 <li class="ours"><span class="bench-name">Lean compact</span><span class="bench-track"><span class="bench-bar" style="width:5.4%"></span></span><span class="bench-value">1,596</span></li>
                 <li class="ours"><span class="bench-name">Lean lazy</span><span class="bench-track"><span class="bench-bar" style="width:2.9%"></span></span><span class="bench-value">866</span></li>
-                <li><span class="bench-name">Legacy 130 flat tools</span><span class="bench-track"><span class="bench-bar" style="width:100%"></span></span><span class="bench-value">29,591</span></li>
+                <li><span class="bench-name">Legacy flat tools</span><span class="bench-track"><span class="bench-bar" style="width:100%"></span></span><span class="bench-value">29,591</span></li>
               </ul>
             </figure>
             <figure>
               <figcaption><b>Less is better.</b> 15.4 MB legacy v11 store migrated to a compact 11.1 MB Blood store with 0 missing hashes.</figcaption>
               <ul>
-                <li class="ours"><span class="bench-name">Pure Blood bsqlite v1</span><span class="bench-track"><span class="bench-bar" style="width:72%"></span></span><span class="bench-value">11.1 MB</span></li>
-                <li><span class="bench-name">Legacy v11 store</span><span class="bench-track"><span class="bench-bar" style="width:100%"></span></span><span class="bench-value">15.4 MB</span></li>
+                <li class="ours"><span class="bench-name">Pure Blood store</span><span class="bench-track"><span class="bench-bar" style="width:72%"></span></span><span class="bench-value">11.1 MB</span></li>
+                <li><span class="bench-name">Legacy store</span><span class="bench-track"><span class="bench-bar" style="width:100%"></span></span><span class="bench-value">15.4 MB</span></li>
               </ul>
             </figure>
           </div>
@@ -150,14 +150,12 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
         <section class="split" id="install">
           <div>
             <h2>Try it without an API key</h2>
-            <p>One binary installs the engine, CLI, MCP server, Studio, and static-site builder. Run <code>musememory doctor --json</code> to verify schema, ACL mask, and crypto backend; <code>musememory mcp</code> speaks JSON-RPC over stdio. The <code>upgrade</code> command migrates a legacy v3.7.1 store with a backup, parity check, and rollback.</p>
+            <p>One binary installs the engine, CLI, MCP server, Studio, and static-site builder. Run <code>musememory doctor --json</code> to verify schema, ACL mask, and crypto backend; <code>musememory mcp</code> speaks JSON-RPC over stdio. The <code>upgrade</code> command migrates a legacy store with a backup, parity check, and rollback.</p>
             <p><a href="$repo/blob/main/blood/install.sh">Read the installer</a> · <a href="$repo/blob/main/docs/agent-reference.md">Agent reference</a></p>
           </div>
           <figure class="panel term-panel">
             <pre class="code" tabindex="0"><code><span class="prompt">&#36;</span> curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh | sh
     Installed musememory (linux-x64) to ~/.local/bin/musememory
-    <span class="prompt">&#36;</span> musememory --version
-    musememory v${claims.version} (blood ${claims.blood_version}, schema v1/1001, ${claims.mcp_tools} lean tools, ${claims.mcp_profiles} profiles)
     <span class="prompt">&#36;</span> musememory doctor --json
     {"engine":"blood","healthy":true,"store":".memory","storeExists":true,"dbPath":".memory/memory.blood.db","schemaVersion":1001,"memoryCount":1,"aclDamaged":false,"aclMask":"rwx","cryptoAudit":"audited (OpenSSL 3 libcrypto via FFI)","profileNotice":null}</code></pre>
           </figure>
@@ -168,7 +166,7 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
           <ul>
             <li><a href="$repo/blob/main/README.md"><b>Guide</b><span>From an empty folder to a memory your agent uses every session.</span></a></li>
             <li><a href="$repo/blob/main/docs/agent-reference.md"><b>Agent reference</b><span>Every tool, action, profile, and session protocol, in one page.</span></a></li>
-            <li><a href="$repo/blob/main/docs/cli-reference.md"><b>Legacy CLI reference</b><span>Generated v3.7.1 command and MCP surface. The v4 grouped commands live in the agent reference.</span></a></li>
+            <li><a href="$repo/blob/main/docs/cli-reference.md"><b>Legacy CLI reference</b><span>Generated legacy command and MCP surface. Current grouped commands live in the agent reference.</span></a></li>
             <li><a href="$repo/blob/main/blood/README.md"><b>Pure Blood port</b><span>Architecture, typed effects, ACL safety, and verified Blood receipts.</span></a></li>
           </ul>
         </section>
@@ -185,7 +183,7 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
           </div>
           <div>
             <h3>Where is my data stored?</h3>
-            <p>In <code>.memory/</code> inside the project: SQLite store <code>memory.blood.db</code> for memories and hot facts, Markdown state files (<code>CURRENT.md</code>, <code>USER.md</code>, <code>CORE.md</code>), and <code>audit.jsonl</code>. Blood v4 does not read a separate global store; hot-cache scopes are logical rows in the same database. Back up the folder; keep the Markdown state files under version control.</p>
+            <p>In <code>.memory/</code> inside the project: SQLite store <code>memory.blood.db</code> for memories and hot facts, Markdown state files (<code>CURRENT.md</code>, <code>USER.md</code>, <code>CORE.md</code>), and <code>audit.jsonl</code>. Blood does not read a separate global store; hot-cache scopes are logical rows in the same database. Back up the folder; keep the Markdown state files under version control.</p>
           </div>
           <div>
             <h3>Does it work with my agent?</h3>
@@ -197,7 +195,7 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
           </div>
           <div>
             <h3>What if a note becomes wrong?</h3>
-            <p>Nothing is silently overwritten. Memory moves through an explicit 7-state lifecycle, candidate, confirmed, superseded, stale, rejected, conflicted, and archived, and archived entries can be restored to candidate.</p>
+            <p>Nothing is silently overwritten. Memory moves through an explicit lifecycle: candidate, confirmed, superseded, stale, rejected, conflicted, and archived. Archived entries can be restored to candidate.</p>
           </div>
           <div>
             <h3>What is the hot cache?</h3>
@@ -205,7 +203,7 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
           </div>
           <div>
             <h3>Is it really local?</h3>
-            <p>Yes. One native binary, zero background services, and <code>openWorldHint: false</code> on every MCP tool. The installer and MCP server never require Node, Bun, or npm at runtime; release binaries link the system OpenSSL 3 <code>libcrypto</code> library.</p>
+            <p>Yes. Native binary, no background services, and <code>openWorldHint: false</code> on every MCP tool. The installer and MCP server never require Node, Bun, or npm at runtime; release binaries link the system OpenSSL 3 <code>libcrypto</code> library.</p>
           </div>
         </section>
     """
@@ -255,14 +253,13 @@ pub fn render_llms_txt(claims: SiteClaims) -> str {
     """
     # musememory
 
-    > Local-first memory for AI coding agents, built as a single Pure Blood binary (blood ${claims.blood_version}).
+    > Local-first memory for AI coding agents, built as a Pure Blood native binary.
 
-    - Version: v${claims.version} (Pure Blood native binary)
-    - MCP tools: ${claims.mcp_tools} read/write-separated (7 RO, 4 W, 1 DEST)
-    - Profiles: ${claims.mcp_profiles} (readonly, core, full)
-    - Background daemons: ${claims.background_daemons}
-    - Distribution: single native binary, no Node/Bun runtime; links OpenSSL 3 libcrypto (${claims.blood_cold_start_ms} cold start)
-    - Migration: musememory upgrade migrates a legacy v3.7.1 store with backup, parity check, and rollback
+    - Distribution: single native binary, no Node/Bun runtime; links OpenSSL 3 libcrypto
+    - MCP surface: read/write-separated tools (read-only, write, isolated destructive) across readonly, core, and full profiles
+    - Storage: local SQLite memory store with Markdown state files
+    - Background daemons: none
+    - Migration: musememory upgrade migrates a legacy store with backup, parity check, and rollback
 
     ## Routes
     - $base/ (single-page site: guide, benchmarks, installer, questions)
@@ -275,11 +272,11 @@ pub fn render_llms_txt(claims: SiteClaims) -> str {
 pub fn render_llms_full_txt(claims: SiteClaims) -> str {
     let out = std.bytes.Bytes.new()
     out.push_str(render_llms_txt(claims))
-    out.push_str("\n## Lean 12 Tools\n")
+    out.push_str("\n## Lean Tools\n")
     for spec in muse.core.lean_tools() {
         out.push_str("- ${spec.name}: ${spec.summary}\n")
     }
-    out.push_str("\n## Supported Agents (${claims.agent_platforms})\n")
+    out.push_str("\n## Supported Agents\n")
     for id in site_agent_ids() {
         out.push_str("- $id\n")
     }

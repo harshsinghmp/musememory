@@ -122,9 +122,9 @@ describe("Published-claim integrity", () => {
       expect(text).not.toMatch(/\b\d+\+?\s+(?:coding\s+)?(?:agents?|platforms?)\b/i);
     });
 
-    it("the README states the verified import-format count", () => {
+    it("the README keeps import-format counts out of outward copy", () => {
       const text = readFileSync(join(ROOT, "README.md"), "utf8");
-      expect(text).toContain(`${claims.migratorProviders} Engines`);
+      expect(text).not.toMatch(/\b\d+\s+Engines\b/i);
     });
 
     it("the README test badge matches the claims manifest", () => {
@@ -156,23 +156,24 @@ describe("Published-claim integrity", () => {
       expect(layout).toContain(`pub background_daemons: u64 = ${claims.backgroundDaemons}`);
     });
 
-    it("the Pure Blood site renders counts from SiteClaims, not literal prose", () => {
+    it("the Pure Blood site avoids version and tool-count copy", () => {
       const pages = readFileSync(join(ROOT, "blood/packages/site/pages.blood"), "utf8");
-      expect(pages).toContain("claims.mcp_tools");
-      expect(pages).toContain("claims.mcp_profiles");
-      expect(pages).toContain("claims.background_daemons");
-      expect(pages).toContain("claims.version");
-      expect(pages).toContain("claims.blood_version");
+      expect(pages).not.toContain("claims.mcp_tools");
+      expect(pages).not.toContain("claims.mcp_profiles");
+      expect(pages).not.toContain("claims.background_daemons");
+      expect(pages).not.toContain("claims.version");
+      expect(pages).not.toContain("claims.blood_version");
       expect(pages).toContain("claims.blood_cold_start_ms");
     });
 
-    it("the site's version display comes from SiteClaims, not hand-typed strings", () => {
+    it("the site shell omits version suffixes and reads timeless metadata", () => {
       const layout = readFileSync(join(ROOT, "blood/packages/site/layout.blood"), "utf8");
-      expect(layout).toContain("let ver = claims.version");
-      expect(layout).toContain("v$ver");
-      expect(layout).not.toContain('softwareVersion: "3.');
+      expect(layout).not.toContain("v$ver");
+      expect(layout).not.toContain("site-version");
+      expect(layout).toContain("og:image");
+      expect(layout).toContain("application/ld+json");
       const pages = readFileSync(join(ROOT, "blood/packages/site/pages.blood"), "utf8");
-      expect(pages).toContain("v${claims.version}");
+      expect(pages).not.toContain("v${claims.version}");
     });
   });
 

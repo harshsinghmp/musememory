@@ -14,10 +14,12 @@ test "site: single page renders the dark blood editorial landing with anchors an
     assert idx.contains("memory://hot")
     assert idx.contains("doc:staging-runbook")
     assert idx.contains("Hot Cache")
-    assert idx.contains("legacy v3.7.1 store")
+    assert idx.contains("migrates a legacy store")
     assert idx.contains("Vibeguard blocked write")
-    assert idx.contains("musememory v4.1.0")
-    assert idx.contains("musememory v4.1.0 (blood 0.0.30, schema v1/1001, 12 lean tools, 3 profiles)")
+    assert idx.contains("local-first memory for AI coding agents")
+    assert !idx.contains("v4.1.0")
+    assert !idx.contains("lean MCP tools,")
+    assert !idx.contains("12 lean")
     assert idx.contains("href=\"/musememory/llms.txt\"")
     assert idx.contains("href=\"/musememory/llms-full.txt\"")
     assert idx.contains("property=\"og:image\" content=\"https://harshsinghmp.github.io/musememory/og.png\"")
@@ -66,7 +68,7 @@ test "site: 404 page is noindex and keeps the shared shell" {
     assert nf.contains("name=\"robots\" content=\"noindex,follow\"")
 }
 
-test "site: llms-full.txt lists all 12 lean tools and 52 agents" {
+test "site: llms-full.txt lists lean tools and supported agents" {
     let claims = SiteClaims {}
     let full = render_llms_full_txt(claims)
     assert full.contains("memory_context")

@@ -98,10 +98,8 @@ jobs:
 
       - name: Build static site and Wasm playground
         run: |
-          cd blood
-          blood build --release -o /tmp/musememory-blood packages/cli
-          /tmp/musememory-blood site build --out ../release-site
-          cd wasm
+          bash scripts/build-site.sh release-site
+          cd blood/wasm
           blood build --target wasm32-unknown-unknown --release --opt z --emit cdylib -o ../../release-site/playground.wasm
 
       - name: Upload site artifact
