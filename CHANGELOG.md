@@ -14,12 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.1] - 2027-01-01
+
 ### Changed
 - **Brand refresh across the website, Pure Blood SSG, and generated assets:** Introduced the light-first warm-teal design system in `docs/design-guide.md` (white canvas, teal `#1C5D5F`/`#156152`, green `#278968`, purple `#AE6EC4`, mint `#65B8A2`, navy `#283338`, neutral `#E4F0F1`; Public Sans + STIX Two Text + Space Mono; flat color-block bands, hairlines, pill actions, no gradients/glows/shadows). Restyled the Astro site, Pure Blood static site, brand/social/banner assets, favicons, and README GIF generator; added vendored fonts and TTF instances for deterministic rendering.
 - **Blood toolchain upgraded from `0.0.26` to `0.0.30` (`blood/workspace.blood`, `blood/package.lock`, CI pins):** Refreshed all 9 Blood package dependencies (`bsqlite`, `msgpack`, `jsonrpc`, `mcp`, `html`, `http`, `schedule`, `tls`, `tls.io`) to `v0.0.30` (`c28f09053cb2`), added `source: .Blood` to workspace grants and `.Random` to `bsqlite` capabilities, and updated `mcp.Tool.Result.structured` (`obj.into_value()`). `blood rewrite` from `0.0.26` to `0.0.30` reported `0 files would change`; `blood check --all-errors`, `blood lint` (0 warnings/errors), and `blood test` (`37/37`) pass on `0.0.30`. Verified `linux-x64` 4-process first-create WAL (`40/40` writes, `40/40` reads, `80/80` `structuredContent`), `SIGKILL` recovery, `v11` → `v1` migration + `--rollback`, and `studio --port 0` HTTP smoke; updated workflow pins, version strings, Wasm card (`3,116 B` raw / `1,782 B gz`), and `blood/README.md`.
 
 ### Fixed
 - **MCP ext RPC JSON whitespace parsing and first-create WAL concurrency (`blood/packages/mcp/resources_prompts.blood`, `blood/packages/storage/store.blood`):** `resources/read` and `prompts/get` now parse pretty-printed JSON (`"uri": "memory://stats"`, `"name": "audit"`) via a whitespace-aware field extractor instead of requiring compact `"key":"value"` fragments. `open_native_rw_db` now retries `bsqlite.Error.Busy` around initial WAL/schema creation so concurrent first opens against a nonexistent DB no longer fail with `database is locked`. Added regression tests in `mcp_tests.blood`; verified `4`-process first-create soak (`40/40` writes, `40/40` reads, `80/80` `structuredContent`) plus pretty-printed `resources/read` on Blood `0.0.30`.
+
+**Full Changelog**: https://github.com/harshsinghmp/musememory/compare/v4.0.0...v4.0.1
 
 ## [4.0.0] - 2026-12-30
 
