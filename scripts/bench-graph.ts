@@ -43,7 +43,6 @@
 import { readdirSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { pathToFileURL } from "node:url";
 import { openStore, propose, link, list, type Store } from "../src/store.ts";
 import { startUiServer } from "../src/ui.ts";
 
@@ -92,21 +91,7 @@ async function loadPlaywright(): Promise<Playwright> {
   try {
     return (await import("playwright-core")) as Playwright;
   } catch {
-    const local = join(
-      import.meta.dir,
-      "..",
-      "apps",
-      "website",
-      "node_modules",
-      "playwright-core",
-      "index.mjs",
-    );
-    if (!existsSync(local)) {
-      throw new Error(
-        "playwright-core not found (tried the bare specifier and apps/website/node_modules)",
-      );
-    }
-    return (await import(pathToFileURL(local).href)) as Playwright;
+    throw new Error("playwright-core not found — run `bun install` before bench:graph");
   }
 }
 

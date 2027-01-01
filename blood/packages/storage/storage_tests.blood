@@ -285,6 +285,9 @@ priv fn run_substring_and_same_title(db_path: str)
         assert search_fts(mut db, "migr", 5)?.len() == 0
         let sub = search_substring(mut db, "migr", 5)?
         assert sub.len() == 1 && sub[0].id == "m_partial"
+        assert search_substring(mut db, "migration releases", 5)?.len() == 1
+        assert memory_reference_exists(mut db, "m_partial")?
+        assert !memory_reference_exists(mut db, "m_missing")?
         assert search_fts(mut db, "Deleted", 5)?.len() == 0
         assert search_substring(mut db, "Deleted", 5)?.len() == 0
 

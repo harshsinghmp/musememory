@@ -9,21 +9,13 @@ import { SECRET_RULES } from "../src/secrets.ts";
 import { MCP_TOOL_CATALOG } from "../src/mcp/catalog.ts";
 
 /**
- * T-NEW: Published-claim integrity.
+ * Published-claim integrity.
  *
- * The website once advertised "80+ coding agents", "45+ credential shapes" and
- * "69 tools across 6 profiles". Reality was 52 agents, 8 credential rule
- * families and 112 tools across 7 profiles — and nothing failed, because every
- * number was hand-typed into prose in five different files.
- *
- * This test closes that hole:
- *   1. `claims.json` must equal a live re-derivation from `src/`.
- *   2. The generated MCP tool matrix must list only real, registered tools.
- *   3. The README and the website must not contain a superseded number.
- *
- * The numbers in prose are still hand-typed (a README cannot import JSON and
- * still render on npmjs.com), so the third rule is what actually guards the
- * prose: any stale figure fails the build.
+ * The website once advertised stale numbers and nothing failed because every
+ * figure was hand-typed in prose. This suite keeps the countable claims tied to
+ * source: `claims.json` must equal a live re-derivation, the generated MCP
+ * matrix must list exactly the registered tools, and the README plus the Pure
+ * Blood site source must not publish superseded figures.
  */
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, "..");
@@ -91,9 +83,9 @@ describe("Published-claim integrity", () => {
   describe("published prose contains no superseded figures", () => {
     const proseFiles = [
       "README.md",
-      "apps/website/src/pages/index.astro",
-      "apps/website/src/pages/docs.astro",
-      "apps/website/src/pages/compare.astro",
+      "llms.txt",
+      "blood/packages/site/pages.blood",
+      "blood/packages/site/layout.blood",
     ];
 
     // Each entry is a figure that was published and is now wrong, with the
@@ -102,8 +94,8 @@ describe("Published-claim integrity", () => {
       { pattern: /80\+\s+(?:AI\s+)?tools\b/i, because: "there are 52 agent platforms, not 80+" },
       { pattern: /80\+\s+platforms/i, because: "there are 52 agent platforms, not 80+" },
       { pattern: /45\+\s+credential/i, because: "there are 8 credential rule families, not 45+" },
-      { pattern: /\b69\s+tools\b/i, because: "there are 112 MCP tools, not 69" },
-      { pattern: /\b61\s+Tools\b/i, because: "there are 112 MCP tools, not 61" },
+      { pattern: /\b69\s+tools\b/i, because: "there are 12 lean MCP tools, not 69" },
+      { pattern: /\b61\s+Tools\b/i, because: "there are 12 lean MCP tools, not 61" },
       { pattern: /6\s+task[- ]focused\s+profiles/i, because: "there are 3 lean profiles (readonly, core, full)" },
       { pattern: /7\s+task[- ]focused\s+profiles/i, because: "there are 3 lean profiles (readonly, core, full)" },
       { pattern: /\b29\s+(?:external\s+)?memory\s+(?:formats?|engines?)/i, because: "there are 30 import formats, not 29" },
@@ -130,15 +122,12 @@ describe("Published-claim integrity", () => {
       expect(text).not.toMatch(/\b\d+\+?\s+(?:coding\s+)?(?:agents?|platforms?)\b/i);
     });
 
-    it("the README states the verified import-format count", () => {
+    it("the README keeps import-format counts out of outward copy", () => {
       const text = readFileSync(join(ROOT, "README.md"), "utf8");
-      expect(text).toContain(`${claims.migratorProviders} Engines`);
+      expect(text).not.toMatch(/\b\d+\s+Engines\b/i);
     });
 
     it("the README test badge matches the claims manifest", () => {
-      // The badge said 1645 while claims.json published 1709: nothing compared
-      // them, because the checkbox is hand-typed. A published count that no
-      // gate reads drifts the moment a test is added.
       const text = readFileSync(join(ROOT, "README.md"), "utf8");
       const badge = text.match(/badge\/Tests-(\d+)%20Passed/);
       expect(badge).not.toBeNull();
@@ -154,57 +143,41 @@ describe("Published-claim integrity", () => {
       expect(Number(quickstart![3])).toBe(claims.tests.files);
     });
 
-    it("the website reads its counts from the claims manifest, not from prose", () => {
-      // The site interpolates from `claims.json`, so the assertion is that
-      // the binding is used — a hardcoded number in the page would drift the
-      // moment the manifest is regenerated.
-      const docs = readFileSync(join(ROOT, "apps/website/src/pages/docs.astro"), "utf8");
-      expect(docs).toContain('import claims from "../../../../claims.json"');
-      expect(docs).toContain("${claims.mcpTools} tools total");
-      expect(docs).toContain("${claims.mcpProfiles} task-focused profiles");
-
-      const index = readFileSync(join(ROOT, "apps/website/src/pages/index.astro"), "utf8");
-      expect(index).toContain('import claims from "../../../../claims.json"');
-      expect(index).toContain("claims.migratorProviders");
-      expect(index).toContain("claims.mcpTools");
-      expect(index).toContain("claims.tests.count");
-      expect(index).toContain("claims.latency.recallMillis");
-      // The agent count is published on the landing page and in the layout's
-      // default description, but ONLY from the manifest. What is banned is a
-      // hand-typed count — the layout used to say "80+ platforms wired" while
-      // the registry held 52 — not the number itself, which is a fact about
-      // the code and therefore belongs to claims.json.
-      const layout = readFileSync(join(ROOT, "apps/website/src/layouts/Base.astro"), "utf8");
-      expect([index, layout].every((src) => src.includes("claims.agentPlatforms"))).toBe(true);
-      expect(index).not.toContain("claims.credentialRuleFamilies");
+    it("the Pure Blood site's SiteClaims mirror claims.json", () => {
+      // The deployed site is compiled Blood with no JSON import, so its
+      // `SiteClaims` defaults are the reviewed copy of claims.json. This test
+      // is the drift gate between the two.
+      const layout = readFileSync(join(ROOT, "blood/packages/site/layout.blood"), "utf8");
+      expect(layout).toContain(`pub version: str = "${claims.version}"`);
+      expect(layout).toContain(`pub mcp_tools: u64 = ${claims.mcpTools}`);
+      expect(layout).toContain(`pub mcp_profiles: u64 = ${claims.mcpProfiles}`);
+      expect(layout).toContain(`pub agent_platforms: u64 = ${claims.agentPlatforms}`);
+      expect(layout).toContain(`pub credential_rules: u64 = ${claims.credentialRuleFamilies}`);
+      expect(layout).toContain(`pub background_daemons: u64 = ${claims.backgroundDaemons}`);
     });
 
-    it("the site's version display comes from the manifest, not from prose", () => {
-      // The version appears in the hero kicker, the footer, the Open Graph
-      // softwareVersion and the comparison note. A release bump that misses
-      // one of them leaves the site advertising a version that is not
-      // published — so all four read from claims.json.
-      const index = readFileSync(join(ROOT, "apps/website/src/pages/index.astro"), "utf8");
-      expect(index).toContain("softwareVersion: claims.version");
-      expect(index).toContain("v{claims.version}");
-      expect(index).not.toContain('softwareVersion: "3.');
+    it("the Pure Blood site avoids version and tool-count copy", () => {
+      const pages = readFileSync(join(ROOT, "blood/packages/site/pages.blood"), "utf8");
+      expect(pages).not.toContain("claims.mcp_tools");
+      expect(pages).not.toContain("claims.mcp_profiles");
+      expect(pages).not.toContain("claims.background_daemons");
+      expect(pages).not.toContain("claims.version");
+      expect(pages).not.toContain("claims.blood_version");
+      expect(pages).toContain("claims.blood_cold_start_ms");
+    });
 
-      const footer = readFileSync(join(ROOT, "apps/website/src/components/Footer.astro"), "utf8");
-      expect(footer).toContain("v{claims.version}");
-
-      const compare = readFileSync(join(ROOT, "apps/website/src/pages/compare.astro"), "utf8");
-      expect(compare).toContain("musememory row reflects v{claims.version}");
+    it("the site shell omits version suffixes and reads timeless metadata", () => {
+      const layout = readFileSync(join(ROOT, "blood/packages/site/layout.blood"), "utf8");
+      expect(layout).not.toContain("v$ver");
+      expect(layout).not.toContain("site-version");
+      expect(layout).toContain("og:image");
+      expect(layout).toContain("application/ld+json");
+      const pages = readFileSync(join(ROOT, "blood/packages/site/pages.blood"), "utf8");
+      expect(pages).not.toContain("v${claims.version}");
     });
   });
 
   describe("agent-facing docs name only real tools", () => {
-    // .agents/context/product.md is the file an agent is most likely to read
-    // to learn the tool surface. It listed six tool names that do not exist
-    // (memory_capture_negative, memory_promote_scope, profile_list,
-    // memory_search, memory_propose, memory_conflicts) — a hallucination
-    // generator for any agent that trusted it.
-    // `.agents/context/product.md` is local-only history guarded by CI
-    // `agent-context-guard`; keep this check on shipped `docs/agent-reference.md`.
     const agentDocs = ["docs/agent-reference.md"];
 
     for (const file of agentDocs) {

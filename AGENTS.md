@@ -56,7 +56,7 @@ Load on demand. Full index (incl. retained-but-inapplicable standards): [Standar
 - ♿ [Accessibility (A11y) Baseline](./.agents/brand/a11y.md) — WCAG 2.2 AA mandates, contrast ratios, hit targets, axe-core zero-tolerance.
 - 👁️ [Visual Inspection](./.agents/standards/visual-inspection.md) — Rendered-output checks for UI work; screenshots live in `.agents/brand/screenshots/`.
 - 📸 [Reference Screenshots & Mocks](./.agents/brand/screenshots/README.md) — UI screenshots, wireframes, design snapshots.
-- 🌐 [Astro Frontend Standards](./.agents/standards/frontend-astro.md) — `apps/website` stack, the `/musememory` base-path rule, generated assets, a11y/visual gates.
+- 🌐 Pure Blood site standards: `blood/packages/site/` (`/musememory` base path, 5-file SSG), shared assets in `assets/`, browser gate `scripts/site-qa.ts`; the legacy Astro workspace is retired.
 
 ### 📖 Durable musememory Context
 - 📖 [Context Map](./.agents/context/index.md) · 📦 [Product Scope](./.agents/context/product.md) — MCP tool matrix, 7 profiles, CLI surface, trust gates.

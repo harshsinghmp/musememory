@@ -74,6 +74,10 @@ jobs:
       - name: Documentation link integrity
         # Catches dead relative links and machine-specific file:/// URLs.
         run: bun run scripts/check-doc-links.ts
+      - name: Attribution ledger is clean
+        # The single-ledger rule keeps competitor names and copied-source
+        # attribution phrases in docs/research/musememory-comparison.html only.
+        run: bun run attribution:check
       - name: Changelog covers behavioural commits
         # v3.3.0 shipped to npm with no changelog section, and the R31
         # observation merge plus the D7/D4 fixes later landed under an empty
@@ -86,15 +90,6 @@ jobs:
         # Caught here rather than at deploy, so a stale render never reaches
         # production in the first place.
         run: bun run scripts/showreel-hash.ts --check
-      - name: Website release gate
-        # The qa-launch gate, executed: critical paths, keyboard-only path,
-        # 200% zoom reflow, the no-JavaScript first frame, animation
-        # performance, the placeholder sweep, the payload budget and a
-        # second rendering engine.
-        run: |
-          bunx playwright-core install chromium-headless-shell firefox
-          bun run site:build
-          bun run site:qa
       - name: Build
         # The bundle the release assets describe. `--external sqlite-vec` is
         # why the BOM has to ask the native module for its own path below:
@@ -190,6 +185,48 @@ jobs:
             exit 1
           fi
           echo "OK: no .agents/ changes in this commit set."
+
+  # Pure Blood native surface: compile/lint/test the Blood compiler packages,
+  # build the single-page SSG, and exercise it in a real browser under the
+  # /musememory base path. This replaces the retired Astro release gate.
+  blood:
+    name: Pure Blood site & tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install OpenSSL 3 development libraries
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev
+      - name: Install pinned Blood toolchain (0.0.30)
+        env:
+          BLOOD_TAG: "0.0.30"
+        run: |
+          curl -fsSL "https://blood-lang.org/install.sh" -o /tmp/blood-install.sh
+          sh /tmp/blood-install.sh
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood toolchain install "${BLOOD_TAG}"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: latest
+      - name: Install JS QA dependencies
+        run: bun install --frozen-lockfile
+      - name: Blood check, lint and tests
+        run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          cd blood
+          blood check --all-errors
+          blood lint
+          blood test
+      - name: Build Pure Blood SSG
+        run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          bun run site:build
+      - name: Install Chromium headless shell
+        run: bunx playwright-core install chromium-headless-shell
+      - name: Pure Blood site browser gate
+        run: bun run site:qa
 
   # Compiler platform matrix. TypeScript 7 ships native binaries per OS/arch;
   # the ubuntu test job cannot prove macOS or Windows. This job runs only the

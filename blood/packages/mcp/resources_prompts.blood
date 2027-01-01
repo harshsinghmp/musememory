@@ -6,7 +6,8 @@ pub fn resource_uris() -> Vec<(str, str, str)> {
         ("memory://current", "Active project constraints and handoff state (CURRENT.md)", "text/markdown"),
         ("memory://user", "Operator preferences and coding style (USER.md)", "text/markdown"),
         ("memory://core", "Core project invariants (CORE.md)", "text/markdown"),
-        ("memory://stats", "Store lifecycle counts and crypto audit status", "application/json"),
+        ("memory://hot", "Active cited L0 hot-cache facts (fenced JSON)", "text/markdown"),
+        ("memory://stats", "Health snapshot: store, memory count, schema version, and crypto audit status", "application/json"),
     ]
 }
 
@@ -34,6 +35,35 @@ pub fn handle_resources_read(ctx: ServerContext, id_json: str, uri: str) -> str
     }
     if uri == "memory://core" {
         let body = muse.security.fence_untrusted("CORE.md", read_text_if_exists(std.path.join(mem_dir, "CORE.md")))
+        return "{\"jsonrpc\":\"2.0\",\"id\":$id_json,\"result\":{\"contents\":[{\"uri\":${std.json.encode(uri)},\"mimeType\":\"text/markdown\",\"text\":${std.json.encode(body)}}]}}"
+    }
+    if uri == "memory://hot" {
+        let entries_json: Vec<str> = []
+        let .Some(db_path) = resolve_read_db_path(ctx.project_dir) else {
+            let body = muse.security.fence_untrusted("hot_cache", "{\"entries\":[],\"count\":0}")
+            return "{\"jsonrpc\":\"2.0\",\"id\":$id_json,\"result\":{\"contents\":[{\"uri\":${std.json.encode(uri)},\"mimeType\":\"text/markdown\",\"text\":${std.json.encode(body)}}]}}"
+        }
+        let db = match try muse.storage.open_ro_db(db_path) {
+            .Ok(d) => d,
+            .Err(_) => return "{\"jsonrpc\":\"2.0\",\"id\":$id_json,\"error\":{\"code\":-32002,\"message\":\"Unable to open store for hot cache\"}}",
+        }
+        let now_ms = muse.storage.now_epoch_ms()
+        let hot_res = try muse.storage.list_hot_cache(mut db, "", "", "", now_ms, 50)
+        db.close()
+        let entries = match hot_res {
+            .Ok(items) => items,
+            .Err(_) => [],
+        }
+        for e in entries {
+            let refs_j = if e.refs_json.is_empty() { "[]" } else { e.refs_json.clone() }
+            let exp_j = match e.expires_at {
+                .Some(x) => "$x",
+                .None => "null",
+            }
+            entries_json.push("{\"scope\":${std.json.encode(e.scope)},\"key\":${std.json.encode(e.key)},\"value\":${std.json.encode(e.value)},\"refs\":$refs_j,\"source\":${std.json.encode(e.source)},\"expiresAt\":$exp_j}")
+        }
+        let raw_json = "{\"entries\":[${std.text.join(entries_json, ",")}],\"count\":${entries_json.len()}}"
+        let body = muse.security.fence_untrusted("hot_cache", raw_json)
         return "{\"jsonrpc\":\"2.0\",\"id\":$id_json,\"result\":{\"contents\":[{\"uri\":${std.json.encode(uri)},\"mimeType\":\"text/markdown\",\"text\":${std.json.encode(body)}}]}}"
     }
     if uri == "memory://stats" {

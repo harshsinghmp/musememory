@@ -777,7 +777,7 @@ function regenerateDocs(json: BenchmarkJson): void {
   // Keep the raw report next to the docs so the link above resolves.
   if (!existsSync(BENCH_DIR)) mkdirSync(BENCH_DIR, { recursive: true });
   writeFileSync(join(BENCH_DIR, `${json.date}.json`), measureJson(json), "utf8");
-  // Stable copy for the website page; Astro imports it at build time, so the
+  // Stable copy for the docs and site; generated markdown carries it directly, so the
   // published benchmark cannot drift from the committed report.
   const siteData = join(ROOT, "apps", "website", "src", "data", "latest-benchmark.json");
   mkdirSync(dirname(siteData), { recursive: true });

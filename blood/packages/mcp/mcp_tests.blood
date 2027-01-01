@@ -231,16 +231,30 @@ priv fn run_memory_evolution_features(root: str)
     let set_res = dispatch_tool_call(
         ctx,
         "memory_state_write",
-        "{\"action\":\"cache_set\",\"key\":\"deploy.port\",\"value\":\"staging runs on 8123\",\"refs\":[\"mem_ref_1\"],\"scope\":\"project\",\"ttl_seconds\":3600}",
+        "{\"action\":\"cache_set\",\"key\":\"deploy.port\",\"value\":\"staging runs on 8123\",\"refs\":[\"doc:staging-runbook\"],\"scope\":\"project\",\"ttl_seconds\":3600}",
     )
     assert !set_res.is_error()
     assert result_text(set_res).contains("Pinned hot fact")
-    assert result_structured_text(set_res).contains("\"refs\":[\"mem_ref_1\"]")
+    assert result_structured_text(set_res).contains("\"refs\":[\"doc:staging-runbook\"]")
 
     let get_res = dispatch_tool_call(ctx, "memory_state_read", "{\"action\":\"cache_get\",\"key\":\"deploy.port\"}")
     assert !get_res.is_error()
     assert result_structured_text(get_res).contains("staging runs on 8123")
-    assert result_structured_text(get_res).contains("\"refs\":[\"mem_ref_1\"]")
+    assert result_structured_text(get_res).contains("\"refs\":[\"doc:staging-runbook\"]")
+
+    let hot_resource = maybe_handle_ext_rpc(
+        ctx,
+        std.bytes.of_str("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"resources/read\",\"params\":{\"uri\":\"memory://hot\"}}"),
+    )
+    assert hot_resource is .Some(rbody) && rbody.contains("memory://hot") && rbody.contains("staging runs on 8123")
+
+    let bad_citation = dispatch_tool_call(
+        ctx,
+        "memory_state_write",
+        "{\"action\":\"cache_set\",\"key\":\"deploy.bad\",\"value\":\"unverified\",\"refs\":[\"mem_missing_1\"]}",
+    )
+    assert bad_citation.is_error()
+    assert result_text(bad_citation).contains("Invalid hot-cache citation")
 
     let sess_res = dispatch_tool_call(ctx, "memory_context", "{\"action\":\"session\"}")
     assert !sess_res.is_error()

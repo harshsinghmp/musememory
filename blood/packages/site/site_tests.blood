@@ -11,11 +11,23 @@ test "site: single page renders the dark blood editorial landing with anchors an
     assert idx.contains("href=\"#install\"")
     assert idx.contains("bench-startup")
     assert idx.contains("memory_context(action=&quot;session&quot;)")
+    assert idx.contains("memory://hot")
+    assert idx.contains("doc:staging-runbook")
+    assert idx.contains("Hot Cache")
+    assert idx.contains("migrates a legacy store")
     assert idx.contains("Vibeguard blocked write")
-    assert idx.contains("musememory v4.1.0")
-    assert idx.contains("musememory v4.1.0 (blood 0.0.30, schema v1/1001, 12 lean tools, 3 profiles)")
+    assert idx.contains("local-first memory for AI coding agents")
+    assert !idx.contains("v4.1.0")
+    assert !idx.contains("lean MCP tools,")
+    assert !idx.contains("12 lean")
     assert idx.contains("href=\"/musememory/llms.txt\"")
     assert idx.contains("href=\"/musememory/llms-full.txt\"")
+    assert idx.contains("property=\"og:image\" content=\"https://harshsinghmp.github.io/musememory/og.png\"")
+    assert idx.contains("property=\"og:image:width\" content=\"1200\"")
+    assert idx.contains("property=\"og:image:height\" content=\"630\"")
+    assert idx.contains("name=\"twitter:card\" content=\"summary_large_image\"")
+    assert idx.contains("rel=\"canonical\" href=\"https://harshsinghmp.github.io/musememory/\"")
+    assert idx.contains("application/ld+json")
     assert !idx.contains("#1C5D5F")
     assert !idx.contains("brand-teal")
 }
@@ -47,27 +59,29 @@ test "site: stylesheet uses blood palette and removes teal/green theme tokens" {
     assert css.contains("@media print")
 }
 
-test "site: 404 page uses the same single-page shell and recovery link" {
+test "site: 404 page is noindex and keeps the shared shell" {
     let claims = SiteClaims {}
     let nf = render_404_page(claims)?
     assert nf.contains("404") || nf.contains("not in memory")
     assert nf.contains("href=\"/musememory/\"")
     assert nf.contains("content=\"#090909\"")
+    assert nf.contains("name=\"robots\" content=\"noindex,follow\"")
 }
 
-test "site: llms-full.txt lists all 12 lean tools and 52 agents" {
+test "site: llms-full.txt lists lean tools and supported agents" {
     let claims = SiteClaims {}
     let full = render_llms_full_txt(claims)
     assert full.contains("memory_context")
     assert full.contains("memory_destructive")
     assert full.contains("memory_state_read")
-    assert full.contains("cited hot cache")
+    assert full.contains("memory://hot")
+    assert full.contains("Hot Cache Contract")
     assert site_agent_ids().len() == 52
     assert full.contains("- opencode")
     assert full.contains("single-page site")
 }
 
-test "site: build_static_site writes all 5 files (single page, 404, CSS, llms.txt, llms-full.txt)" {
+test "site: build_static_site writes all 7 files (single page, 404, CSS, llms.txt, llms-full.txt, robots.txt, sitemap.xml)" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("muse-p4-site-")?
         let files_written: u64 = 0
@@ -88,12 +102,14 @@ test "site: build_static_site writes all 5 files (single page, 404, CSS, llms.tx
         let has_llms = (try std.sys.Fs.exists(std.path.join(tmp.path(), "llms-full.txt"))) is .Ok(true)
         let has_css = (try std.sys.Fs.exists(std.path.join(tmp.path(), "styles.css"))) is .Ok(true)
         let has_index = (try std.sys.Fs.exists(std.path.join(tmp.path(), "index.html"))) is .Ok(true)
+        let has_robots = (try std.sys.Fs.exists(std.path.join(tmp.path(), "robots.txt"))) is .Ok(true)
+        let has_sitemap = (try std.sys.Fs.exists(std.path.join(tmp.path(), "sitemap.xml"))) is .Ok(true)
         let has_docs_route = (try std.sys.Fs.exists(std.path.join(tmp.path(), "docs.html"))) is .Ok(true)
         tmp.close()?
         assert err_msg is .None
-        assert files_written == 5
+        assert files_written == 7
         assert total_bytes > 10000
-        assert has_llms && has_css && has_index
+        assert has_llms && has_css && has_index && has_robots && has_sitemap
         assert !has_docs_route
     }
 }

@@ -82,7 +82,14 @@ lines.push(
 );
 lines.push("");
 lines.push(
-  `This is the complete machine-facing surface. For narrative guidance see ` +
+  `> **Legacy surface:** this file is generated from the legacy TypeScript/Bun ` +
+    `\`src/cli.ts\` and \`src/mcp.ts\` (v3.7.1). Pure Blood \`v4.1.0\` uses a grouped CLI ` +
+    `and 12 lean MCP tools; see [\`agent-reference.md\`](./agent-reference.md) for the ` +
+    `current contract. Do not treat the legacy flags below as v4 commands.`,
+);
+lines.push("");
+lines.push(
+  `This is the complete legacy machine-facing surface. For narrative guidance see ` +
     `[\`agent-reference.md\`](./agent-reference.md); for the human walkthrough see ` +
     `[\`user-guide.md\`](./user-guide.md).`,
 );

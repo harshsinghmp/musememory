@@ -1,151 +1,108 @@
-# ⚡ Real-Time Agency Hub, Daemon Observability & CI Upgrades
+# Studio Observability and Operations
 
-> **Target Audience**: Developers, DevOps Engineers, and AI Swarm Architects managing multi-agent environments, CI/CD pipelines, and hierarchical context retrieval.
-
----
-
-## 1. Qualify: Is This Guide for You?
-
-This guide is built for engineers and teams who:
-- Run multiple AI agents simultaneously (e.g. Cursor + Claude Code + Antigravity) and want them to coordinate in real time.
-- Want live SSE streaming of memory updates without hammering the filesystem with polling loops.
-- Need automated CI/CD pipeline verification that enforces up-to-date memory engines with strict non-zero exit codes.
-- Need token-efficient hierarchical reasoning over large documentation trees without blowing agent context windows.
+> **Audience:** operators running musememory locally or on a team host.
+> The current **`v4.1.0` Pure Blood** binary has **zero background daemons**. This page replaces the legacy "agency daemon" guide with the observability surface that actually ships.
 
 ---
 
-## 2. Understand: Why Real-Time Coordination Fails
+## 1. No resident daemon
 
-Most multi-agent systems suffer from two major bottlenecks:
+There is no `memory daemon` command in the `v4.x` Pure Blood CLI. The product runs in-process:
 
-### Problem A: Silent State Desynchronization
-When Agent A solves a bug in Terminal 1, Agent B in Terminal 2 doesn't know about it until the developer manually re-prompts or refreshes context. Polling the filesystem burns CPU cycles and introduces file lock contention.
+- `musememory mcp` serves stdio MCP for one workspace.
+- `musememory doctor` inspects store health, schema, ACLs, and crypto backend.
+- `musememory studio` runs a foreground Studio HTTP server with the dashboard, API, SSE, and Streamable HTTP MCP. Stop the process and it is gone.
+- `musememory site build` writes the static site once and exits.
 
-### Problem B: Broken CI Signals & Upgrade Blindness
-Automated upgrade scripts in CI/CD often swallow errors or return exit code `0` even when registry lookups fail, dependencies fail to install, or unmasked secrets linger in configuration.
+The legacy TypeScript/Bun line had a daemon and SSE hub. Those commands are not part of the `v4.1.0` binary surface. If you need real-time notifications on a team host, run Studio in the foreground under your process supervisor and connect clients to its SSE endpoint.
 
-```
-TRADITIONAL MULTI-AGENT INCOHERENCE:
-┌────────────────────┐                   ┌────────────────────┐
-│ Agent A (Terminal) │                   │ Agent B (Editor)   │
-│ Resolves Auth Bug  │                   │ Still writing old  │
-│ Writes to .memory  │                   │ auth code          │
-└─────────┬──────────┘                   └─────────▲──────────┘
-          │                                        │
-          ▼                                        │
-┌────────────────────┐                   ┌─────────┴──────────┐
-│   Static Disk      │ ─── No Event ───► │ Amnesiac Desync    │
-│   (No Stream)      │     Broadcast     │ (Duplicate Effort) │
-└────────────────────┘                   └────────────────────┘
-```
+## 2. Studio observability
 
-musememory replaces this with the **Real-Time Agency Hub (SSE)** and **Deterministic CI Signals**.
-
----
-
-## 3. Educate: The Core Engine Features
-
-### Pillar 1: Real-Time Agency Hub (`memory daemon`)
-The daemon provides a high-throughput, Server-Sent Events (SSE) event bus running on `http://localhost:31338/events`:
-- **Real-Time Fan-Out**: Whenever any agent captures, updates, or supersedes a memory, an event is instantly fanned out to all connected subscribers.
-- **CSRF & Origin Security**: Origin validation strictly blocks unauthorized web browser requests and `null` origin headers from publishing events (`403 Forbidden`).
-- **Clean Socket Teardown**: Sockets are tracked and destroyed immediately upon shutdown, preventing dangling socket leaks.
-- **Port Collision Protection**: Validates integer port ranges (0–65535) and handles port collisions cleanly without uncaught exceptions.
-- **Graceful Signal Handling**: Listens for `SIGINT` (Ctrl+C) and `SIGTERM`, shuts down listening sockets, and exits cleanly with status 0.
-
-### Pillar 2: Hardened Upgrade & CI Verification (`memory upgrade`)
-The upgrade CLI upgrades the global CLI, `~/.memory/`, every known project store, and owning Bun lockfiles in one run (`--global` / `--global-only` limits the run to global only), with predictable exit codes for both human terminals and CI/CD pipelines:
-- **`memory upgrade --check`**: Read-only check across the global CLI, registered/discovered project stores (schemas & POSIX ACLs), and Bun lockfiles (never writes SQLite WAL/SHM sidecars). Exits `1` if the registry cannot be reached; otherwise advisory (`0`).
-- **`--fail-on-update` / `--strict`**: Turns stale CLI versions, stale project lockfiles, outdated schemas, missing/unreadable registered projects, or ACL/permission failures into exit code `1`.
-- **Re-Exec & Recursion Guard**: After upgrading the global package, re-execs the newly installed binary with `MUSE_UPGRADE_REEXEC=1` so store migrations run with the new release code without recursing.
-- **POSIX ACL-Safe Repair**: Inspects stores before writing, never calls `chmod`/`chown`, repairs masks only when the current user has authority, and otherwise reports exact `getfacl`/`setfacl` remediation while continuing healthy targets.
-- **5-Stage Progress Matrix**:
-  1. *Vibeguard Security Audit*: Verifies zero leaked credentials in readable `CURRENT.md` and `USER.md`.
-  2. *Package Manager & Bun Lockfile Sync*: Detects `bun`, `npm`, `pnpm`, or `yarn` for global CLI and refreshes owning `bun.lock`/`bun.lockb` via `bun update musememory@latest` (once per workspace root).
-  3. *Synaptic Storage Alignment*: Migrates schemas and self-heals missing files using ACL-safe modes.
-  4. *Agent Auto-Wiring*: Connects detected platforms (`cursor`, `claude-code`, etc.).
-  5. *Per-Target Summary*: Reports scope, path, CLI version before/after, schema status, lockfile status, errors, and remediation.
-- **Truthful Error Surfacing**: `RepairResult.errors` and per-target `errorKind`/`remediation` capture failures instead of swallowing exceptions; exits `1` if any required target fails.
-
-### Pillar 3: Reasoning Tree PageIndex (`pageindex`)
-Token-budget-aware hierarchical navigation over large Markdown document structures:
-- **`maxDepth` Pruning**: Traversal stops cleanly at the requested tree depth, preventing expensive runaway walks on deep documentation trees.
-- **3-Tier Disclosure Depths**:
-  - `L1` (Compact): Node titles and high-level summaries without full citations. Ideal for rapid index scanning.
-  - `L2` (Standard): Node summaries, section hierarchy, and key structural citations.
-  - `L3` (Comprehensive): Complete section content, verbatim code snippets, and full citation accounting.
-
----
-
-## 4. Stimulate: Seeing It In Action
-
-### Launching the Daemon
-Start the real-time agency hub on your default port:
+Start Studio against a project store:
 
 ```bash
-# Start daemon with default port (31338)
-memory daemon
-
-# Or specify custom port with explicit binding
-memory daemon --port 4000
+musememory studio --dir . --port 7777
 ```
 
-### Subscribing to Memory Events
-In any terminal, script, or browser dashboard:
+Default bind is `127.0.0.1:7777`. For remote access, see [`team-getting-started.md`](./team-getting-started.md): bind explicitly and set a bearer token with `--token` or `MUSE_BEARER_TOKEN`, plus `--allowed-origins` for browser clients.
+
+What Studio exposes:
+
+| Surface | Purpose |
+| :--- | :--- |
+| Dashboard `/` | Store health cards, memory counts, search, capture, constraints, ADRs, provenance, profiles, exports, and the Hot Cache tab |
+| `GET /api/health` | Liveness and store health |
+| `GET /api/stats` | Lifecycle status from the MCP `lifecycle_status` action |
+| `GET /api/hot-cache` | Active cited L0 hot-cache entries for the Hot Cache tab |
+| `GET /api/events` | Server-Sent Events stream for Studio refresh |
+| `POST /mcp` | Streamable HTTP MCP endpoint with bearer auth and Origin checks |
+
+Studio keeps the warm-teal `site_stylesheet()` component system, CSP defaults, keyboard-accessible controls, theme toggle, and a refresh button. It is not the public website.
+
+## 3. Health and diagnostics
+
+Run doctor before and after any upgrade, ACL change, or migration:
 
 ```bash
-# Listen to live SSE memory event stream
-curl -N http://localhost:31338/events
+musememory doctor --dir . --json
 ```
 
-### Checking for Updates in CI
-Enforce that CI runs on the latest version of musememory (including project lockfiles, store schemas, and store permissions):
+Useful fields:
+
+- `healthy`: overall status.
+- `engine`: `blood`.
+- `schemaVersion`: expect `1001`.
+- `dbPath`: expect `memory.blood.db`.
+- `memoryCount`: active memory count.
+- `aclDamaged`: false on healthy stores.
+- `cryptoAudit`: expect `audited (OpenSSL 3 libcrypto via FFI)`.
+
+The Blood database uses WAL mode with `busy_timeout = 5000ms`. If a write fails busy, inspect other processes holding the same store. Do not copy the database while a writer is active; use the backup flow in `musememory upgrade` or stop writers before copying the directory.
+
+## 4. Hot-cache observability
+
+Pin, read, and retire hot facts through MCP:
+
+- `memory_state_write(action="cache_set")` requires `refs` and validates every ref.
+- `memory_state_read(action="cache_get")` returns active, non-expired entries.
+- `memory_state_write(action="cache_invalidate")` retires a pin and keeps history.
+- `memory://hot` returns a fenced JSON snapshot of active entries.
+- Studio `GET /api/hot-cache` and the Hot Cache tab show the same active set.
+
+Session context injects active, non-expired facts. Expired and invalidated versions stay in history and are not injected. Check `memory_state_read(action="compaction_check")` after long sessions; it reports `{currentBytes, shouldCompact}` against the 16,384-byte `CURRENT.md` threshold.
+
+## 5. Upgrade and CI behavior
+
+The Blood `upgrade` command is narrower than the legacy Bun package upgrader:
 
 ```bash
-# Check global CLI, known project stores, and Bun lockfiles; fail CI if outdated or inaccessible
-memory upgrade --check --strict
-
-# Alias for --strict
-memory upgrade --check --fail-on-update
-
-# Or standard advisory check (still exits 1 if the npm registry cannot be reached)
-memory upgrade --check
+musememory upgrade --store . --dry-run
+musememory upgrade --store .
+musememory upgrade --store . --rollback
 ```
 
-### Performing Self-Healing Upgrades
-Upgrade the complete installation (global CLI + `~/.memory/` + all known project stores + owning Bun lockfiles) with dry-run protection:
+- `--dry-run` performs zero writes and reports what would change.
+- Apply creates `.memory/.backup-pre-blood-<stamp>/` with `MANIFEST.sha256`, imports legacy tables, rebuilds FTS5, and verifies row counts and content hashes.
+- `--rollback` restores the latest backup.
+- ACL masks are preserved; the engine does not call `chmod` or `chown`.
+- `MUSE_UPGRADE_REEXEC=1` guards self-update re-exec loops.
+- Legacy profile names (`coding`, `debugging`, `review`, `architecture`, `maintenance`) produce migration hints to `core` or `readonly`.
+
+For CI, use the repository gates:
 
 ```bash
-# Preview all upgrade actions without making any writes (no installs, lockfile edits, or rewiring)
-memory upgrade --dry-run
-
-# Upgrade global CLI, global store, every known project store, and stale Bun lockfiles in one run
-memory upgrade
-
-# Restrict upgrade to the global CLI and ~/.memory/ only
-memory upgrade --global-only
-# (alias: memory upgrade --global)
+export PATH="$HOME/.blood/bin:$PATH"
+cd blood && blood check --all-errors && blood lint && blood test
+cd .. && bun test --timeout 20000 && bunx tsc --noEmit
+bun run site:build && bun run site:qa
 ```
 
----
+`bun run site:qa` is the browser gate for the Pure Blood single-page site. It checks the five built files, fonts, base-path URLs, keyboard focus, axe-core WCAG 2.2 AA, no-JavaScript readability, responsive reflow, and the 404 route.
 
-## 5. Transition: Integrate Into Your Workflow
+## 6. PageIndex and retrieval notes
 
-To integrate these capabilities into your daily engineering setup:
-1. Add `memory upgrade --check --strict` to your GitHub Actions pre-commit or CI workflow.
-2. Run `memory daemon` in a background terminal when running multi-agent swarms.
-3. Configure your agents to use `L1` disclosure depth when exploring indexes and switch to `L3` only when reading detailed implementation files.
+The legacy guide described a multi-depth PageIndex reasoning tree. Pure Blood keeps local-only PageIndex actions and deterministic retrieval in `blood/packages/retrieval/` and `blood/packages/mcp/`. The current recall path is FTS5 BM25 first, then case-insensitive substring fallback (single-word and multi-word), with tombstoned rows hidden in both paths. The complete action list is served by `memory_verify(action="describe")` and the MCP tool matrix.
 
----
+## 7. Historical reference
 
-## 6. Context Savings Meter (`T-609`)
-
-Shortened views produced through `produceShortenedView` append a content-free record (`{ t, source, tool, tokens_in, tokens_out, method, handle, recovered }`) to `.memory/context-meter.jsonl` (capped at `1 MiB`). When `memory_more` or `memory_query` reads a handle, a recovery event is appended and counted at most once per handle.
-
-```bash
-memory gain                       # today / this week / all time (UTC)
-memory gain --json                # machine-readable summary
-memory gain --price-per-million 5 # override reference input price ($/1M tokens)
-```
-
-Studio's Health view (`GET /api/context-savings`) reads the exact same `summarizeContextMeter` output so CLI and UI figures never drift.
+The previous daemon/SSE and Bun lockfile upgrade details are preserved in the released CHANGELOG sections and the git history. They describe the legacy TypeScript/Bun surface, not the `v4.1.0` binary.

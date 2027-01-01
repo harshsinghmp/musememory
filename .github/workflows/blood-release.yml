@@ -1,7 +1,7 @@
 name: blood-release
 
-# Option A: 100% dependency-free native Pure Blood release pipeline.
-# Zero npm launcher, zero Node/Bun runtime required by end users.
+# Option A: native Pure Blood release pipeline (no JS runtime).
+# Zero npm launcher, zero Node/Bun runtime required by end users; links system OpenSSL 3 libcrypto.
 # Triggered strictly on explicit v4.* major release tags or manual dispatch
 # (never on PRs or dev pushes — held until all porting & bug fixes finish).
 
@@ -98,10 +98,8 @@ jobs:
 
       - name: Build static site and Wasm playground
         run: |
-          cd blood
-          blood build --release -o /tmp/musememory-blood packages/cli
-          /tmp/musememory-blood site build --out ../release-site
-          cd wasm
+          bash scripts/build-site.sh release-site
+          cd blood/wasm
           blood build --target wasm32-unknown-unknown --release --opt z --emit cdylib -o ../../release-site/playground.wasm
 
       - name: Upload site artifact

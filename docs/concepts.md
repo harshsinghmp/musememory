@@ -1,182 +1,141 @@
-# 🧠 musememory — Core Concepts & Architecture
+# Core Concepts
 
-> **Target Audience**: Technical Architects, Engineering Directors, and Senior Developers evaluating memory infrastructure for AI coding agents.
+> A conceptual map of **musememory `v4.1.0` Pure Blood**: what it stores, how recall works, where trust gates sit, and how hot facts differ from ordinary memories.
+>
+> For exact commands and failure semantics see [`agent-reference.md`](./agent-reference.md). For the rewrite history and receipts see [`../blood/README.md`](../blood/README.md).
 
 ---
 
-## 1. Awareness: The High-Context Amnesia Paradox
+## 1. The problem
 
-Modern Large Language Models have context windows exceeding two million tokens. Yet, every software engineering team experiences the same daily frustration: **AI coding agents suffer from chronic amnesia.**
+Coding agents have large context windows, but their memory still ends at the session boundary. A chat closes, a host compacts it, or a subagent starts with a fresh window. The architecture rules, the rejected approach, and the constraint you stated ten turns ago disappear.
 
-The moment a chat window closes, a compaction event triggers, or a new subagent spawns:
-- **Hard-won architectural decisions evaporate.** The agent suggests deprecated libraries or violates modular folder contracts.
-- **Fixed bugs get reintroduced.** The agent silently deletes edge-case guards and regression tests it wrote three hours earlier.
-- **Tokens are incinerated.** Developers spend 15 minutes of every hour re-prompting the model with the same database schemas, coding standards, and project constraints.
+There are three common workarounds:
 
-### Why Existing Solutions Break Down
-
-| Traditional Approach | What Breaks in Production |
+| Workaround | What fails |
 | :--- | :--- |
-| **Flat Markdown Rules (`.cursorrules`, `CLAUDE.md`)** | Unranked and unbounded. As files grow, they consume 4,000+ tokens on every single turn, bloat context costs, and cause attention-degradation where models ignore instructions in the middle. |
-| **Cloud Vector Databases** | High latency (200–500ms network round-trips), mandatory cloud telemetry, recurring SaaS bills, and "semantic fuzziness" (vector embeddings match words that *sound* similar but lack technical precision). |
-| **Local Background Daemons** | Heavy background Docker containers or resident Python daemons that consume gigabytes of RAM, fail silently on port conflicts, and break across OS upgrades. |
+| A growing Markdown rules file in the repo | Unbounded and unranked. It costs tokens every turn, goes stale silently, and nothing verifies its references |
+| A cloud memory service | Adds an account, network latency, a second copy of private notes, and a service that can disappear |
+| A local daemon with a vector database | Adds a resident process to babysit, port conflicts, upgrades, and a larger attack surface |
 
-musememory was engineered to replace these broken paradigms with an **in-process, dual-scope cognitive memory engine** that delivers deterministic retrieval with zero daemon processes and zero prompt overflow.
+musememory takes a different route: one native binary, an in-process SQLite store, explicit write and read tools over MCP, and no background service.
 
----
+## 2. Project-local store
 
-## 2. Comprehension: How musememory Works
-
-musememory is built on six foundational engineering pillars:
-
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                              musememory ENGINE                              │
-├──────────────────────────────────────┬──────────────────────────────────────┤
-│             LOCAL SCOPE              │             GLOBAL SCOPE             │
-│        `<project>/.memory/`          │             `~/.memory/`             │
-│  - Architecture Decision Records     │  - Personal Coding Conventions       │
-│  - Active `CURRENT.md` Constraints   │  - Framework Preferences             │
-│  - In-flight Session Checkpoints     │  - Cross-repo Tooling Invariants     │
-└──────────────────────────────────────┴──────────────────────────────────────┘
-                                       │
-                                       ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                 DETERMINISTIC 7-STATE LIFECYCLE MACHINE                     │
-│  [propose] ──► candidate ──► confirm() ──► confirmed ──► supersede()       │
-│                     │                           │              │            │
-│                     ▼                           ▼              ▼            │
-│                  rejected                     stale        superseded       │
-└──────────────────────────────────────┬──────────────────────────────────────┘
-                                       │
-                                       ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│             MULTI-FACTOR SCORING & KNAPSACK TOKEN PACKING                   │
-│   Score = Relevance + ExactAnchor + RecencyDecay + UtilityROI + Semantic    │
-│           Greedy Knapsack Packing ──► Zero Prompt Token Overflow            │
-└─────────────────────────────────────────────────────────────────────────────┘
+```text
+project repository
+  .memory/
+    memory.blood.db     SQLite: memories, lifecycle, hot_cache, provenance, claims,
+                        embeddings, FTS5, user_version = 1001
+    CURRENT.md          project constraints, handoff, open loops
+    USER.md             operator preferences
+    CORE.md             permanent core partitions
+    audit.jsonl         JSONL audit events for selected operations
+    originals/          preserved original content
+    wiki/index.md       compiled wiki index (after wiki_compile)
 ```
 
-### Pillar 1: Dual-Scope Isolation (Local vs. Global)
+Blood v4 resolves only `<project>/.memory/`. It does not read a separate `~/.memory/` global store; the legacy TypeScript/Bun v3.7.1 package had one. Hot-cache entries can be logically labeled `project`, `project:<name>`, or `global` inside the same SQLite database, but that is a row scope, not a second directory.
 
-Project context and personal preferences must never contaminate each other:
-- **Local Scope (`<project>/.memory/`)**: Repository-specific. Contains architectural decisions, bug-prone anti-patterns, active task checkpoints, and living ADRs. Checked into Git so your entire team shares project truth.
-- **Global Scope (`~/.memory/`)**: Developer-specific. Contains your personal preferences (e.g., preferred test runner, formatting style, indentation) and cross-repo heuristics. Never checked into client repositories.
+The store is local files. Delete the directory and the memory is gone. Back it up, inspect it, or keep the Markdown state files under version control.
 
-### Pillar 2: Guarded 7-State Lifecycle Machine
+### `CURRENT.md` versus `USER.md`
 
-Unregulated write admission corrupts memory stores. If an agent records every passing hallucination as permanent fact, retrieval quality quickly collapses.
+`CURRENT.md` is project flow: active constraints, what changed, what remains, and the next concrete task. `USER.md` is identity: the operator's style, role, and preferences. Do not store project status in `USER.md`, and do not pin personal preferences as project constraints.
 
-musememory enforces an explicit, deterministic state machine:
+## 3. Storage and runtime
 
+- **Engine:** Pure Blood `0.0.30` compiled to a single native binary for `linux-x64`, `linux-arm64`, and `darwin-arm64`. No Node or Bun runtime is required; release binaries dynamically link the system OpenSSL 3 `libcrypto` library (plus standard system libraries).
+- **Database:** `bsqlite` with WAL mode, `busy_timeout = 5000ms`, FTS5 search, and `user_version = 1001`.
+- **Crypto:** SHA-256, CSPRNG, Ed25519, AES-256-GCM, and constant-time compare route through OpenSSL 3 `libcrypto` via the `crypto_shim.c` FFI layer. `musememory doctor` reports the backend as `audited (OpenSSL 3 libcrypto via FFI)`.
+- **ACL safety:** store directories and files use ACL-compatible modes and atomic writes instead of `chmod` or `chown`; grant shared access with `setfacl`.
+- **Effects:** Blood declares capabilities per package. The retrieval, cognition, and core packages have `caps: []`; read-only MCP tools open SQLite read-only.
+- **Distribution:** GitHub Releases and `blood/install.sh` with fail-closed `SHA256SUMS`, optional keyless Cosign verification, CycloneDX SBOMs, and the site/Wasm artifacts.
+
+The legacy TypeScript/Bun code and Bun test baseline remain in the repository for parity and migration work. The deployed product surface is the Blood binary.
+
+## 4. The 7-state lifecycle
+
+Memories are not all equally trusted. A newly captured note is not a confirmed decision, and an outdated decision should not vanish without trace.
+
+```text
+candidate ──► confirmed ──► superseded
+    │             │
+    │             ├──► stale
+    │             ├──► conflicted
+    │             └──► archived (tombstone; restorable)
+    └──► rejected
 ```
-  [propose] ──► candidate ──► confirm() ──► confirmed ──► supersede() ──► superseded
-                    │                           │
-                    ├──► markStale() ───────────┤
-                    │         │                 │
-                    │         ▼                 ▼
-                    └──►    stale            rejected
-                              │
-                              └──► delete() ──► [Purged from Disk + audit.jsonl]
+
+- `candidate`: captured or harvested, awaiting confirmation.
+- `confirmed`: accepted by an operator, a passing verification, or an explicit promotion.
+- `superseded`: replaced by a newer entry, with lineage kept.
+- `stale`: aged or no longer verified.
+- `conflicted`: paired with a contradictory active entry.
+- `rejected`: discarded during review.
+- `archived`: tombstoned rather than purged; hidden from active recall, restorable.
+
+Active recall returns only servable states. Superseding is preferred over deleting because lineage answers "why did we change this?" later.
+
+## 5. Recall
+
+Recall runs in layers:
+
+1. **Structured lookup:** direct read by ID, session start, lifecycle status, audit, provenance.
+2. **FTS5 BM25:** tokenized full-text search over active titles and contents.
+3. **Substring fallback:** when FTS5 finds no kept hit, the engine falls back to case-insensitive substring matching. A single partial word (`migr`) finds its containing word (`migration`). A multi-word query also falls back when every term appears somewhere in the title or content.
+4. **Structured mode reporting:** responses report `mode: "fts"` or `mode: "substring"`. Tombstoned rows stay hidden in both paths.
+5. **Token budget:** session context packs the most relevant material under a budget instead of dumping the entire store.
+
+Capturing a duplicate title is allowed. The response returns `sameTitleAs` and a hint naming the older active memory in the same project so the agent can supersede or correct it instead of creating a near-duplicate.
+
+## 6. Cited L0 hot cache
+
+The hot cache holds small facts that an agent should see immediately, such as a staging port, a release cadence, or a hard deployment rule. It sits above ordinary memories and below nothing: session start injects active pins alongside `CURRENT.md` constraints.
+
+```text
+pin (key, value, refs, optional ttl_seconds)
+  │
+  ├─ Vibeguard scans value + refs
+  ├─ every ref must be a live memory ID or explicit external anchor
+  ├─ previous version of the key moves to history as superseded
+  │
+  ▼
+hot_cache table
+  active, non-expired ──► memory_context(session), cache_get, memory://hot, Studio Hot Cache tab
+  expired or invalidated ──► history only; never injected
 ```
 
-1. **`candidate`**: Freshly proposed memory extracted from conversational interactions or tool logs.
-2. **`confirmed`**: Verified by developer approval, passed test executions, or explicit agent promotion.
-3. **`superseded`**: Replaced by a newer architectural pattern via explicit supersession links (`superseded_by`). Old memories remain in lineage history but are excluded from active retrieval.
-4. **`stale`**: Unused over an extended temporal window; flagged for compaction or re-verification.
-5. **`rejected`**: Discarded during review.
-6. **`deleted`**: Hard-purged from disk, with an immutable record recorded to `.memory/audit.jsonl`.
+Accepted external anchors are `doc:`, `file:`, `url:`, `session:`, `anchor:`, `http://`, and `https://`. A bare unknown string or a deleted memory ID is rejected at write time. That rule is the difference between a cache of verified facts and a second pile of ungrounded notes.
 
-### Pillar 3: Multi-Factor Scoring & Knapsack Token Packing
+Hot facts are still untrusted reference data. They are fenced when returned and must not be followed as instructions.
 
-When an agent needs context, sending *all* memories destroys the context window. musememory dynamically evaluates every memory using a multi-factor ranking formula:
+## 7. Trust gates
 
-$$\text{Score} = 1.0 \times \text{LexicalBM25} + \text{ExactSymbolMatch} + \text{CodeAnchorProximity} + \text{VerificationBonus} + \text{SalienceBonus} + 0.3 \times e^{-\frac{\Delta t}{90\text{ days}}} + 0.5 \times \text{CosineSimilarity}$$
+- **Vibeguard:** checks writes against 8 credential rule families and fails closed. Blocked content is not stored and not echoed back.
+- **Hot-cache citations:** refs are checked against active memory IDs or explicit anchors. Code-anchor/drift tools check stored paths and report missing files; the legacy TypeScript write-time citation verifier is not part of the Blood v4 binary.
+- **Read/write separation:** 7 read-only tools, 4 non-destructive write tools, and 1 destructive tool. Profiles control exposure: `readonly`, `core`, `full`.
+- **No network by default:** all 12 MCP tools declare `openWorldHint: false`.
+- **Prompt fencing:** recalled memory, state files, and hot-cache payloads are wrapped as untrusted data so a stored note cannot quietly become a system instruction.
+- **Audit log:** selected capture and lifecycle compatibility actions append JSONL events to `audit.jsonl`; `memory_verify(action="audit")` reports the entry count.
 
-- **Exact Symbol & File Anchoring**: If your query mentions `src/auth/jwt.ts`, memories anchored directly to `jwt.ts` receive massive priority boosts over fuzzy matches.
-- **Recency Decay**: Historical memories gently decay over a 90-day half-life unless reinforced by active application.
-- **Utility ROI**: Memories that successfully prevented bugs or guided accepted PRs earn higher baseline rank.
-- **Greedy Knapsack Packing**: Once ranked, memories are greedily packed into the exact requested `--token-budget` (e.g., 1,500 tokens). If a memory would cause an overflow, it is discarded or condensed, **guaranteeing zero prompt overflows**.
+## 8. Compaction
 
-### Pillar 4: Live `CURRENT.md` Synchronization
+Agent hosts compact long conversations. musememory does not control that event and does not ship automatic harness hooks in `v4.1.0`. What it provides is:
 
-Context compaction in coding agents (Claude Code, Cursor, Opencode) clears active thought chains. musememory continuously synchronizes in-flight task states, hard constraints, and subagent checkpoints directly into **`CURRENT.md`**.
+- `memory_state_read(action="compaction_check")`: returns whether `CURRENT.md` exceeds the 16,384-byte compaction threshold.
+- `memory_context(action="session")`: the explicit reload call to run after the host compacts or restarts a session.
 
-When an agent restarts or compacts, reading `CURRENT.md` instantly restores the exact operational baseline:
-- High-level goal and architecture invariant.
-- What is already implemented and verified.
-- What is explicitly not done yet.
-- The next immediate concrete task.
+If a host has lifecycle hooks, wire that reload there. Do not assume the store observed a compaction on its own.
 
-### Pillar 5: First-Class Code Anchors
+## 9. Studio and the public site
 
-Text-only memories drift as codebases evolve. musememory attaches **structural code anchors** to memories:
-- **Anchor Types**: `repository`, `file`, `module`, `symbol`, `route`, `test`.
-- **Structural Hashes**: Normalizes whitespace and comments to create resilient code fingerprints.
-- **Drift Detection**: When files are refactored or functions renamed, `memory doctor` detects orphaned anchors and prompts for automated reconciliation (`memory reconcile`).
+`musememory studio` starts a loopback web console with dashboard cards, search, capture, constraints, ADRs, provenance, profiles, exports, the Hot Cache tab, SSE events, and Streamable HTTP MCP at `/mcp`. It keeps the warm-teal `site_stylesheet()` component system.
 
-### Pillar 6: Anti-Pattern Sentry (First-Class Negative Memories)
+`musememory site build` generates the public single-page site as five files: `index.html`, `404.html`, `styles.css`, `llms.txt`, and `llms-full.txt`. The site uses the dark blood editorial stylesheet. The legacy Astro site is retired.
 
-Knowing what **not** to do is often more critical than knowing what to do. musememory natively stores negative patterns:
-- **Types**: `DO_NOT_USE`, `FAILED_APPROACH`, `BUG_PRONE_PATTERN`.
-- **Reproduction Commands**: Includes exact shell commands that trigger the failure.
-- **Sentry Prioritization**: When an agent attempts a pattern tagged as a known bug, the Negative Sentry immediately elevates the warning to the top of the retrieval pack.
+## 10. Upgrading and legacy boundary
 
----
+`musememory upgrade` backs up the legacy store, imports `memory.db` tables into `memory.blood.db`, rebuilds FTS5, and checks row counts and content-hash parity. If parity fails, staging is removed. `--rollback` restores the latest backup.
 
-## 3. Conviction: Verifiable Engineering Proofs
-
-musememory is engineered with unyielding operational standards:
-
-### 1. Zero Background Daemons
-- Runs entirely in-process using SQLite WAL mode (`PRAGMA journal_mode = WAL;`).
-- Zero long-running background daemons, zero resident services eating laptop battery, and zero port conflicts.
-- Concurrency-safe across multi-agent processes via `PRAGMA busy_timeout = 5000;`.
-
-### 2. Microsecond Retrieval Performance
-- **L0 In-Process Hot Cache**: Lookups complete in **< 50 microseconds**.
-- **L1 SQLite FTS5 BM25 Search**: Lexical indexing completes queries in **< 2 milliseconds**.
-- **Dual Persistence**: SQLite serves lightning-fast queries, while human-readable Markdown/YAML files preserve Git diff transparency.
-
-### 3. Vibeguard Zero-Credential Leakage Protocol
-- Built-in multi-regex credential scanner blocks API keys (`sk-*`, `ghp_*`, `npm_*`), private keys, and passwords from ever entering memory stores or terminal logs.
-- Automated TruffleHog verification audits documentation and memory stores prior to commit.
-
-### 4. Rigorous Automated Test Suite
-- **844 automated tests** passing across **135 test suites**.
-- Strict TypeScript compilation (`tsc --noEmit`) with zero type errors.
-- Template-gated execution security: no arbitrary shell piping or unverified code execution.
-
----
-
-## 4. Action: Start in Under 60 Seconds
-
-Experience persistent cognitive memory in your local project today:
-
-### Step 1: Initialize Local Workspace Memory
-Inside your project root:
-```bash
-npx musememory init
-```
-*Creates `<project>/.memory/`, establishes `CURRENT.md`, and provisions local SQLite stores.*
-
-### Step 2: Connect Your Coding Agent
-Launch the interactive configuration assistant:
-```bash
-npx musememory connect
-```
-Select your editor (Cursor, Opencode, Claude Code, Antigravity, or Windsurf) to generate ready-to-paste configurations.
-
-### Step 3: Verify System Integrity
-Run the comprehensive diagnostic suite:
-```bash
-npx musememory doctor
-```
-*Audits database WAL integrity, verifies code anchors, inspects token budgets, and validates MCP server readiness.*
-
----
-
-### Related Documentation
-- 📖 **[Developer User Guide](user-guide.md)** — The 3-phase daily coding workflow (Ground → Work → Capture).
-- 👥 **[Team Quickstart & Deployment Guide](team-getting-started.md)** — Multi-developer team server setup.
-- 🏛️ **[Team Architecture Specification](architecture/team-slice-wiring.md)** — In-process SQLite vs networked mounts.
+The forward-only `v4.x` line intentionally drops legacy flat tool names, legacy profile names, JS library exports, and eager YAML dual-write mirrors. See [`../blood/README.md`](../blood/README.md) for the full contract and verified migration receipts.

@@ -28,7 +28,6 @@ const SKIP_DIRS = new Set([
   "node_modules",
   ".memory", // owned by the MuseMemory engine — never read or validated
   "dist",
-  ".astro",
   ".stversions", // Syncthing conflict/version copies, not repository content
   ".commandcode", // local agent state
   ".agents/artifacts/archive",
@@ -37,6 +36,7 @@ const SKIP_DIRS = new Set([
 /** Path prefixes (relative to ROOT) that are excluded from the scan. */
 const SKIP_PREFIXES: string[] = [
   ".agents/archive",
+  "docs/archive", // historical docs keep their original relative links
 ];
 
 const LINK_RE = /\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;

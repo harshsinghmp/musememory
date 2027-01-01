@@ -7,10 +7,6 @@
   "engines": {
     "node": ">=18"
   },
-  "workspaces": [
-    "apps/*",
-    "packages/*"
-  ],
   "scripts": {
     "bench:graph": "bun scripts/bench-graph.ts",
     "bench:vector": "bun scripts/bench-vector.ts",
@@ -18,14 +14,10 @@
     "build": "bun build bin/musememory.ts --outfile dist/index.js --target node --external sqlite-vec",
     "sbom": "bun scripts/generate-sbom.ts",
     "checksums": "bun scripts/generate-sbom.ts --checksums",
-    "site:dev": "bun run --cwd apps/website dev",
-    "site:build": "bun run --cwd apps/website build",
-    "site:preview": "bun run --cwd apps/website preview",
-    "site:showreel": "bun run --cwd apps/website scripts/build-showreel.ts",
-    "site:brand": "bun run --cwd apps/website brand",
-    "site:audit:a11y": "bun run --cwd apps/website scripts/audit-a11y.ts",
-    "site:audit:visual": "bun run --cwd apps/website scripts/audit-visual.ts",
-    "build:gif": "bun run --cwd apps/website scripts/build-readme-gif.ts",
+    "site:build": "bash scripts/build-site.sh",
+    "site:showreel": "bun scripts/build-showreel.ts",
+    "site:brand": "bun scripts/build-brand-assets.ts",
+    "build:gif": "bun scripts/build-readme-gif.ts",
     "claims:generate": "bun scripts/generate-claims.ts && bun scripts/generate-cli-reference.ts",
     "claims:check": "bun scripts/generate-claims.ts --check",
     "cli:check": "bun scripts/generate-cli-reference.ts --check",
@@ -40,14 +32,17 @@
     "validate": "bun run dist/index.js validate --dry-run",
     "start": "bun run dist/index.js mcp",
     "prepublishOnly": "bun run build && bun test --timeout 20000",
-    "site:qa": "bun run --cwd apps/website scripts/qa-gate.ts",
+    "site:qa": "bun scripts/site-qa.ts",
     "showreel:hash": "bun scripts/showreel-hash.ts",
     "showreel:hash:write": "bun scripts/showreel-hash.ts --write",
     "native:build": "bun scripts/build-native.ts",
     "native:test": "bun test test/native_core.test.ts",
     "widget:build": "cargo build --release --manifest-path apps/widget/src-tauri/Cargo.toml",
     "widget:test": "cargo test --manifest-path apps/widget/src-tauri/Cargo.toml",
-    "widget:qa": "bash apps/widget/scripts/qa-linux.sh"
+    "widget:qa": "bash apps/widget/scripts/qa-linux.sh",
+    "blood:check": "cd blood && blood check --all-errors",
+    "blood:test": "cd blood && blood test",
+    "blood:lint": "cd blood && blood lint"
   },
   "bin": {
     "memory": "dist/index.js",
@@ -95,6 +90,9 @@
   "devDependencies": {
     "@types/bun": "^1.1.0",
     "@types/js-yaml": "^4.0.9",
-    "typescript": "7.1.2"
+    "typescript": "7.1.2",
+    "@resvg/resvg-js": "^2.6.2",
+    "axe-core": "^4.13.0",
+    "playwright-core": "^1.63.0"
   }
 }

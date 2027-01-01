@@ -6,12 +6,13 @@ pub fn anti_fouc_script() -> str {
     "<script>(function(){try{var k='muse-theme',s=localStorage.getItem(k),d=window.matchMedia('(prefers-color-scheme:dark)').matches;var t=s==='light'||s==='dark'?s:(d?'dark':'light');document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','light');}})();</script>"
 }
 
-/// Shared musememory design tokens for the brand-refresh system:
-/// warm teal / white / mint / purple, Public Sans + STIX Two Text + Space Mono,
-/// color-blocked flat surfaces (no shadows), pill actions, 0/3px radii, zero-CLS
-/// font fallback, WCAG 2.2 AA focus rings, sticky-header scroll padding,
-/// reduced-motion guard, and clean `@media print` stylesheet.
-/// Reused by both the Pure Blood SSG (`muse.site`) and the upgraded Studio Dashboard (`muse.server`).
+/// Shared musememory design tokens for the dark blood system:
+/// `#090909` canvas, `#131211` panels, `#242424` hairlines, `#f0f0f0` text,
+/// `#8a8a8a` muted copy, and `#dc1f3a` / `#ff4258` red accents. Public Sans +
+/// Space Mono, flat surfaces (no shadows), 0–3px radii, zero-CLS font fallback,
+/// WCAG 2.2 AA focus rings, reduced-motion guard, and clean print styles.
+/// Used by the Studio Dashboard (`muse.server`); the public SSG uses
+/// `landing_stylesheet()` with the same palette.
 pub fn site_stylesheet() -> str {
     """
     @font-face {
@@ -55,70 +56,70 @@ pub fn site_stylesheet() -> str {
     }
 
     :root {
-      --brand-teal: #1C5D5F;
-      --brand-teal-deep: #156152;
-      --brand-green: #278968;
-      --brand-purple: #AE6EC4;
-      --brand-mint: #65B8A2;
-      --brand-navy: #283338;
-      --brand-neutral: #E4F0F1;
+      --brand-teal: #dc1f3a;
+      --brand-teal-deep: #c4162f;
+      --brand-green: #ff4258;
+      --brand-purple: #ff7b72;
+      --brand-mint: #ff4258;
+      --brand-navy: #f0f0f0;
+      --brand-neutral: #131211;
       --brand-white: #FFFFFF;
-      --brand-ink: #000000;
+      --brand-ink: #090909;
 
-      --surface-canvas: #FFFFFF;
-      --surface-raised: #FFFFFF;
-      --surface-panel: #E4F0F1;
-      --surface-inset: #F3F8F8;
-      --surface-glass: #FFFFFF;
-      --surface-band: #1C5D5F;
-      --border-subtle: #D5E5E6;
-      --border-strong: #9FBFBF;
-      --border-accent: #1C5D5F;
-      --text-primary: #1F2A2E;
-      --text-secondary: #3E4F55;
-      --text-tertiary: #566A70;
-      --accent-primary: #1C5D5F;
-      --accent-primary-strong: #156152;
-      --accent-primary-soft: #E4F0F1;
-      --accent-secondary: #156152;
-      --accent-secondary-soft: #E4F0F1;
-      --accent-decorative: #AE6EC4;
-      --accent-success: #1B6E52;
-      --accent-success-soft: #E6F3EE;
-      --accent-warning: #8A5600;
-      --accent-warning-soft: #F6EEDC;
-      --accent-danger: #A82634;
-      --accent-danger-soft: #F8E6E8;
+      --surface-canvas: #090909;
+      --surface-raised: #131211;
+      --surface-panel: #131211;
+      --surface-inset: #0f0e0d;
+      --surface-glass: #131211;
+      --surface-band: #dc1f3a;
+      --border-subtle: #242424;
+      --border-strong: #3a3938;
+      --border-accent: #ff4258;
+      --text-primary: #f0f0f0;
+      --text-secondary: #d4d4d4;
+      --text-tertiary: #8a8a8a;
+      --accent-primary: #ff4258;
+      --accent-primary-strong: #dc1f3a;
+      --accent-primary-soft: #1b0c0e;
+      --accent-secondary: #ff4258;
+      --accent-secondary-soft: #1b0c0e;
+      --accent-decorative: #ff7b72;
+      --accent-success: #7ee2a8;
+      --accent-success-soft: #11261a;
+      --accent-warning: #f2c063;
+      --accent-warning-soft: #33280f;
+      --accent-danger: #ff9aa3;
+      --accent-danger-soft: #3a1d23;
       --shadow-sm: none;
       --shadow-md: none;
       --shadow-glow: none;
-      color-scheme: light;
+      color-scheme: dark;
     }
 
     [data-theme="dark"] {
-      --surface-canvas: #0E1B1D;
-      --surface-raised: #132528;
-      --surface-panel: #163335;
-      --surface-inset: #0B1517;
-      --surface-glass: #132528;
-      --surface-band: #156152;
-      --border-subtle: #244247;
-      --border-strong: #3A6064;
-      --border-accent: #65B8A2;
-      --text-primary: #F1F7F6;
-      --text-secondary: #C5DAD8;
-      --text-tertiary: #A5C2BF;
-      --accent-primary: #65B8A2;
-      --accent-primary-strong: #8AD6C0;
-      --accent-primary-soft: #163335;
-      --accent-secondary: #8AD6C0;
-      --accent-secondary-soft: #163335;
-      --accent-success: #8FE0C0;
-      --accent-success-soft: #12332D;
-      --accent-warning: #F2C063;
-      --accent-warning-soft: #33280F;
-      --accent-danger: #FF9AA3;
-      --accent-danger-soft: #3A1D23;
+      --surface-canvas: #090909;
+      --surface-raised: #131211;
+      --surface-panel: #131211;
+      --surface-inset: #0f0e0d;
+      --surface-glass: #131211;
+      --surface-band: #dc1f3a;
+      --border-subtle: #242424;
+      --border-strong: #3a3938;
+      --border-accent: #ff4258;
+      --text-primary: #f0f0f0;
+      --text-secondary: #d4d4d4;
+      --text-tertiary: #8a8a8a;
+      --accent-primary: #ff4258;
+      --accent-primary-strong: #dc1f3a;
+      --accent-primary-soft: #1b0c0e;
+      --accent-secondary: #ff4258;
+      --accent-secondary-soft: #1b0c0e;
+      --accent-success: #7ee2a8;
+      --accent-success-soft: #11261a;
+      --accent-warning: #f2c063;
+      --accent-warning-soft: #33280f;
+      --accent-danger: #ff9aa3;
+      --accent-danger-soft: #3a1d23;
       color-scheme: dark;
     }
 
@@ -285,7 +286,7 @@ pub fn site_stylesheet() -> str {
       font-weight: 700;
       letter-spacing: 0.06em;
       text-transform: uppercase;
-      color: #E4F0F1;
+      color: #f0f0f0;
       background: transparent;
       border: 1px solid rgba(255, 255, 255, 0.45);
       border-radius: var(--radius-full);
@@ -305,7 +306,7 @@ pub fn site_stylesheet() -> str {
       font-family: var(--font-serif);
       font-size: clamp(1.125rem, 1rem + 0.5vw, 1.375rem);
       line-height: 1.5;
-      color: #E4F0F1;
+      color: #f0f0f0;
       max-width: 56ch;
     }
     .hero__install {
@@ -317,12 +318,12 @@ pub fn site_stylesheet() -> str {
       max-width: 60rem;
       min-width: 0;
       padding: 0.5rem 0.5rem 0.5rem 1rem;
-      background: #FFFFFF;
-      border: 1px solid #FFFFFF;
+      background: #0f0e0d;
+      border: 1px solid #3a3938;
       border-radius: var(--radius-xs);
       font-family: var(--font-mono);
       font-size: 0.8125rem;
-      color: #1F2A2E;
+      color: #f0f0f0;
     }
     .hero__install code {
       min-width: 0;
@@ -330,7 +331,7 @@ pub fn site_stylesheet() -> str {
       overflow-x: auto;
       white-space: nowrap;
       background: transparent;
-      color: #1F2A2E;
+      color: #f0f0f0;
       padding: 0;
       font-size: inherit;
     }
@@ -345,8 +346,8 @@ pub fn site_stylesheet() -> str {
     }
     .hero .btn { background: transparent; border-color: rgba(255, 255, 255, 0.7); color: #ffffff; }
     .hero .btn:hover { background: rgba(255, 255, 255, 0.12); border-color: #ffffff; }
-    .hero .btn--primary { background: #ffffff; border-color: #ffffff; color: #1C5D5F; }
-    .hero .btn--primary:hover { background: #E4F0F1; border-color: #E4F0F1; color: #156152; }
+    .hero .btn--primary { background: #dc1f3a; border-color: #dc1f3a; color: #ffffff; }
+    .hero .btn--primary:hover { background: #c4162f; border-color: #c4162f; color: #ffffff; }
     .hero .btn:focus-visible { outline-color: #ffffff; }
 
     /* Buttons — pill, 44px minimum, flat */
@@ -416,9 +417,9 @@ pub fn site_stylesheet() -> str {
       border-color: var(--brand-teal);
       color: #ffffff;
     }
-    .card-grid .card:first-child .card__kicker { color: #E4F0F1; }
+    .card-grid .card:first-child .card__kicker { color: #f0f0f0; }
     .card-grid .card:first-child .card__value { color: #ffffff; }
-    .card-grid .card:first-child .card__body { color: #E4F0F1; }
+    .card-grid .card:first-child .card__body { color: #f0f0f0; }
     .card__kicker {
       display: block;
       font-size: 0.75rem;
@@ -540,12 +541,12 @@ pub fn site_stylesheet() -> str {
       margin-top: var(--space-2xl);
       padding-block: var(--space-lg);
       background: var(--brand-teal);
-      color: #E4F0F1;
+      color: #f0f0f0;
       font-size: var(--text-xs);
     }
     .site-footer__inner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-sm); }
     .site-footer__link { color: #ffffff; text-decoration: underline; text-underline-offset: 2px; }
-    .site-footer__link:hover { color: #E4F0F1; }
+    .site-footer__link:hover { color: #f0f0f0; }
     .site-footer :focus-visible { outline-color: #ffffff; }
 
     @media (max-width: 640px) {

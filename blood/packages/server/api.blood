@@ -186,6 +186,11 @@ pub fn route_request(
         return json_reply(200, allow_orig, json)
     }
 
+    if method == "GET" && path == "/api/hot-cache" {
+        let (is_err, json) = call_mcp_json(cfg, "memory_state_read", "{\"action\":\"cache_get\",\"limit\":50}")
+        return json_reply(if is_err { 400 } else { 200 }, allow_orig, json)
+    }
+
     if method == "GET" && path == "/api/profiles" {
         let (_, json) = call_mcp_json(cfg, "memory_verify", "{\"action\":\"profiles\"}")
         return json_reply(200, allow_orig, json)

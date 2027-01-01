@@ -1,289 +1,159 @@
 # musememory Design Guide
 
-> Visual system for the musememory product, website, documentation, and social
-> assets. This guide adapts the warm, editorial, color-blocked visual language of
-> the User Interviews design reference to a local-first developer tool: calm,
-> human, and plain-spoken on the surface; precise and technical underneath.
+> Canonical visual system for the **dark blood** public brand: website, Studio, GitHub/social previews, OG/Twitter cards, README banners, and docs.
 >
-> Canonical source for naming and voice is [`docs/brand.md`](./brand.md). This
-> guide governs color, typography, layout, components, motion, and asset
-> production.
+> Naming and voice source of truth: [`docs/brand.md`](./brand.md). Agent-local design/voice rules: `.agents/brand/design.md`, `.agents/brand/voice.md`, `.agents/brand/tokens/*`. Runtime mirrors: `blood/packages/site/landing_theme.blood` (public site) and `blood/packages/site/tokens.blood` (Studio).
 
 ---
 
-## 1. Visual theme & atmosphere
+## 1. Direction
 
-musememory is about continuity — a machine that remembers what you worked on
-without sending it anywhere. The visual system should feel like a well-edited
-field notebook crossed with a trustworthy research tool:
+musememory is local-first memory for AI coding agents, written in Blood. The public identity is a dark editorial poster: near-black canvas, flat charcoal panels, hairline rules, blood-red stamp blocks, and tight mono display type. It should feel sharp, dry, and human — like a developer tool with a point of view, not a generic SaaS landing page.
 
-- **Warm, not cold.** A deep teal canvas, generous white space, soft mint
-  washes, and occasional plum accents. No neon, no sci-fi glow.
-- **Editorial rhythm.** Large, confident sans headlines; a serif voice for
-  leads and pull quotes; monospace where the subject is code or protocol.
-- **Color-blocked, not elevated.** Sections separate by flat bands of color and
-  hairline rules. Components sit flush on the page — no drop shadows, no glass
-  blur, no glow.
-- **Human and networked.** Illustration motifs are simple nodes and connecting
-  lines: people, agents, and memories linked together. They stay decorative and
-  never carry meaning that is not also written in text.
-- **Square, then pill.** Containers use a 0–3px radius; actions and tags are
-  fully rounded pills. This contrast is the signature of the system.
-
-The existing `muse-theme` preference and toggle are preserved. Light is the
-primary and default theme; dark is an optional adaptation, not the brand.
+- **Dark first, not a dark-mode option.** `#090909` is the brand canvas.
+- **Flat, never elevated.** No shadows, blur/glass, neon glow, gradient washes, 3D chrome, or stock-photo collage.
+- **Editorial rhythm.** Small mono eyebrows, oversized mono hooks, a single red stamp on the punch word, flat code/terminal/chat panels.
+- **Human and networked.** The five-node M mark and simple node/line motifs carry the memory/agent idea; they stay decorative and accessible.
+- **Square, then pill.** Surfaces use 0–3px radii; tags and pill actions use full radius.
 
 ---
 
-## 2. Color palette & roles
+## 2. Color tokens
 
-### 2.1 Core brand colors
-
-| Token | Hex | Role | Usage notes |
-| :--- | :--- | :--- | :--- |
-| `--brand-teal` | `#1C5D5F` | Primary brand / primary actions | Buttons, links, hero band, footer band, focus ring. 7.55:1 with white. |
-| `--brand-teal-deep` | `#156152` | Hover / pressed / deep accent | Primary button hover, strong callout bands. 7.33:1 with white. |
-| `--brand-green` | `#278968` | Growth / secondary brand accent | Large display accents, illustration, chart fills. 4.32:1 on white — NOT for small text. |
-| `--brand-purple` | `#AE6EC4` | Decorative accent | Illustration nodes, underline marks, highlight blocks. 3.60:1 on white — never body text. |
-| `--brand-mint` | `#65B8A2` | Decorative tint / dark-theme link | Illustrations, dark-theme text accent (7.49:1 on dark). Never small text on white. |
-| `--brand-navy` | `#283338` | Body ink / dark band | Primary text on light surfaces (12.96:1 on white). |
-| `--brand-neutral` | `#E4F0F1` | Soft tint band / card fill | Quiet section background, card fill, input tint. |
-| `--brand-white` | `#FFFFFF` | Primary canvas | Page background, text on teal. |
-| `--brand-ink` | `#000000` | Maximum contrast | Rare headings/print, never softened into gray. |
-
-The core palette is intentionally small. Do not introduce new dark-violet,
-cyan, neon, or gradient colors into web UI or social templates.
-
-### 2.2 Semantic status colors (separate from decorative accents)
-
-Purple, mint, and green are decorative. Status is always communicated with a
-dedicated semantic token **and** text or iconography, never by color alone.
-
-| State | Light text/fill | Light tint | On teal/navy | Notes |
-| :--- | :--- | :--- | :--- | :--- |
-| Success | `#1B6E52` (6.18:1 on white) | `#E4F0F1` | `#8FE0C0` (8.72:1 on panel) | Confirmed/read-only, passing gates |
-| Warning | `#8A5600` (6.16:1 on white) | `#F6EEDC` | `#F2C063` (8.01:1 on panel) | Write tools, partial support |
-| Danger | `#A82634` (7.02:1 on white) | `#F8E6E8` | `#FF9AA3` (6.67:1 on panel) | Destructive tool, error |
-| Info / link | `#1C5D5F` (7.55:1 on white) | `#E4F0F1` | `#8AD6C0` (10.44:1 on dark bg) | Default links |
-
-### 2.3 Light theme surface roles
-
-| Token | Value | Use |
+| Role | Token | Value |
 | :--- | :--- | :--- |
-| `--surface-canvas` | `#FFFFFF` | Page background |
-| `--surface-raised` | `#FFFFFF` | Cards and figures (separated by border, not shadow) |
-| `--surface-panel` | `#E4F0F1` | Tinted panels, table headers, bento tiles |
-| `--surface-inset` | `#F3F8F8` | Code blocks, inputs, command previews |
-| `--surface-band` | `#1C5D5F` | Full-width feature/hero/footer band |
-| `--border-subtle` | `#D5E5E6` | Hairline dividers |
-| `--border-strong` | `#9FBFBF` | Control borders |
-| `--text-primary` | `#1F2A2E` | Headings and body |
-| `--text-secondary` | `#3E4F55` | Leads, descriptions (8.56:1) |
-| `--text-tertiary` | `#566A70` | Meta, captions (5.69:1) |
-| `--text-on-band` | `#FFFFFF` | Text on teal/navy |
-| `--text-on-band-soft` | `#E4F0F1` | Secondary text on teal (6.49:1) |
+| Canvas | `--bg` | `#090909` |
+| Panel | `--panel` | `#131211` |
+| Inset panel / code | `--panel-2` | `#0f0e0d` |
+| Hairline | `--line` | `#242424` |
+| Strong hairline | `--line-strong` | `#3a3938` |
+| Primary text | `--text` | `#f0f0f0` |
+| Body copy | `--text-soft` | `#d4d4d4` |
+| Muted metadata | `--muted` | `#8a8a8a` |
+| White | `--white` | `#ffffff` |
+| Blood red fill | `--red` | `#dc1f3a` |
+| Hover/link red | `--red-hover` | `#ff4258` |
+| Deep red | `--red-deep` | `#c4162f` |
+| Success | `--accent-success` | `#7ee2a8` |
+| Warning | `--accent-warning` | `#f2c063` |
+| Danger | `--accent-danger` | `#ff9aa3` |
+| Code accents | blue / orange / string / purple | `#79c0ff` / `#ff7b72` / `#a5d6ff` / `#d2a8ff` |
 
-### 2.4 Dark theme adaptation (optional)
+Contrast checked against the rendered site: body `#d4d4d4` on `#090909` ≈ 13.4:1; muted `#8a8a8a` on canvas/panel ≈ 5.4–5.8:1; links `#ff4258` on canvas/panel ≈ 5.5–5.9:1; white on `#dc1f3a` ≈ 4.9:1. Status always pairs color with a label or icon.
 
-Triggered only by `<html data-theme="dark">` (saved `muse-theme` preference or
-OS preference on the Pure Blood SSG). It keeps the same hierarchy, not the old
-violet palette.
-
-| Token | Value | Use |
-| :--- | :--- | :--- |
-| `--surface-canvas` | `#0E1B1D` | Page background |
-| `--surface-raised` | `#132528` | Cards |
-| `--surface-panel` | `#163335` | Tinted panels |
-| `--surface-inset` | `#0B1517` | Code/inputs |
-| `--border-subtle` | `#244247` | Dividers |
-| `--border-strong` | `#3A6064` | Controls |
-| `--text-primary` | `#F1F7F6` | Body (16.24:1) |
-| `--text-secondary` | `#C5DAD8` | Leads (12.06:1) |
-| `--text-tertiary` | `#A5C2BF` | Meta (9.28:1) |
-| `--accent-primary` | `#65B8A2` | Links/accents (7.49:1) |
-| `--accent-primary-strong` | `#8AD6C0` | Hover |
-| `--accent-secondary` | `#AE6EC4` | Decorative |
+Do not reintroduce the retired warm-teal / purple / mint palette into public brand assets. The legacy CSS variable names remain aliases in `tokens.blood` for compatibility, but their values now map to blood red/deep red.
 
 ---
 
 ## 3. Typography
 
-### 3.1 Families
+All faces are bundled locally in `assets/fonts/` (SIL OFL). No Google Fonts or CDN requests at runtime. Static TTFs feed deterministic resvg renders; WOFF2 is served to browsers.
 
-All faces are vendored locally (no Google Fonts request at runtime) and served
-from the same origin (`font-src 'self'`).
+| Role | Family | Files | Weight |
+| :--- | :--- | :--- | :--- |
+| UI, body, headings | **Public Sans** | `public-sans-var.woff2`, `public-sans-*.ttf` | 400–800 |
+| Display, code, labels | **Space Mono** | `space-mono-400/700.woff2`, `.ttf` | 400 / 700 |
+| Editorial accent | **STIX Two Text** | `stix-two-text-400.woff2`, `.ttf` | 400 |
 
-| Role | Family | Files | Weight | Fallback stack |
-| :--- | :--- | :--- | :--- | :--- |
-| Display & UI | **Public Sans** (variable) | `public-sans-var.woff2` | 100–900 | `"Public Sans", "Public Sans-Fallback", system-ui, sans-serif` |
-| Editorial accent | **STIX Two Text** | `stix-two-text-400.woff2` | 400 | `"STIX Two Text", Georgia, "Times New Roman", serif` |
-| Code & labels | **Space Mono** | `space-mono-400.woff2`, `space-mono-700.woff2` | 400 / 700 | `"Space Mono", "IBM Plex Mono", ui-monospace, monospace` |
-| Legacy code fallback | IBM Plex Mono | `plex-400.woff2`, `plex-600.woff2` | 400 / 600 | kept for existing artifacts only |
-| Legacy test asset | Inter | `inter-var.woff2` | 100–900 | retained; not used by the new UI |
+Hierarchy:
 
-Font provenance (all SIL Open Font License 1.1):
-
-- Public Sans — `@fontsource-variable/public-sans@6.0.1`, `latin-wght-normal`
-- STIX Two Text — `@fontsource/stix-two-text@6.0.1`, `latin-400-normal`
-- Space Mono — `@fontsource/space-mono@6.0.1`, `latin-400-normal`, `latin-700-normal`
-
-Public Sans includes a metric-matched fallback `@font-face`
-(`"Public Sans-Fallback"`, `size-adjust: 105%`, ascent/descent overrides) so the
-font swap does not move layout.
-
-### 3.2 Hierarchy
-
-| Role | Family | Weight | Size (desktop) | Line-height | Tracking |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| Display / hero | Public Sans | 700 | 48–64px (clamp) | 1.12–1.16 | −0.025em |
-| Section title | Public Sans | 700 | 32–40px | 1.16 | −0.02em |
-| Card title | Public Sans | 600 | 20–24px | 1.25 | −0.01em |
-| Lead / lede | STIX Two Text | 400 | 20–24px | 1.5 | 0 |
-| Body | Public Sans | 400 | 16–18px | 1.65 | 0 |
-| Eyebrow / label | Space Mono | 700 | 11–13px, uppercase | 1.4 | 0.08em |
-| Code / command | Space Mono | 400/700 | 13–15px | 1.6 | 0 |
-| Caption / meta | Public Sans or Space Mono | 400 | 12–14px | 1.45 | 0 |
-
-Rules:
-
-- One display headline per screen; don't stack two competing hero headlines.
-- Use STIX Two Text for leads, pull quotes, and editorial captions — not for
-  long body paragraphs, buttons, or data tables.
-- Use Space Mono for code, commands, protocol names, stats labels, and
-  eyebrows. Never set a paragraph in monospace.
-- Sentence case for headings and buttons. Uppercase is reserved for short
-  labels and eyebrows.
+- **Hero/social hook:** Space Mono 700, uppercase, tight tracking, large enough to read in feed previews; one word may sit in a red stamp block.
+- **Section headings:** Public Sans 700–800, sentence case, tight leading.
+- **Body/leads:** Public Sans 400–600, plain language, readable line length.
+- **Eyebrows/labels:** Space Mono 700, uppercase, wide tracking, muted or red.
+- **Code/terminal:** Space Mono 400/700 on inset panels.
+- **STIX Two Text:** limited to editorial leads/quotes; not buttons or data tables.
 
 ---
 
-## 4. Components
+## 4. Components & states
 
 ### 4.1 Buttons
 
-- Shape: **pill** (`border-radius: 999px`).
-- Minimum height: **44px** (small variant: 36px visual, padded hit area ≥44px
-  where it is a primary touch action).
-- Primary: `--brand-teal` fill, white text, no shadow/gradient; hover
-  `--brand-teal-deep`; focus 2px focus ring offset 2px.
-- Secondary: white/transparent fill, 1px `--border-strong` border,
-  `--text-primary`; hover neutral tint + teal border.
-- Dark-band primary: white fill, teal text; secondary: transparent with white
-  border and white text.
-- Font: Public Sans 600, 14–16px, no letter-spacing.
-- Transitions: background/border 140ms; no scale bounce.
+- Pill shape; 44px minimum height (36px visual small variant still needs a 44px touch target).
+- Primary: `#dc1f3a` fill, white text, no shadow/gradient; hover `#c4162f`; focus 2px `#ff4258` ring offset 2px.
+- Secondary: transparent fill, `#3a3938` border, light text; hover panel fill + red-hover border.
+- Disabled: opacity `.6`, no hover animation, `cursor: not-allowed`.
 
-### 4.2 Cards, panels & surfaces
+### 4.2 Panels, cards, code & chat
 
-- Flat fills only: white with 1px `--border-subtle`, or `--brand-neutral`
-  tint. Radius **0–3px**.
-- No `box-shadow` anywhere in the UI. Elevation is replaced by color blocks,
-  borders, and spacing.
-- Kicker labels in Space Mono uppercase; metrics in Public Sans 700 with
-  tabular numerals.
-- Feature bands use full-bleed teal with white text or neutral `#E4F0F1` with
-  teal/navy text. One band per page is usually enough.
+- Flat `#131211` panel with 1px `#242424` border and 0–3px radius. No `box-shadow` anywhere.
+- Code/terminal panel: `#0f0e0d` or `#131211`, red `$` prompt, mono body, hairline dividers, horizontal scroll or wrap inside the panel.
+- Chat/dialogue panel: flat panel, mono labels (`AGENT`, `YOU`), red status blocks; used for relatable memory moments.
+- Card grids collapse to one column on small screens; grid children carry `min-width: 0`.
 
-### 4.3 Badges, chips & pills
+### 4.3 Badges, chips, tables, forms
 
-- Full pill; small (11–13px) Space Mono or Public Sans 600.
-- Neutral: `#E4F0F1` fill, teal text; outline: 1px border.
-- Status pills use semantic color + label (e.g. "RO", "W", "DEST").
-- Purple and mint are accent dots/underlines only, never the sole status cue.
+- Pills/chips: full radius, flat fill, 1px hairline, mono 700 labels. Status uses semantic color + text (`RO`, `W`, `DEST`).
+- Tables: flat bordered container, `#131211` header row, hairline row dividers; horizontal scroll wrapper on narrow screens.
+- Inputs: `#0f0e0d` inset fill, 1px `#3a3938` border, 3px radius, 44px minimum height, 2px red-hover focus ring; visible labels and inline error text.
 
-### 4.4 Forms
+### 4.4 Navigation
 
-- Inputs: 3px radius, white fill, 1px `--border-strong`, 44px minimum height;
-  focus ring 2px teal with 2px offset; placeholder `--text-tertiary`.
-- Labels above inputs in Public Sans 600 12–13px; helper text in tertiary.
-- Error text uses danger color plus text, never red border alone.
+- Sticky dark bar on `#090909` with hairline bottom border; red uppercase wordmark and mono section links.
+- Active link: red text/underline or tinted panel. Mobile nav wraps/stack with 44px targets.
 
-### 4.5 Navigation
+### 4.5 Seven required UI states
 
-- Light bar on white with a 1px bottom border; no blur/glass, no dark
-  translucent surface.
-- Brand wordmark left; links right; primary CTA is a teal pill.
-- Full link list collapses into the menu below **1024px**; mobile sheet is a
-  white panel with teal links and 44px rows.
-- Active link: teal text with a 2px underline or neutral pill.
-
-### 4.6 Tables & code
-
-- Tables sit in a bordered container; header row uses `--surface-panel`; cell
-  borders hairline. Horizontal scroll wrapper on narrow screens.
-- Code blocks: `--surface-inset` fill, 3px radius, 1px border, Space Mono,
-  horizontal scrolling; inline code is tinted neutral with teal text.
+Every interactive component handles: **default, loading** (content-shaped skeleton, never a lone spinner), **empty** (helpful copy + CTA), **error** (inline message + retry), **focus** (visible 2px ring), **disabled**, and **mobile** (<640px stacks, full-width touch-friendly actions).
 
 ---
 
-## 5. Layout, spacing & shape
+## 5. Layout, spacing & motion
 
-- **Spacing scale (4px base):** `4, 8, 12, 16, 20, 24, 32, 72` px. Components
-  use the smaller steps; section rhythm uses 48–72px vertical padding
-  (scaled down on mobile).
-- **Container:** max width 1184–1216px (`76rem`), gutter 20–32px.
-- **Grid:** 12-column mental model; bento/card grids collapse to one column
-  below 640px. Grid children carry `min-width: 0`.
-- **Radius:** `0` (bands, cards), `3px` (inputs, small controls), `999px`
-  (buttons, pills). No 8–28px rounded cards.
-- **Borders:** 1px hairlines; strong borders only on interactive controls.
-- **Depth:** no shadows, no blur glass, no glows. Separate surfaces with color
-  blocks, borders, and whitespace.
-- **Breakpoints:** 1024px (nav collapse / multi-column), 768px (two-column to
-  single), 480–640px (single column, full-width buttons).
-- **Touch targets:** ≥44×44px for all interactive controls.
-- **Motion:** short (120–220ms) opacity/transform transitions; honor
-  `prefers-reduced-motion`; nothing animates offscreen; content readable
-  without JavaScript.
+- Spacing scale: `4, 8, 12, 16, 24, 32, 48, 64` px; section rhythm 48–72px; mobile reduces spacing.
+- Container: 76–90rem max width, 20–64px gutters.
+- Radius: 0 for bands, 2–3px for controls/panels, full pill for tags/actions.
+- Borders: 1px hairlines; strong borders only on controls.
+- Breakpoints: 1024px / 768px / 640px content-driven; no horizontal overflow at 320px.
+- Touch targets: ≥44×44px preferred; WCAG 2.2 AA minimum 24×24px.
+- Motion: short 120–220ms opacity/transform transitions; respect `prefers-reduced-motion`; nothing essential requires animation. Scroll/hero behavior should remain readable without JavaScript.
 
 ---
 
-## 6. Illustration & human/network motifs
+## 6. Illustration & mark
 
-- Build motifs from circles/nodes and 1.5–2px connecting lines (the logo's M is
-  itself a five-node network with a held core).
-- Palette: teal structure, mint and plum nodes, neutral fields, white canvas.
-  On teal bands, invert to white structure with mint/plum nodes.
-- Keep illustration decorative (`aria-hidden="true"`), with meaning repeated in
-  text. No stock photos, no 3D chrome, no neon glow.
-- Diagrams (architecture, lifecycle, charts) follow the same flat palette:
-  teal axes/inks, neutral panels, semantic green/amber/red for state, Space
-  Mono labels, 0–3px radii. Figures sit in a bordered white/neutral frame.
+- The M mark is a flat five-node network: red `#ff4258` / `#dc1f3a` on dark, no gradients. On red blocks, use white mark.
+- Decorative node/line motifs are optional; keep them flat and `aria-hidden`.
+- No stock photos, no 3D chrome, no neon glow.
+- Social/card visuals combine typography, stamp block, mono code/chat panels, and flat hairline frames.
 
 ---
 
 ## 7. Accessibility
 
-- WCAG 2.2 AA minimum: 4.5:1 body text, 3:1 large text/UI boundaries.
-- Decorative accents (`#65B8A2`, `#AE6EC4`, `#278968`) are not used for small
-  text on white. Use teal `#1C5D5F` or semantic dark text colors instead.
-- Focus-visible is mandatory on every interactive element: 2px solid teal
-  outline with 2px offset (mint/white on dark bands).
-- Status is never color-only. Icons or labels accompany state colors.
-- All images/diagrams have alt text or `aria-labelledby` `<title>`/`<desc>`.
-- Respect reduced motion and keep 200% zoom reflow free of horizontal loss.
-- Audit pairs live in `apps/website/scripts/audit-a11y.ts`; keep them aligned
-  with this guide when tokens change.
+- WCAG 2.2 AA minimum: 4.5:1 body text, 3:1 large text and UI boundaries.
+- Focus-visible mandatory on every interactive element.
+- Status never color-only; use labels/icons/semantic text.
+- All images/diagrams have alt text or `<title>`/`<desc>`.
+- Respect reduced motion and 200% zoom reflow; no horizontal loss at 320px.
+- Site gate `scripts/site-qa.ts` checks axe-core WCAG 2.2 AA, keyboard skip link, no-JS readability, 320/768/1280 reflow, 404 recovery, social metadata, and OG/Twitter file dimensions/payload.
 
 ---
 
-## 8. Social, banner & brand assets
+## 8. Brand assets & social previews
 
-- **Logo mark:** flat teal M-network; nodes use plum/mint; core held in navy or
-  white. No gradients on the mark. On teal tiles: white M with mint/plum nodes.
-- **Wordmark:** lowercase `musememory`, `muse` in ink/teal, `memory` in brand
-  green (or mint on dark/teal).
-- **Card system:** white or teal color-block layouts, generous margins, pill
-  chips, thin rules, no shadows/gradients. Use STIX Two Text for editorial
-  quotes and Space Mono for commands/labels.
-- **Asset surfaces generated by `apps/website/scripts/build-brand-assets.ts`:**
-  - `public/favicon.svg`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`
-  - `public/brand/og.{svg,png}`, `twitter-card.{svg,png}`, `banner.{svg,png}`,
-    `readme-banner.{svg,png}`
-  - `public/brand/social/{post-1080,banner-1500x500,story-1080x1920,avatar-400}.{svg,png}`
-  - root `assets/banner.{svg,png}` mirror
-- **Social kits:** templates must consume these same tokens/fonts; no
-  third-party runtime fonts or CDN fetches. Validate copy limits, alt text,
-  and claim sources after re-rendering.
+Generator: `scripts/build-brand-assets.ts` → deterministic SVG + PNG via resvg using `assets/fonts/`.
+
+| Asset | Dimensions | Use |
+| :--- | :--- | :--- |
+| `assets/brand/og.png` / `.svg` | 1200×630 | Website Open Graph preview |
+| `assets/brand/twitter-card.png` / `.svg` | 1200×628 | X/Twitter `summary_large_image` |
+| `assets/brand/banner.png` / `.svg` | 1280×640 | Repository banner |
+| `assets/brand/readme-banner.png` / `.svg` | 1280×400 | README banner |
+| `assets/brand/social/post-1080.png` | 1080×1080 | Square social post |
+| `assets/brand/social/banner-1500x500.png` | 1500×500 | Social cover |
+| `assets/brand/social/story-1080x1920.png` | 1080×1920 | Story |
+| `assets/brand/social/avatar-400.png` | 400×400 | Profile tile (must survive circular crop) |
+| `assets/brand/favicon.svg`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png` | 64/180/192/512 | Site icons |
+| `assets/social/github-repo-card.png` / `.svg` | 1280×640 | GitHub repository social preview |
+
+Rules:
+
+- **Timeless copy:** no release versions (`v4.x.x`), tool/profile/agent/test counts, or other volatile figures in brand/social/OG/GitHub art unless explicitly requested. Use qualitative product language instead.
+- Every OG/Twitter asset: exact dimensions, under 300KB, absolute canonical URL, image dimensions + alt text. GitHub social preview: PNG/JPG/GIF under 1MB, recommended 1280×640; upload manually in repository Settings → Social preview (GitHub has no API write endpoint).
+- Website deployment copies `og.png`, `twitter-card.png`, `favicon.svg`, touch/app icons, and fonts next to `index.html` under `/musememory/`.
+- Keep copy formula-led (Problem → Promise → Proof → Benefits → CTA, AIDA, or PAS) and run a humanize pass.
 
 ---
 
@@ -291,13 +161,13 @@ Rules:
 
 | Do | Don't |
 | :--- | :--- |
-| Lead with white space and hairline rules | Add shadows, glows, glass blur, or gradients |
-| Use pill buttons and tags | Use 8–28px rounded cards |
-| Separate sections with teal/navy/neutral color blocks | Use rounded gradient cards |
-| Use Public Sans for UI/display, STIX for leads/quotes, Space Mono for code | Use monospace for paragraphs or serif for buttons |
-| Use teal `#1C5D5F` for links, primary actions, focus | Use purple/mint for small text or status alone |
-| Keep the mark flat and geometric | Reintroduce the old violet→cyan gradient |
-| Publish only sourced claims from `claims.json` | Invent counts or performance numbers |
+| Lead with `#090909` canvas and flat panels | Add shadows, glows, glass blur, gradient meshes |
+| Use red stamp blocks sparingly for the punch word | Paint every heading red |
+| Use Space Mono for display/code and Public Sans for prose | Set body copy in mono or all-caps |
+| Keep cards timeless and human | Bake versions/tool counts into social art |
+| Ask a real question or give one CTA | Use engagement bait or fake urgency |
+| Keep text inside safe margins and readable at feed size | Put tiny terminal text in a square/story card |
+| Publish only sourced claims | Invent numbers, features, or legacy-only claims |
 
 ---
 
@@ -305,47 +175,23 @@ Rules:
 
 | Surface | Source of truth |
 | :--- | :--- |
-| Public design guide (committed) | `docs/design-guide.md` |
-| Naming & voice (committed) | `docs/brand.md` |
-| Astro site tokens & components | `apps/website/src/styles/global.css`, `src/components/*`, `src/layouts/Base.astro` |
-| Pure Blood SSG (deployed v4 site) | `blood/packages/site/landing_theme.blood`, `layout.blood`, `pages.blood`, `build.blood` (Studio keeps shared `tokens.blood` `site_stylesheet()`) |
-| Brand/banner/OG raster assets | `apps/website/scripts/build-brand-assets.ts` → `apps/website/public/**`, `assets/banner.*` |
-| Website fonts | `apps/website/src/assets/fonts/*.woff2` + `apps/website/public/fonts/*.woff2` |
-| Pure Blood fonts | copied from `apps/website/src/assets/fonts/` into `release-site/fonts/` by `.github/workflows/pages.yml` |
-| A11y/visual gates | `apps/website/scripts/audit-a11y.ts`, `audit-visual.ts`, `qa-gate.ts` |
-| Local agent design tokens (uncommitted) | `.agents/brand/design.md`, `.agents/brand/tokens/*` |
+| Public design guide | `docs/design-guide.md` |
+| Naming & voice | `docs/brand.md`; `.agents/context/brand.md`; `.agents/brand/voice.md` |
+| Agent tokens & design rules | `.agents/brand/design.md`, `.agents/brand/tokens/*`, `.agents/brand/a11y.md` |
+| Pure Blood SSG | `blood/packages/site/landing_theme.blood`, `layout.blood`, `pages.blood`, `build.blood` |
+| Studio UI | `blood/packages/server/dashboard.blood` over `blood/packages/site/tokens.blood` |
+| Brand/social/OG/GitHub assets | `scripts/build-brand-assets.ts` → `assets/brand/**`, `assets/banner.*`, `assets/social/github-repo-card.png` |
+| Website delivery | `scripts/build-site.sh` copies fonts, OG/Twitter cards, and icons; `.github/workflows/pages.yml` deploys the site |
+| Website metadata | `blood/packages/site/layout.blood`: canonical, robots, Open Graph, Twitter card, image dimensions/alt, favicon, JSON-LD |
+| Browser/asset gate | `scripts/site-qa.ts` (`bun run site:qa`) |
+| Shared fonts | `assets/fonts/*.woff2` + static `*.ttf` for offline rendering |
+| Legacy Astro site | Retired; assets moved under `assets/` and `scripts/` |
 
 ---
 
-## 11. Single-page website — dark blood system (`v4.1.0+`)
+## 11. Single-page website contract
 
-The deployed Pure Blood SSG (`blood/packages/site/`) is one long-scroll editorial landing modeled on the `discord.bloodpkgs.org` layout, replacing the warm-teal website theme. It keeps Public Sans for prose and Space Mono for the display/code voice, with red stamped uppercase `<mark>` highlights, dark code/session panels, CSS-only benchmark tabs, red-ruled next-step cards and a two-column FAQ.
-
-### 11.1 Palette
-
-| Role | Token | Value |
-| :--- | :--- | :--- |
-| Canvas | `--bg` | `#090909` |
-| Panel | `--panel` | `#131211` |
-| Panel inset | `--panel-2` | `#0f0e0d` |
-| Hairline / strong rule | `--line` / `--line-strong` | `#242424` / `#3a3938` |
-| Primary text | `--text` | `#f0f0f0` |
-| Body copy | `--text-soft` | `#d4d4d4` |
-| Muted copy / metadata | `--muted` | `#8a8a8a` |
-| Blood red fill (marks, buttons, bars) | `--red` | `#dc1f3a` |
-| Blood red hover / link text | `--red-hover` | `#ff4258` |
-| Deep red hover | `--red-deep` | `#c4162f` |
-| Code accents | `--code-blue` / `--code-orange` / `--code-string` / `--code-purple` | `#79c0ff` / `#ff7b72` / `#a5d6ff` / `#d2a8ff` |
-
-Contrast checked with axe-core (desktop + mobile): body `#d4d4d4` on `#090909` (13.4:1), muted `#8a8a8a` on `#090909`/`#131211` (5.4–5.8:1), links `#ff4258` on `#090909`/`#131211` (5.5–5.9:1), white on `#dc1f3a` (4.9:1). Green/teal tokens (`#1C5D5F`, `#156152`, `#278968`) are absent from the landing stylesheet.
-
-### 11.2 Layout contract
-
-- Header: red uppercase wordmark + version badge; mono anchor nav (`Guide`, `Benchmarks`, `Questions`, `GitHub`).
-- Hero: Space Mono display with `#dc1f3a` stamped marks, agent instruction panel, red primary CTA, muted pre-release note.
-- Demo: 5/7 split of a Blood code panel and a `# session` chat panel.
-- Split sections: prose left / code or terminal panel right; `.term-panel .code` wraps long lines.
-- Benchmarks: three CSS radio tabs (`Startup`, `MCP context`, `Store size`) with hatched comparison bars and `#dc1f3a` bars for musememory.
-- Next-step cards: four columns with 2px `#dc1f3a` top rules.
-- Questions: two-column `<h3>`/`<p>` grid.
-- Files produced by `site build`: `index.html`, `404.html`, `styles.css`, `llms.txt`, `llms-full.txt` (5 files).
+- Pure Blood SSG writes `index.html`, `404.html`, `styles.css`, `llms.txt`, `llms-full.txt`, `robots.txt`, and `sitemap.xml`; deployment adds fonts, `og.png`, `twitter-card.png`, favicons, and icons.
+- Homepage: single `<h1>`, hero with stamped marks, code/session demo, guide split, CSS-only benchmark tabs, guardrails terminal, install section, next-step cards, and two-column FAQ.
+- SEO/AEO head: canonical, `robots` (`noindex,follow` on 404), description, Open Graph, Twitter `summary_large_image`, image dimensions/alt, `SoftwareApplication` + `WebSite` JSON-LD, favicon/touch icons, robots.txt, sitemap.xml.
+- Browser gate (`bun run site:qa`) checks all files/assets, social metadata, image dimensions/payload, keyboard focus, axe-core WCAG 2.2 AA, no-JS readability, 320/768/1280 reflow, console cleanliness, and 404 recovery.
