@@ -130,10 +130,11 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           cd release-dist
-          tar -czf musememory-site.tar.gz \
+          tar -czf ../musememory-site.tar.gz \
             --exclude='musememory-*' \
-            --exclude='SHA256SUMS' \
+            --exclude='SHA256SUMS*' \
             --exclude='blood-sbom*' .
+          mv ../musememory-site.tar.gz .
           sha256sum musememory-* > SHA256SUMS
           cat > blood-sbom.cdx.json <<EOF
           {
