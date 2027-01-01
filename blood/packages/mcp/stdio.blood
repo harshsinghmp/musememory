@@ -3,7 +3,7 @@ namespace muse.mcp
 /// Creates an initialized `mcp.Session` serving the lean catalog for `ctx`.
 pub fn create_session(ctx: ServerContext) -> mcp.Session fails { mcp.Error } {
     let cat = build_catalog(ctx.profile, ctx.description_mode)?
-    let cfg = mcp.Session.Config.new("musememory", "4.0.0")
+    let cfg = mcp.Session.Config.new("musememory", "4.0.1")
     mcp.Session.new(move cfg, move cat)?
 }
 

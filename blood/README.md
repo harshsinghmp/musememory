@@ -1,7 +1,7 @@
 # musememory Pure Blood Port (`v4.x.x`)
 
-> **Single source of truth** for the Pure Blood **`v4.0.0`** release (landed via PR #668, #670, #671, #672; tag `v4.0.0`).
-> Upgraded from **`v3.7.1`** → **`v4.0.0`** (`v4.x.x`, **major release only** — no minor/patch cut).
+> **Single source of truth** for the Pure Blood **`v4.0.1`** release (`v4.0.0` landed via PR #668, #670, #671, #672; `v4.0.1` patch adds PR #679–#682).
+> Upgraded from **`v3.7.1`** → **`v4.0.0`**; **`v4.0.1`** is a patch refresh (Blood `0.0.30`, warm-teal brand, native install copy, MCP/WAL fixes).
 > Last verified: **2027-01-01** on **`linux-x64`** with **Blood `0.0.30 (#b47e811c)`** + OpenSSL 3 `libcrypto` (`crypto_shim.c`) *(previous `v4.0.0` release verified 2026-12-30 across `linux-x64`, `linux-arm64`, and `darwin-arm64` on Blood `0.0.26 (#9278c48e)`)*.
 
 ---
@@ -10,7 +10,7 @@
 
 | Decision | Choice | Why |
 | :--- | :--- | :--- |
-| **Version** | **`v4.0.0`** (released from `v3.7.1`) | Forward-only major release. Live on [GitHub Releases](https://github.com/harshsinghmp/musememory/releases/tag/v4.0.0) with 20 signed assets. |
+| **Version** | **`v4.0.1`** (patch on `v4.0.0`) | Forward-only patch release. Live on [GitHub Releases](https://github.com/harshsinghmp/musememory/releases/tag/v4.0.1) with signed assets. |
 | **Language & runtime** | **Pure Blood + OpenSSL 3 `libcrypto` shim** | Single compiler across core engine, storage, MCP server, CLI, Studio API/UI, website SSG, and Wasm playground; audited OpenSSL 3 `libcrypto` via `crypto_shim.c`. |
 | **Distribution** | **Option A: 100% dependency-free native binary** | No npm launcher, no `optionalDependencies`, no Node or Bun required. Shipped via GitHub Releases + [`blood/install.sh`](./install.sh) (`SHA256SUMS` fail-closed + optional Cosign). |
 | **MCP surface** | **12 lean tools, 3 profiles** (from `dev` #667) | `7 RO` + `4 W` + `1 DEST`; profiles `readonly` (7), `core` (11), `full` (12); `openWorldHint: false` on all 12. No legacy 130-tool aliases or 7-profile names. |
