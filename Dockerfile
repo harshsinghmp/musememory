@@ -4,7 +4,6 @@ FROM oven/bun:1.3.14-alpine AS builder
 WORKDIR /build
 
 COPY package.json bun.lock ./
-COPY apps/website/package.json ./apps/website/package.json
 RUN bun install --frozen-lockfile
 
 COPY tsconfig.json schema.json ./
@@ -17,8 +16,7 @@ FROM oven/bun:1.3.14-alpine AS prod-deps
 WORKDIR /deps
 
 COPY package.json ./
-RUN bun -e 'const p=JSON.parse(require("fs").readFileSync("package.json","utf8")); delete p.workspaces; require("fs").writeFileSync("package.json", JSON.stringify(p, null, 2));' \
-  && bun install --production
+RUN bun install --production
 
 FROM oven/bun:1.3.14-alpine AS runtime
 WORKDIR /app

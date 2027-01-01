@@ -12,7 +12,7 @@
  * produced it).
  *
  * Usage:
- *   bun run apps/website/scripts/build-readme-gif.ts
+ *   bun run scripts/build-readme-gif.ts
  *   FFMPEG=/path/to/ffmpeg FFPROBE=/path/to/ffprobe bun run build:gif
  */
 import { Resvg } from "@resvg/resvg-js";
@@ -29,13 +29,13 @@ import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const siteDir = resolve(here, "..");
-const repoDir = resolve(siteDir, "..", "..");
-const outGif = join(repoDir, "assets", "muse-memory-demo.gif");
-const workDir = join(siteDir, ".gif-build");
-const fontDir = join(siteDir, "src", "assets", "fonts");
+const repoDir = resolve(here, "..");
+const assetsDir = join(repoDir, "assets");
+const outGif = join(assetsDir, "muse-memory-demo.gif");
+const workDir = join(assetsDir, ".gif-build");
+const fontDir = join(assetsDir, "fonts");
 
-// --- Brand tokens (mirrors apps/website/src/styles/global.css) --------------
+// --- Brand tokens (mirrors docs/design-guide.md and blood/packages/site/tokens.blood) ---
 const C = {
   bg: "#FFFFFF",
   panel: "#FFFFFF",
@@ -449,7 +449,7 @@ function tool(name: string): string {
   throw new Error(`Install ${name} or set ${name.toUpperCase()}=/path/to/${name}.`);
 }
 
-function run(bin: string, args: string[], cwd = siteDir): string {
+function run(bin: string, args: string[], cwd = repoDir): string {
   return execFileSync(bin, args, { cwd, stdio: ["ignore", "pipe", "inherit"] }).toString();
 }
 
@@ -477,7 +477,7 @@ const ffprobe = tool("ffprobe");
 console.log("== clean ==");
 if (existsSync(workDir)) rmSync(workDir, { recursive: true, force: true });
 mkdirSync(workDir, { recursive: true });
-mkdirSync(join(repoDir, "assets"), { recursive: true });
+mkdirSync(assetsDir, { recursive: true });
 
 const timeline = buildTimeline();
 assertLayout();

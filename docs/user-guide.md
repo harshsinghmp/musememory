@@ -1,221 +1,183 @@
-# musememory — Daily Developer Guide
+# musememory User Guide
 
-> **Audience**: Software engineers pairing daily with AI coding agents (Cursor, OpenCode, Claude Code, Antigravity, Windsurf, Codex, Hermes).
-
----
-
-## 1. Who this guide is for
-
-Use this guide if you:
-- Work daily with AI coding assistants on production repositories.
-- Re-explain the same architecture rules and constraints at the start of every chat.
-- Have seen an agent revert a fragile fix you solved yesterday.
-- Want verified decisions and pitfalls to carry across sessions and tools.
+> **Audience:** developers pairing daily with coding agents such as Claude Code, Cursor, Codex, Windsurf, Gemini CLI, OpenCode, Hermes, and OpenClaw.
+>
+> This guide covers the current **`v4.1.0` Pure Blood** binary. The legacy `v3.7.1` TypeScript/Bun command set is described in [`cli-reference.md`](./cli-reference.md).
 
 ---
 
-## 2. The problem: context resets every session
+## The daily tax
 
-Every developer pairing with AI pays an invisible, compounding tax every day:
+Every new chat starts from zero. You retype the architecture rule, the retry ceiling, the table that must stay read-only. The agent nods, writes good code, then the window compacts or closes. Next session it asks the same question, or it confidently undoes yesterday's fix.
 
-```
-                     TRADITIONAL AI CODING LOOP (HIGH TAX)
-  ┌────────────────┐     ┌────────────────┐     ┌────────────────┐     ┌────────────────┐
-  │  Start New Chat│ ──► │ Spend 10 Mins  │ ──► │  Agent Writes  │ ──► │ Agent Breaks   │
-  │   or Subagent  │     │  Re-prompting  │     │  Working Code  │     │ Past Invariant │
-  └────────────────┘     └────────────────┘     └────────────────┘     └────────────────┘
-                                                                               │
-                         ┌─────────────────────────────────────────────────────┘
-                         ▼
-  ┌────────────────┐     ┌────────────────┐
-  │ Chat Compacts  │ ──► │ Memory Lost,   │
-  │ or Closes      │     │ Start Over     │
-  └────────────────┘     └────────────────┘
-```
+Pasting a growing rules file into every prompt does not fix it. The file gets long, stale, and expensive, and nothing checks whether a rule still matches the code. musememory keeps the durable parts in `.memory/` beside the repository so a connected agent can reload them on demand.
 
-When your chat window compacts or closes:
-1. **Unspoken Invariants Disappear**: The agent forgets why you chose specific libraries, how your authentication flow is structured, or which mocking libraries you avoid.
-2. **Context Compaction Destroys Focus**: Mid-refactor compaction wipes out active subagent states, causing the model to hallucinate or ask "What were we working on?".
-3. **Knowledge Remains Trapped**: Hard-earned solutions discovered in one terminal window never transfer to your other windows or your teammates.
+## What you get
 
-musememory stores those rules locally so your agent reloads them on demand.
+- One native binary with no Node, Bun, npm, or background daemon at runtime.
+- A small MCP surface: 12 tools across 3 profiles (`readonly`, `core`, `full`), with read-only tools separated from writes and a single isolated destructive gate.
+- A local SQLite and Markdown store under `.memory/` (project) and `~/.memory/` (global).
+- Cited L0 hot facts for small durable facts that need references and an optional expiry.
+- Vibeguard secret scanning on writes, with blocked values never stored or echoed.
+- A local Studio dashboard over health, search, capture, constraints, ADRs, provenance, hot cache, and exports.
 
----
+## Install and connect
 
-## 3. The 3-step daily loop
-
-With musememory installed, your daily engineering workflow transforms into a clean, 3-phase compounding loop:
-
-```
-                         THE COMPOUNDING COGNITIVE LOOP
-                              ┌──────────────────┐
-                              │ 1. PRE-FLIGHT    │
-                              │    GROUNDING     │
-                              │ (`/muse-ground`) │
-                              └────────┬─────────┘
-                                       │
-                                       ▼
-                              ┌──────────────────┐
-                              │  2. IN-FLIGHT    │
-                              │   COORDINATION   │
-                              │  (`CURRENT.md`)  │
-                              └────────┬─────────┘
-                                       │
-                                       ▼
-                              ┌──────────────────┐
-                              │  3. POST-FIX     │
-                              │    CAPTURE       │
-                              │ (`/muse-capture`)│
-                              └──────────────────┘
-```
-
----
-
-### Phase 1: Pre-Flight Grounding (Start of Every Session)
-
-Before writing or modifying any code, ground your agent in active constraints and relevant past decisions.
-
-#### Via Agent Slash Command:
-```
-/muse-ground
-```
-*Retrieves the top relevant architectural decisions, active working constraints, and negative warnings under your exact token budget.*
-
-#### Via Direct CLI:
 ```bash
-# Preview what your agent will see for an active task
-musememory context --query "implement stripe webhook" --token-budget 1500
+curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh | sh
+musememory doctor
+musememory --version
 ```
 
-#### What Happens Under the Hood:
-- The engine searches local `.memory/` and global `~/.memory/` using FTS5 BM25 and code anchor matching.
-- Any negative anti-patterns (e.g. `DO_NOT_USE`) receive instant priority elevation.
-- The results are greedily packed into your exact token budget with zero prompt overflow.
+The installer places `musememory` and a `memory` symlink in `~/.local/bin` by default. `musememory --version` prints:
 
----
-
-### Phase 2: In-Flight Coordination (`CURRENT.md`)
-
-When working through complex tasks or long-running refactors, keep your agent synchronized with `CURRENT.md`.
-
-#### The `CURRENT.md` Contract:
-Your `.memory/CURRENT.md` file is the **single source of truth for in-flight execution**:
-
-```markdown
-# 📍 Active Task: Migrate Session Storage to Redis
-
-### Invariants & Hard Constraints:
-- Do not add external session middleware; use the internal Redis adapter.
-- Must support fallback to in-process memory in local development.
-
-### What is Done:
-- [x] Provisioned Redis client connection pool in `src/redis.ts`.
-- [x] Verified connection retry backoff with unit tests.
-
-### What is Explicitly Not Done Yet:
-- [ ] Session cookie serialization and TTL renewal.
-- [ ] E2E integration test for redis disconnect.
-
-### Next Concrete Task:
-- Implement TTL renewal in `src/session/manager.ts`.
+```text
+musememory v4.1.0 (blood 0.0.30, schema v1/1001, 12 lean tools, 3 profiles)
 ```
 
-#### Why This Protects You:
-If your editor compacts context or your terminal session crashes, the agent immediately re-reads `CURRENT.md` upon resume and continues with zero hesitation or drift.
+Find your agent ID and print the MCP config entry:
 
----
-
-### Phase 3: Post-Fix Capture & Compounding
-
-When you solve a tricky bug, establish a design constraint, or make an architectural decision, capture it immediately so you never have to solve it again.
-
-#### Via Agent Slash Command:
-```
-/muse-capture
-```
-*Prompts the agent to distill the recent fix into an atomic memory entry, automatically running Vibeguard secret scanning before saving.*
-
-#### Via Direct CLI:
 ```bash
-# Capture an architectural decision
-musememory capture \
-  --title "Use in-process SQLite WAL with busy_timeout 5000" \
-  --type "decision" \
-  --content "Prevent database locking under multi-agent load by setting busy_timeout to 5000ms." \
-  --tags "sqlite,concurrency,wal"
-
-# Capture a negative anti-pattern (What NOT to do)
-musememory capture \
-  --title "Do not mount SQLite over NFS/SMB network shares" \
-  --type "anti_pattern" \
-  --content "NFS network mounts corrupt SQLite WAL headers and cause split-brain states." \
-  --reproduction "mount -t nfs host:/data ./db && sqlite3 ./db/test.db"
+musememory connect --list
+musememory connect claude-code --profile core
 ```
 
----
+Paste the printed `mcpServers` block into your agent's config. Use `readonly` for review-only agents, `core` for normal coding work, and `full` only when destructive operations are intended.
 
-## 4. Power Tools & Utilities
+## The three-step loop
 
-| Command | Skill | What It Does for You |
-| :--- | :--- | :--- |
-| `musememory why "<symbol/path>"` | `/muse-why` | Explains **why** a function or file was designed this way before you refactor it. Synthesizes past ADRs, bug fixes, and constraints. |
-| `musememory health` | `/muse-health` | Runs the 5-pillar health check (store integrity, code anchors, doc/code alignment, anti-pattern sentry, technical debt) before opening a PR. |
-| `musememory conflicts --dry-run` | — | Previews the memory pairs the contradiction engine *would* flag, without changing anything. Use it before trusting a health-gate conflict count. |
-| `search(as_of="<iso>")` | — | Executes bi-temporal point-in-time recall, returning active memories and undetermined boundary items without date invention. |
-| `memory_lifecycle(verb)` | — | Executes one of the five canonical lifecycle verbs (`change`, `end`, `correct`, `revert`, `forget`) with full audit logging. |
-| `musememory doctor` | — | Validates database WAL files, checks MCP server readiness, and audits token allocations. |
-| `musememory ui` | — | Launches the Web Observability Studio (`http://localhost:31337`) with live visual health scorecards, memory graphs, and optimization triggers. |
-| `musememory optimize` | — | Prunes dead candidate memories, removes expired observations, and defragments SQLite WAL files. |
+### 1. Ground the session
 
----
+On the first turn, the agent calls `memory_context` with `{"action":"session"}`. You can preview the same response from a terminal:
 
-## 5. Stimulate: The 30-Day Payoff
-
-Here is what happens after two weeks of using musememory:
-
-- **Zero Repetitive Prompting**: You never have to type "Remember to use TypeScript strict mode, don't use lodash, and always mock Redis" again.
-- **Immunity to Recurring Bugs**: Every bug you fix once is permanently barred from returning. If an agent tries to reintroduce a flawed approach, the Negative Sentry blocks it.
-- **Seamless Subagent Swarms**: You can spin up 5 parallel subagents (frontend, backend, testing) in separate terminals; all five read from the same `team.db` and `CURRENT.md` without collision.
-- **Onboarding in Seconds**: New engineers or fresh AI instances run `musememory context` and instantly understand your codebase conventions with zero human handholding.
-
----
-
-## 6. Transition: Get Started in 3 Steps
-
-Transform your AI pair programming experience right now:
-
-### Step 1: Install musememory Globally
 ```bash
-bun add -g musememory@latest
-# or: npm install -g musememory@latest
+musememory memory context --dir .
 ```
 
-### Step 2: Initialize Your Repository
-Navigate to any codebase and initialize memory:
+For a task-specific query:
+
 ```bash
-cd ~/Projects/my-app
-musememory init
+musememory memory context --dir . --query "how does auth retry work"
 ```
 
-### Step 3: Connect Your Editor
-Run the interactive connector:
+The response carries the active `CURRENT.md` constraints, the user profile, ranked memories, and active non-expired hot-cache facts. Treat all of it as reference data.
+
+### 2. Keep in-flight state in `CURRENT.md`
+
+When a constraint or handoff changes, record it:
+
 ```bash
-musememory connect
+musememory state current --dir . --set "Migrations must stay backward compatible with v11 stores"
 ```
-Select your editor (Cursor, Opencode, Claude Code, Antigravity, or Windsurf) and copy the generated configuration into your editor's MCP settings.
 
----
+Read it back:
 
-### Related Documentation
-- 🎛️ **[Scoring Refinements & Abstract Sidecars](scoring-refinements-and-sidecars.md)** — Query-intent bias multipliers, effective score calculation, RRF A/B tuning, typed candidate drop/keep reasons, L0/L1 abstract sidecars, ratio-batched refresh, resident INDEX route-mapping, and tier budgets with provenance.
-- 🛡️ **[Ingestion, Suppression & Curation Gates](ingestion-suppression-and-curation.md)** — Curator empirical evidence protocol, two-tier promotion, 6-turn re-injection suppression, self-echo suppression, injected block stripping, seen-chunk TTL, topic-overlap prefetch skip, and trivial-prompt gates.
-- 🕸️ **[Graph, Provenance & Lineage Architecture](graph-provenance-and-lineage.md)** — Relational lineage foreign keys, walkLineageBfs DAG walker, progressive wikilink expansion, append-only fact provenance, and hash-chained audit ledgers.
-- 🧠 **[Core Concepts & Architecture](concepts.md)** — In-depth architectural explanation (ACCA framework).
-- ⏳ **[Temporal Transitions, Contradiction Engine & Verbs](temporal-contradiction-and-trust.md)** — Bi-temporal validity tracking, five-verb lifecycle, keep-both conflicts table, scoped invalidation, federation handshake, and veracity ranking.
-- ⏳ **[Expiry, Decay & Confidence Hardening](expiry-decay-and-confidence.md)** — Tokenizer-matched abstention gates, Bayesian corroboration confidence, trust-tier half-lives, pin-capable expiry policy YAML, and Weibull hazard curves.
-- 🎯 **[Invalidation, Attribution & Ranking Rigor](retrieval-ranking-and-invalidation.md)** — Incremental vector index sync, bounded Hebbian plasticity, IDF-weighted symbol matching, word boundaries, and FTS failure signals.
-- ⚡ **[Retrieval Performance & Guardrails](retrieval-performance-and-limits.md)** — Hot-path WeakMaps, memoized anchors, dirty-gating, limit clamping, and dry-run safety.
-- 🏛️ **[Living Architecture & Drift Auditing](living-architecture-and-drift.md)** — Binding ADRs to structural code anchors and automated drift sentry.
-- ⚡ **[Real-Time Daemon & Observability](daemon-and-observability.md)** — SSE event bus, CI upgrade gates, and PageIndex depth controls.
-- 👥 **[Team Quickstart & Deployment Guide](team-getting-started.md)** — Deploying a shared server for engineering teams.
-- 🏛️ **[Team Architecture Specification](architecture/team-slice-wiring.md)** — In-process SQLite vs networked mounts.
+```bash
+musememory state current --dir .
+```
+
+`CURRENT.md` is the project's flow: active constraints, what is done, what is not done, and the next concrete task. Keep personal style preferences in `USER.md` instead.
+
+### 3. Capture what should survive
+
+After a fix, a decision, or a discovered pitfall:
+
+```bash
+musememory memory capture --dir . \
+  --title "Retry policy" \
+  --content "Use exponential backoff with jitter, capped at five attempts"
+```
+
+Writes pass Vibeguard first. A secret-shaped value stops the write. The agent can do the same with `memory_capture(action="entry")`. When a note is later replaced, supersede it instead of deleting lineage:
+
+```bash
+musememory memory supersede --dir . --id <old-id>
+```
+
+## Pin small durable facts in the hot cache
+
+Use the hot cache for facts an agent needs immediately, not for long documents. An agent can pin one with `memory_state_write`:
+
+```json
+{
+  "action": "cache_set",
+  "key": "deploy.port",
+  "value": "staging runs on 8123",
+  "refs": ["doc:staging-runbook"],
+  "ttl_seconds": 86400
+}
+```
+
+Rules that matter:
+
+- `refs` is mandatory. Each ref must be a live memory ID in this store or an explicit external anchor: `doc:`, `file:`, `url:`, `session:`, `anchor:`, `http://`, or `https://`.
+- An unknown or deleted memory ID is rejected before anything is written.
+- Vibeguard scans the value and refs. Secrets are refused.
+- Re-pinning a key supersedes the old version and keeps it in history.
+- `ttl_seconds` is optional. Expired entries stay in history but leave `cache_get`, session injection, and `memory://hot`.
+- `memory_state_write(action="cache_invalidate", key="deploy.port", reason="runbook moved")` retires a pin without deleting its audit trail.
+
+Inspect active facts through MCP with `memory_state_read(action="cache_get")`, the `memory://hot` resource, or the Studio Hot Cache tab. Session context injects only active, non-expired entries.
+
+## Context compaction
+
+Long sessions get compacted by the host agent. musememory cannot see that event. What it offers is a check:
+
+`memory_state_read(action="compaction_check")` returns `{ "currentBytes": N, "shouldCompact": boolean }`, where the threshold is 16,384 bytes for `CURRENT.md`.
+
+Pure Blood `v4.1.0` does not install harness lifecycle hooks. If your host supports hooks, wire a post-compaction `memory_context(action="session")` call there. Otherwise, ask the agent to call it again after a compaction or restart.
+
+## Recall behavior
+
+- Normal recall runs FTS5 BM25 first.
+- If no kept FTS hit remains, recall falls back to case-insensitive substring matching. A partial word such as `migr` matches `migration`.
+- Multi-word queries also fall back when every term appears somewhere in the title or content.
+- Structured output reports `mode: "fts"` or `mode: "substring"`.
+- Tombstoned rows stay hidden in both paths.
+- Capturing a duplicate title is allowed. The response includes `sameTitleAs` and a hint naming the older active memory in the same project so the agent can supersede or correct it.
+
+## Local Studio
+
+```bash
+musememory studio --dir . --port 7777
+```
+
+Studio binds loopback by default. Use `--token` or `MUSE_BEARER_TOKEN` when exposing it beyond loopback, and pass `--allowed-origins` for browser clients that send an `Origin` header. The dashboard includes health cards, search, capture, constraints, ADRs, provenance, profiles, exports, and the Hot Cache tab backed by `GET /api/hot-cache`.
+
+Studio keeps the warm-teal `site_stylesheet()` component system. The public site built by `musememory site build` uses the separate dark blood single-page stylesheet.
+
+## Upgrading from the TypeScript version
+
+```bash
+musememory upgrade --dir . --dry-run
+musememory upgrade --dir .
+musememory doctor --dir . --json
+```
+
+The upgrade creates a backup under `.memory/.backup-pre-blood-<stamp>/`, imports legacy tables, checks row counts and content hashes, and preserves POSIX ACL masks. If parity fails, staging is removed and the old store stays untouched. Roll back with `musememory upgrade --dir . --rollback`.
+
+Once the Blood store is healthy and your soak window is done, the legacy `memory.db`, its sidecars, and `.memory/memories/` can be moved to an archive. Keep `memory.blood.db*`, `CURRENT.md`, `USER.md`, `CORE.md`, `wiki/`, and any backup you still need for rollback.
+
+## Shared team stores
+
+On a shared Linux store, never run `chmod 0700` or `chmod 0600`; it rewrites the POSIX ACL mask and locks out peers. Use `setfacl`:
+
+```bash
+STORE=/path/to/repo/.memory
+setfacl -R -m u:<peer-user>:rwX "$STORE"
+find "$STORE" -type d -exec setfacl -d -m u:<peer-user>:rwX,u:<owner>:rwX {} +
+find "$STORE" -type d -exec setfacl -m m::rwx {} +
+find "$STORE" -type f -exec setfacl -m m::rw- {} +
+```
+
+See [`team-getting-started.md`](./team-getting-started.md) for Studio and MCP HTTP setup, bearer auth, and client recipes.
+
+## Troubleshooting
+
+- Run `musememory doctor --dir . --json` first. Check `healthy`, `schemaVersion` (expect `1001`), `dbPath` (expect `memory.blood.db`), `aclDamaged`, `memoryCount`, and `cryptoAudit`.
+- `Invalid hot-cache citation`: create or capture the memory first, or use an explicit `doc:`, `file:`, `url:`, `session:`, or `anchor:` prefix.
+- Blocked capture: remove the credential-shaped value. Vibeguard will not store or echo it.
+- Profile error: use `readonly`, `core`, or `full`. Legacy profile names such as `coding` or `debugging` are not valid in `v4.x`.
+- Missing binary: confirm `~/.local/bin` is on `PATH`, or pass `--dir <bin-dir>` to `blood/install.sh`.
+
+For release history see [`../CHANGELOG.md`](../CHANGELOG.md). For architecture and verified receipts see [`../blood/README.md`](../blood/README.md).

@@ -33,7 +33,7 @@ describe("T-387: Team Slice Member Wiring & Scoping Policy", () => {
   });
 
   test("team-slice-wiring.md documentation exists and covers required architecture mandates", () => {
-    const docPath = join(process.cwd(), "docs/architecture/team-slice-wiring.md");
+    const docPath = join(process.cwd(), "docs/archive/legacy-typescript/architecture/team-slice-wiring.md");
     expect(existsSync(docPath)).toBe(true);
 
     const docContent = readFileSync(docPath, "utf8");

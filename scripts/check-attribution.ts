@@ -34,15 +34,12 @@ const SCAN_ROOTS = [
   "AGENTS.md",
   "src",
   "docs",
-  "apps/website/src",
-  ".agents/context",
-  ".agents/standards",
-  ".agents/skills",
+  "blood/packages/site",
   "skills",
   "scripts",
 ];
 
-const TEXT_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".mjs", ".md", ".mdx", ".astro", ".html", ".json", ".yml", ".yaml"]);
+const TEXT_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".mjs", ".md", ".mdx", ".blood", ".html", ".json", ".yml", ".yaml"]);
 
 const EXEMPT_EXACT = new Set([
   LEDGER_REL,
@@ -56,6 +53,7 @@ const EXEMPT_EXACT = new Set([
 
 const EXEMPT_PREFIXES = [
   ".agents/archive/",
+  "docs/archive/",
   "docs/reviews/",
   "src/migrator/adapters/",
   "src/harness/",
@@ -92,7 +90,7 @@ function collectFiles(entry: string, out: string[]): void {
   }
   if (!st.isDirectory()) return;
   for (const child of readdirSync(full)) {
-    if (child === "node_modules" || child === ".git" || child === ".astro" || child === "dist") continue;
+    if (child === "node_modules" || child === ".git" || child === "dist") continue;
     collectFiles(`${entry}/${child}`, out);
   }
 }

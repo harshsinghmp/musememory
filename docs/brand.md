@@ -70,18 +70,17 @@ existing install keeps working.
 | Repository & legacy (`v3.7.1`) npm package | `musememory` — `github.com/harshsinghmp/musememory` (`npx musememory` is legacy `v3.7.1` only; `v4.x` ships as a native binary) |
 | Binaries | `memory`, `musememory` |
 | On-disk store & every file path | `.memory/`, `.memory/**`, `CURRENT.md`, `USER.md`, `CORE.md` |
-| MCP tool names | `muse_context`, `muse_health`, `muse_why`, `muse_sync_*`, `muse_attestation_*` — **never renamed**; breaking a tool name breaks every client |
+| MCP tool names (`v4.x`) | 12 lean `memory_*` tools (`memory_context`, `memory_code_read`, `memory_knowledge_read`, `memory_state_read`, `memory_provenance_read`, `memory_verify`, `memory_sync_read`, `memory_capture`, `memory_lifecycle_write`, `memory_state_write`, `memory_ops_write`, `memory_destructive`) — do not rename them; breaking a registered tool name breaks clients |
 | Environment variables | `MUSE_*` (e.g. `MUSE_MCP_ALLOW_EXTERNAL_DIR`) |
 | Schema keys, JSON fields, CLI commands & flags | unchanged |
 | Code identifiers | `MuseContextInput`, `MuseHookEvent`, `resolveMuseContext`, `MUSE_MEMORY_DIRECTIVE`, … |
 | Assistant persona | `AGENTS.md` "Operating Identity: Muse" — a persona name, not the product |
 | Package's historical identifier | `MuseMemory` may appear only where it names the package itself, never in new copy |
 
-The `muse_*` prefix in the tool names and the `MUSE_*` prefix in the env vars are
-therefore *legacy prefixes*, not a second product name. They are the spelling
-that exists, and using them is correct; deriving new names from them is not.
-MCP tool names may gain `musememory_*` **aliases** in 4.0 (ADR-012). Until then
-the `muse_*` spelling is the only spelling that exists.
+The `MUSE_*` environment prefix and the internal Blood `muse.*` namespaces are
+stable identifiers, not a second product name. Registered `v4.x` MCP tools use
+the `memory_*` prefix listed above. Legacy `v3.7.1` flat `muse_*` tools remain
+historical and are not part of the 12-tool Pure Blood surface.
 
 The one deliberate addition of the 3.5.0 rename survives: the MCP
 `serverInfo.title` and its one-line `description` are the human-readable product
@@ -100,13 +99,14 @@ its config. Both now read `musememory`.
 | "musememory — local-first memory for AI coding agents." | "Muse Memory — autonomous persistent cognitive memory system" |
 | `musememory connect` (legacy `v3.7.1`: `npx musememory`) | `npx aimm`, `npx muse-memory` |
 | `.memory/` | `.musememory/`, `.aimm/` |
-| `muse_context`, `MUSE_MCP_ALLOW_EXTERNAL_DIR` | `musememory_context`, `MUSEMEMORY_MCP_ALLOW_EXTERNAL_DIR` |
+| `memory_context`, `MUSE_MCP_PROFILE`, `MUSE_TOOL_DESCRIPTIONS` | `musememory_context`, `MUSEMEMORY_MCP_PROFILE` |
 | "the musememory MCP server" | "musememory-mcp-server" |
 
 Rules of thumb:
 
-1. If it is in a shell, a config, a schema or a stored file — it is `musememory`
-   or `muse_*`, and it did not change in either rename.
+1. If it is in a shell, a config, a schema, or a stored file, the product is
+   `musememory`; the stable prefixes are `memory_*` for MCP tools, `MUSE_*` for
+   environment variables, and `muse.*` for internal Blood namespaces.
 2. If a human reads it as the product's name — it is `musememory`, lowercase,
    one word.
 3. If it is a dated record (a released CHANGELOG section, a launch report, an
@@ -156,8 +156,8 @@ label changed — see §4 for the list of things that deliberately did not.
 - `README.md`, `SECURITY.md`, `CONTRIBUTING.md`, `DESIGN.md`, `AGENTS.md`
 - `.agents/context/**` (current-state docs) and `.agents/standards/**`
 - `docs/**` current guides
-- `apps/website/**` — copy, meta/OG tags, FAQ, figure captions, `Logo.astro`
-  wordmark
+- `blood/packages/site/**` — landing copy, meta/OG tags, FAQ, and the single-page wordmark
+- `scripts/build-brand-assets.ts` — the shared wordmark and card generator
 - `src/**` user-facing strings — CLI help and banners, MCP `serverInfo` display
   name and tool descriptions (names untouched), error messages that name the
   product
@@ -168,7 +168,7 @@ label changed — see §4 for the list of things that deliberately did not.
 - Every surface above, once more, plus `docs/brand.md` (this page)
 - `src/version.ts` `PRODUCT_NAME` / `PRODUCT_TAGLINE`, which is where the CLI,
   the MCP `serverInfo` title and the one-line description all read the label from
-- `apps/website/scripts/build-brand-assets.ts`, the single source for the
+- `scripts/build-brand-assets.ts`, the single source for the
   wordmark on every card — regenerated into the OG (1200×630), Twitter
   (1200×628), banner (1280×640 / 1500×500), README (1280×400), post (1080×1080)
   and story (1080×1920) assets
@@ -180,12 +180,12 @@ of the name. Only the wordmark beside it changed, from `Muse|Memory` to
 
 Records that keep their old wording on purpose: `.agents/archive/**`,
 `.agents/artifacts/**`, `.agents/plans/**`, `.agents/research/**`,
-`.agents/context/ticket-plan.md`, `docs/launch/**`, `docs/research/**`, released
+`.agents/context/ticket-plan.md`, `docs/archive/**`, `docs/research/**`, released
 CHANGELOG sections (including the 3.5.0 `aimm` entry) and `.stversions/**`.
 
 ---
 
-## 7. Visual identity
+## 8. Visual identity
 
 The visual system is documented in **[`docs/design-guide.md`](./design-guide.md)**.
 In brief:
@@ -203,5 +203,9 @@ In brief:
 - **Mark:** a flat five-node M-network; no gradients. `musememory` stays
   lowercase: `muse` in ink/teal and `memory` in brand green (or mint on teal).
 - **Assets:** the brand/banner/social generator lives in
-  `apps/website/scripts/build-brand-assets.ts`. Both the Astro site and the
-  deployed Pure Blood SSG consume the same tokens and self-hosted fonts.
+  `scripts/build-brand-assets.ts` and writes under `assets/brand/`. The
+  deployed Pure Blood SSG consumes the same tokens and self-hosted fonts from
+  `assets/fonts/`. The legacy Astro workspace is retired.
+- **Website surface:** the public site uses the dark blood editorial system in
+  `docs/design-guide.md` section 11; Studio keeps the warm-teal component
+  system.

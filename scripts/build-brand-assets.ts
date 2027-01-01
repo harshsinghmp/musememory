@@ -12,21 +12,21 @@
  * deterministic: same input bytes -> same PNG bytes.
  *
  * Usage:
- *   bun run apps/website/scripts/build-brand-assets.ts
+ *   bun run scripts/build-brand-assets.ts
  *
  * Outputs:
- *   public/favicon.svg            app icon (source)
- *   public/apple-touch-icon.png   180x180
- *   public/icon-192.png           192x192
- *   public/icon-512.png           512x512
- *   public/brand/og.svg|og.png        1200x630 social card
- *   public/brand/twitter-card.svg|png 1200x628 social card
- *   public/brand/banner.svg|banner.png 1280x640 README banner
- *   public/brand/readme-banner.svg|png  1280x400 README body banner
- *   public/brand/social/post-1080.svg|png        1080x1080  (1:1)
- *   public/brand/social/banner-1500x500.svg|png  1500x500   (3:1)
- *   public/brand/social/story-1080x1920.svg|png  1080x1920  (9:16)
- *   public/brand/social/avatar-400.svg|png       400x400    (app tile)
+ *   assets/brand/favicon.svg            app icon (source)
+ *   assets/brand/apple-touch-icon.png   180x180
+ *   assets/brand/icon-192.png           192x192
+ *   assets/brand/icon-512.png           512x512
+ *   assets/brand/og.svg|og.png        1200x630 social card
+ *   assets/brand/twitter-card.svg|png 1200x628 social card
+ *   assets/brand/banner.svg|banner.png 1280x640 README banner
+ *   assets/brand/readme-banner.svg|png  1280x400 README body banner
+ *   assets/brand/social/post-1080.svg|png        1080x1080  (1:1)
+ *   assets/brand/social/banner-1500x500.svg|png  1500x500   (3:1)
+ *   assets/brand/social/story-1080x1920.svg|png  1080x1920  (9:16)
+ *   assets/brand/social/avatar-400.svg|png       400x400    (app tile)
  *
  * The copy on every card is the landing page's hero, held in the constants
  * below so a brand asset cannot drift into saying something the site no
@@ -38,19 +38,19 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 // The countable claims come from the generated manifest, not from prose, so
 // a brand card can never advertise a number the code does not produce.
-import claims from "../../../claims.json";
+import claims from "../claims.json";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const PUBLIC_DIR = resolve(__dirname, "../public");
-const BRAND_DIR = join(PUBLIC_DIR, "brand");
+const ASSETS_DIR = resolve(__dirname, "../assets");
+const BRAND_DIR = join(ASSETS_DIR, "brand");
 const SOCIAL_DIR = join(BRAND_DIR, "social");
-const FONT_DIR = resolve(__dirname, "../src/assets/fonts");
+const FONT_DIR = join(ASSETS_DIR, "fonts");
 
 /* ── Brand tokens ─────────────────────────────────────────────────────────
-   These mirror `src/styles/global.css` and `docs/design-guide.md`. They are
-   duplicated here on purpose: the CSS is the runtime source of truth, this
-   file is the offline render source of truth, and neither can import the
-   other (one is CSS, one is TypeScript; the site must build with zero
+   These mirror `docs/design-guide.md` and `blood/packages/site/tokens.blood`. They are
+   duplicated here on purpose: the Blood SSG is the runtime source of truth,
+   this file is the offline render source of truth, and neither can import
+   the other (one is Blood, one is TypeScript; the site must build with zero
    runtime dependency on the brand pipeline). */
 const T = {
   teal: "#1C5D5F",
@@ -550,10 +550,10 @@ async function emit(dir: string, name: string, svg: string, w: number, h: number
 async function main(): Promise<void> {
   console.log("Building musememory brand assets\n");
 
-  await emit(PUBLIC_DIR, "favicon.svg", favicon(), 512, 512, false);
-  await emit(PUBLIC_DIR, "apple-touch-icon.png", favicon(), 180, 180, false);
-  await emit(PUBLIC_DIR, "icon-192.png", favicon(), 192, 192, false);
-  await emit(PUBLIC_DIR, "icon-512.png", favicon(), 512, 512, false);
+  await emit(BRAND_DIR, "favicon.svg", favicon(), 512, 512, false);
+  await emit(BRAND_DIR, "apple-touch-icon.png", favicon(), 180, 180, false);
+  await emit(BRAND_DIR, "icon-192.png", favicon(), 192, 192, false);
+  await emit(BRAND_DIR, "icon-512.png", favicon(), 512, 512, false);
 
   await emit(BRAND_DIR, "og.png", card(1200, 630), 1200, 630);
   await emit(BRAND_DIR, "twitter-card.png", card(1200, 628), 1200, 628);
@@ -598,7 +598,7 @@ ${textLine(64 + 18 * 1.2, 336, CMD_L2, { size: 18, family: MONO_FAMILY, weight: 
   // is unreferenced, so it silently drifted out of sync with the site. Rather
   // than keep two copies, the root path is now written from the same SVG
   // source of truth — one brand, two paths.
-  const legacyDir = resolve(__dirname, "../../../assets");
+  const legacyDir = ASSETS_DIR;
   try {
     mkdirSync(legacyDir, { recursive: true });
     const legacyBanner = card(1280, 640);

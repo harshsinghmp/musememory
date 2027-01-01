@@ -1,7 +1,7 @@
 /**
  * Renders the showreel from its composition.
  *
- * The composition (`apps/website/showreel/index.html`) is a deterministic
+ * The composition (`assets/showreel/index.html`) is a deterministic
  * function of time: every visual is derived from a `?t=<seconds>` query
  * parameter, with a seeded PRNG for the dust field. So the render is
  * reproducible — the same composition always yields the same pixels.
@@ -14,8 +14,8 @@
  *   3. ffprobe verifies the deliverable's real properties.
  *
  * Usage:
- *   bun run apps/website/scripts/build-showreel.ts
- *   FFMPEG=/path/to/ffmpeg bun run apps/website/scripts/build-showreel.ts
+ *   bun run scripts/build-showreel.ts
+ *   FFMPEG=/path/to/ffmpeg bun run scripts/build-showreel.ts
  *
  * The composition is NOT a recording of the site: it is an original piece
  * with its own visual language (the memory lattice) and its own script.
@@ -27,11 +27,11 @@ import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const siteDir = resolve(here, "..");
-const projDir = join(siteDir, "showreel");
+const repoDir = resolve(here, "..");
+const projDir = join(repoDir, "assets", "showreel");
 const frameDir = join(projDir, "frames");
-const outMp4 = join(siteDir, "public", "showreel.mp4");
-const outPoster = join(siteDir, "public", "showreel-poster.png");
+const outMp4 = join(projDir, "showreel.mp4");
+const outPoster = join(projDir, "showreel-poster.png");
 
 const FPS = 30;
 const DURATION = 12.0;
@@ -100,7 +100,6 @@ async function main() {
   }
 
   console.log("== encode ==");
-  mkdirSync(join(siteDir, "public"), { recursive: true });
   run(ffmpeg, [
     "-y",
     "-framerate", String(FPS),
@@ -156,7 +155,7 @@ async function main() {
 
   rmSync(frameDir, { recursive: true, force: true });
   console.log("\n== done ==");
-  console.log("Update apps/website/public/brand/.showreel-hash if the composition changed.");
+  console.log("Update assets/brand/.showreel-hash with `bun run showreel:hash:write` if the composition changed.");
   process.exit(0);
 }
 

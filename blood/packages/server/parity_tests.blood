@@ -162,6 +162,8 @@ priv fn run_full_parity_e2e(tmp: str)
     assert route_request(cfg, "GET", "/api/cognition?kind=wiki", .None, .Some("127.0.0.1:7777"), .None, "").status == 200
     assert route_request(cfg, "GET", "/api/ops?kind=snapshot", .None, .Some("127.0.0.1:7777"), .None, "").status == 200
     assert route_request(cfg, "GET", "/api/ops?kind=export-html", .None, .Some("127.0.0.1:7777"), .None, "").status == 200
+    let hot_api = route_request(cfg, "GET", "/api/hot-cache", .None, .Some("127.0.0.1:7777"), .None, "")
+    assert hot_api.status == 200 && hot_api.body.contains("\"entries\"")
 }
 
 test "consolidated full parity e2e (storage, mcp, resources, prompts, studio routes)" {

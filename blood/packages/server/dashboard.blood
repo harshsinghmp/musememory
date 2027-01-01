@@ -269,6 +269,7 @@ pub fn render_studio_dashboard_html(cfg: ServerConfig) -> str {
           <button class="tab-bar__btn" type="button" role="tab" aria-selected="false" data-tab="current">Constraints &amp; Handoff</button>
           <button class="tab-bar__btn" type="button" role="tab" aria-selected="false" data-tab="adrs">ADRs</button>
           <button class="tab-bar__btn" type="button" role="tab" aria-selected="false" data-tab="provenance">Provenance</button>
+          <button class="tab-bar__btn" type="button" role="tab" aria-selected="false" data-tab="hot-cache">Hot Cache</button>
           <button class="tab-bar__btn" type="button" role="tab" aria-selected="false" data-tab="profiles">Profiles</button>
         </nav>
 
@@ -379,7 +380,7 @@ pub fn render_studio_dashboard_html(cfg: ServerConfig) -> str {
           if(name==='memories'){memView.hidden=false;secPanel.hidden=true;loadOverview();return;}
           memView.hidden=true;secPanel.hidden=false;
           secPanel.innerHTML='<div class="skeleton-line skeleton-line--title"></div><div class="skeleton-line skeleton-line--meta"></div>';
-          var map={current:'/api/current',adrs:'/api/adrs',provenance:'/api/provenance',profiles:'/api/profiles'};
+          var map={current:'/api/current',adrs:'/api/adrs',provenance:'/api/provenance','hot-cache':'/api/hot-cache',profiles:'/api/profiles'};
           api(map[name]||'/api/health').then(function(d){
             secPanel.innerHTML='<pre class="code-block"><code>'+escapeHtml(JSON.stringify(d,null,2))+'</code></pre>';
           }).catch(function(e){secPanel.innerHTML='<div class="error-banner"><span>'+escapeHtml(e.message)+'</span></div>';});

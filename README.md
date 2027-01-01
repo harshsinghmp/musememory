@@ -1,7 +1,7 @@
 <div align="center">
 
 <a href="#why-musememory">
-  <img src="./apps/website/public/brand/readme-banner.png" alt="musememory — local-first memory for AI coding agents" width="100%" />
+  <img src="./assets/brand/readme-banner.png" alt="musememory: local-first memory for AI coding agents" width="100%" />
 </a>
 
 <br />
@@ -18,13 +18,19 @@
 ![Agent Coverage](https://img.shields.io/badge/Agents-Majority%20Supported-4F46E5?style=for-the-badge&logo=openai)
 ![License](https://img.shields.io/badge/License-MIT-9333EA?style=for-the-badge)
 
-**Local-first, secret-scanned memory for AI coding agents. Zero daemons, zero cloud accounts, nothing leaves your machine.**
+**Local-first, secret-scanned memory for AI coding agents. One native binary, zero daemons, zero cloud accounts.**
 
-[Live site](https://harshsinghmp.github.io/musememory/) · [Docs](./docs/user-guide.md) · [Agent reference](./docs/agent-reference.md) · [Pure Blood `v4.x` port](./blood/README.md) · [Changelog](./CHANGELOG.md)
+[Live site](https://harshsinghmp.github.io/musememory/) · [Docs](./docs/user-guide.md) · [Agent reference](./docs/agent-reference.md) · [Pure Blood port](./blood/README.md) · [Changelog](./CHANGELOG.md)
 
 </div>
 
 ---
+
+## The problem: every session starts blank
+
+You explain the architecture, the retry limit, and the one table that must never be touched. The agent agrees, writes good code, then the chat compacts or closes. Next session it asks the same questions, or worse, it confidently undoes yesterday's fix.
+
+Pasting rules into every prompt does not scale. A cloud memory service adds an account, a network dependency, and a second copy of your architecture notes. musememory keeps the memory in `.memory/` beside the code and gives the agent a small, read/write-separated MCP surface over it.
 
 ## Quick start (60 seconds)
 
@@ -39,31 +45,39 @@ musememory doctor
 
 > **Released:** `v4.1.0` native binaries (`linux-x64`, `linux-arm64`, `darwin-arm64`), Pure Blood SSG site, `playground.wasm`, `SHA256SUMS`, SBOMs, and keyless Cosign bundles are live on [GitHub Releases](https://github.com/harshsinghmp/musememory/releases/tag/v4.1.0).
 
-### Legacy fallback (`v3.7.1`, TypeScript/Bun)
-
-> **Legacy only:** `npx musememory` runs the legacy `v3.7.1` TypeScript/Bun package; `v4.x` ships exclusively as a native binary via `blood/install.sh`.
+Wire your coding agent with the generated MCP snippet:
 
 ```bash
-npx musememory connect   # legacy v3.7.1 only — wire the majority of coding agents over MCP
-npx musememory doctor    # legacy v3.7.1 only — check store layout, schemas, ACLs, and wiring
+musememory connect --list
+musememory connect claude-code --profile core
 ```
 
-Requires Node.js >= 18 or Bun >= 1.2. No account, no API key, no config file, no background service.
+`connect` supports the majority of coding agents and prints the exact config entry. It does not require an account, API key, or background service.
 
-Full details on the `v4.x` rewrite and upgrade guarantee live in one file: **[`blood/README.md`](./blood/README.md)**.
+### Legacy fallback (`v3.7.1`, TypeScript/Bun)
+
+> **Legacy only:** `npx musememory` runs the legacy `v3.7.1` TypeScript/Bun package. `v4.x` ships exclusively as a native binary via `blood/install.sh`.
+
+```bash
+npx musememory connect   # legacy v3.7.1 only
+npx musememory doctor    # legacy v3.7.1 only
+```
+
+Full details on the Pure Blood rewrite and upgrade guarantee live in [`blood/README.md`](./blood/README.md).
 
 ---
 
 ## Why musememory
 
-Every new chat session starts blank. You re-explain architecture rules, watch an agent undo yesterday's fix, and lose active constraints after context compaction.
+<a id="why-musememory"></a>
 
-musememory fixes that with plain local files:
+- **Remembers across sessions and tools:** decisions, pitfalls, constraints, and cited hot facts persist in `.memory/` and are available to any connected agent.
+- **Blocks secrets before saving:** inline Vibeguard scanning checks 8 credential rule families (AI keys, GitHub tokens, AWS keys, private keys, database URLs) before writing to disk.
+- **Separates reads from writes:** 12 lean MCP tools split into 7 read-only, 4 write, and 1 isolated destructive gate across 3 profiles (`readonly`, `core`, `full`).
+- **Keeps hot facts honest:** cited L0 hot-cache entries require a live memory ID or an explicit external anchor (`doc:`, `file:`, `url:`, `session:`, `anchor:`), support optional TTL, and are invalidated with history instead of overwritten.
+- **Stays on your disk:** zero telemetry, zero external calls by default (`openWorldHint: false` on every tool), and no daemon to keep alive.
 
-- **Remembers across sessions and tools:** project decisions and pitfalls persist in `.memory/` and sync across the majority of coding agents on your machine.
-- **Blocks secrets before saving:** inline Vibeguard scanning checks 8 credential rule families (AI keys, GitHub tokens, AWS keys, private keys, DB URLs) before writing to disk.
-- **Separates reads from writes:** 12 lean MCP tools split cleanly into 7 read-only, 4 write, and 1 isolated destructive gate across 3 profiles (`readonly`, `core`, `full`).
-- **Stays on your disk:** zero telemetry, zero external calls by default (`openWorldHint: false` on every tool).
+The single-page website is built by the same native binary (`musememory site build`). The legacy Astro site is retired; its fonts and brand assets now live under [`assets/`](./assets).
 
 ---
 
@@ -77,6 +91,8 @@ Your AI Agent (stdio or Streamable HTTP /mcp)
         │
         ├─ Vibeguard secret defense (8 rule families, fail-closed)
         ├─ Hybrid recall (FTS5 BM25 + semantic vectors + abstention)
+        ├─ Partial-word and multi-word substring fallback
+        ├─ Cited L0 hot cache (TTL, invalidation history, memory://hot)
         ├─ 7-state lifecycle (candidate → confirmed → superseded / stale / conflicted / rejected / archived)
         │
         ▼
@@ -85,7 +101,7 @@ Your AI Agent (stdio or Streamable HTTP /mcp)
 
 | Path | Scope | What lives there |
 | :--- | :--- | :--- |
-| `.memory/` | Project | SQLite store (`memory.db` on `v3.7.1`; `memory.blood.db` on `v4.x`), `CURRENT.md` (project constraints & handoff), `USER.md` (your preferences), `audit.jsonl`, `sources.json`, `claims.json`, `originals/` |
+| `.memory/` | Project | Blood-native SQLite store (`memory.blood.db`), `CURRENT.md` (project constraints and handoff), `USER.md` (your preferences), `audit.jsonl`, `sources.json`, `claims.json`, `originals/` |
 | `~/.memory/` | Global | Same layout. Project scope wins on conflict. |
 
 Delete the folder to delete the memory.
@@ -94,26 +110,34 @@ Delete the folder to delete the memory.
 
 ## Daily workflow
 
-Four commands cover almost every session:
+The MCP tools cover the daily loop. The CLI exposes the same actions under grouped commands:
 
 ```bash
-# 1. Pull relevant decisions and active constraints inside a token budget
-memory context --query "how does auth work" --budget 2000
+# 1. Pull active constraints, hot facts, and relevant decisions
+musememory memory context --dir . --query "how does auth work"
 
-# 2. Record an active project constraint or handoff note
-memory current checkpoint "migrating session tokens to ed25519"
+# 2. Record a constraint or handoff note
+musememory state current --dir . --set "Migrations must stay backward compatible with v11 stores"
 
-# 3. Save a verified decision or bug fix (secret-scanned automatically)
-memory capture "Use ed25519 for session tokens; rs256 rejected on key rotation latency" --project my-app
+# 3. Save a decision or bug fix (secret-scanned automatically)
+musememory memory capture --dir . --title "Retry policy" \
+  --content "Use exponential backoff with jitter, capped at five attempts"
 
-# 4. Run health, ACL mask, and secret audits
-memory doctor
-memory scan-secrets
+# 4. Inspect store health, ACL mask, and crypto backend
+musememory doctor --dir . --json
 ```
+
+For agents, the important calls are:
+
+1. `memory_context(action="session")` on the first turn of a session.
+2. `memory_capture(action="entry")` after a fix, decision, or newly discovered constraint.
+3. `memory_lifecycle_write(action="supersede")` when knowledge changes; do not delete lineage.
+4. `memory_state_write(action="cache_set")` for small durable facts that need citations and a TTL.
+5. `memory_state_read(action="cache_get")` or the `memory://hot` resource to inspect active hot facts.
 
 ---
 
-## The 12 lean MCP tools & 3 profiles
+## The 12 lean MCP tools and 3 profiles
 
 | Class | Profiles | Tools |
 | :--- | :--- | :--- |
@@ -129,25 +153,31 @@ memory scan-secrets
 ## Capabilities at a glance
 
 - **Dual-scope recall:** project `.memory/` overrides global `~/.memory/`, with BM25 FTS5 search, semantic ranking, and zero-content abstention so unrelated memories stay out of your prompt.
-- **Separate flow and identity:** `CURRENT.md` holds project constraints and handoffs; `USER.md` holds your personal preferences and style.
-- **Cited L0 hot cache:** pin small durable facts with required `refs`, optional TTL, and explicit invalidation; `memory_context(action="session")` injects active constraints and hot facts at turn 1, and superseded versions are archived instead of overwritten.
+- **Partial-word fallback:** when FTS5 finds no kept hit, `search`, `recall`, and `ranked` fall back to case-insensitive substring matching (single or multi-word). Tombstoned rows stay hidden in both paths.
+- **Separate flow and identity:** `CURRENT.md` holds project constraints and handoffs; `USER.md` holds personal preferences and style.
+- **Cited L0 hot cache:** pin small durable facts with validated `refs`, optional TTL, and explicit invalidation. `memory_context(action="session")` injects active constraints and hot facts at turn 1; `memory://hot` exposes them as a fenced resource, and Studio includes a Hot Cache tab.
 - **7-state lifecycle:** `candidate`, `confirmed`, `superseded`, `stale`, `conflicted`, `rejected`, and `archived` (tombstone), plus bi-temporal `--as-of` validity checks.
-- **Knowledge compounding:** Obsidian-compatible wiki compilation, entity/provenance tracking, ADRs, playbooks, and evidence case files.
-- **Universal import (30 Engines):** migrate existing stores from 30 Engines and formats into one local store.
-- **Local Studio Dashboard:** run `memory studio` (or `memory ui`) for a local web console over health, search, capture, constraints, ADRs, provenance, and exports.
+- **Knowledge compounding:** Obsidian-compatible wiki compilation, entity and provenance tracking, ADRs, playbooks, and evidence case files.
+- **Universal import (30 Engines):** move existing stores from 30 Engines and formats into one local vault.
+- **Local Studio dashboard:** run `musememory studio` for a local web console over health, search, capture, constraints, ADRs, provenance, hot cache, and exports.
+
+### Context compaction
+
+`memory_state_read(action="compaction_check")` reports whether `CURRENT.md` has crossed the compaction threshold (16,384 bytes) and returns `{currentBytes, shouldCompact}`. It is a check, not an automatic hook. Pure Blood `v4.1.0` does not install harness lifecycle hooks; after a host compacts or restarts a session, call `memory_context(action="session")` again to reload active constraints and cited hot facts. If your harness supports lifecycle hooks, wire that reload there yourself.
 
 ---
 
-## Upgrading & shared multi-user stores
+## Upgrading and shared multi-user stores
 
 ### Updating
 
 ```bash
-memory upgrade --dry-run   # preview changes with zero writes
-memory upgrade             # upgrade CLI and migrate stores with backup + parity check
+musememory upgrade --dry-run   # preview changes with zero writes
+musememory upgrade             # backup, migrate v11 stores, verify parity
+musememory upgrade --rollback  # restore the latest pre-upgrade backup
 ```
 
-When upgrading from `v3.7.1` to `v4.x` (Pure Blood), `memory upgrade` creates a SHA-256-manifested backup at `.memory/.backup-pre-blood-<stamp>/`, copies every table verbatim into `memory.blood.db`, verifies row counts and `content_hash` parity, preserves POSIX ACL masks, and supports `musememory upgrade --rollback`.
+When upgrading from a legacy `v3.7.1` store, `musememory upgrade` creates a SHA-256-manifested backup at `.memory/.backup-pre-blood-<stamp>/`, imports the legacy tables into `memory.blood.db`, verifies row counts and `content_hash` parity, and preserves POSIX ACL masks. Dry-run performs zero writes.
 
 ### Multi-user POSIX ACL warning
 
@@ -161,27 +191,31 @@ find "$STORE" -type d -exec setfacl -m m::rwx {} +
 find "$STORE" -type f -exec setfacl -m m::rw- {} +
 ```
 
-See [team-getting-started.md](./docs/team-getting-started.md) for the full team deployment setup.
+See [team-getting-started.md](./docs/team-getting-started.md) for the server, auth, and ACL setup.
 
 ---
 
-## Benchmarks & verification
+## Benchmarks and verification
 
 Measured on `linux-x86_64` (details in [`docs/benchmarks.md`](./docs/benchmarks.md) and [`blood/README.md`](./blood/README.md)):
 
-| Metric | `v3.7.1` (TS/Bun) | `v4.x` (Pure Blood port) |
+| Metric | `v3.7.1` (TS/Bun) | `v4.1.0` (Pure Blood) |
 | :--- | :--- | :--- |
 | Runtime dependency | Node.js >= 18 or Bun >= 1.2 | None (native binary) |
-| Distribution | `dist/index.js` + runtime | Single native binary (no JS runtime) |
-| Cold start | ~310 ms (2k store open) | 2 ms (`--version`), 14 ms (15.4 MB legacy DB open) |
-| Static site build | Astro + `node_modules` | 4 ms (5 files, single page, zero JS toolchain) |
+| Distribution | `dist/index.js` plus runtime | Single native binary |
+| Cold start | ~310 ms (2k store open) | 2 ms (`--version`), 14 ms (15.4 MB legacy store open) |
+| MCP `tools/list` size | 29,591 tokens (legacy flat catalog) | 2,878 full / 1,596 compact / 866 lazy |
+| Migrated store size | 15.4 MB (v11) | 11.1 MB (Blood v1) |
+| Static site build | Retired Astro workspace | 4 ms (5 files, single page, no JS toolchain) |
 | Background daemons | 0 | 0 |
 
 Test suite baseline (`v3.7.1`, legacy TS/Bun):
 
 ```bash
-bun test  # 2318 pass, 0 fail, 135364 assertions across 344 files
+bun test  # 2318 pass, 0 fail, 135386 assertions across 344 files
 ```
+
+Pure Blood native checks (`v4.1.0`, Blood `0.0.30`): `blood check --all-errors` clean, `blood test` 43/43 pass, `tsc --noEmit` clean.
 
 Docker host UID/GID mapping for private `0700` bind mounts:
 
@@ -194,39 +228,45 @@ docker run --rm -i --user "$(id -u):$(id -g)" -v "$PWD/.memory:/data/.memory" mu
 ## Documentation map
 
 ### For humans
+
 | Guide | What it covers |
 | :--- | :--- |
-| [User guide](./docs/user-guide.md) | Daily grounding, `CURRENT.md` coordination, and post-fix capture |
-| [Core concepts](./docs/concepts.md) | Storage layout, lifecycle states, retrieval, and trust gates |
-| [Team getting started](./docs/team-getting-started.md) | Single-host Streamable HTTP, Bearer auth, and POSIX ACLs |
+| [User guide](./docs/user-guide.md) | Session grounding, `CURRENT.md` coordination, hot facts, and post-fix capture |
+| [Core concepts](./docs/concepts.md) | Storage layout, lifecycle states, retrieval, trust gates, and hot cache |
+| [Team getting started](./docs/team-getting-started.md) | Single-host Studio/MCP HTTP, bearer auth, and POSIX ACLs |
 | [Benchmarks](./docs/benchmarks.md) | Reproducible recall and cold-start measurements |
-| [Pure Blood `v4.x` port](./blood/README.md) | **Single source of truth** for the `v4.x` Blood rewrite, upgrade contract, and watch checklist |
+| [Pure Blood port](./blood/README.md) | Single source of truth for the `v4.x` Blood rewrite, upgrade contract, and verification receipts |
 | [Roadmap](./docs/roadmap.md) | Active milestones and deferred items |
+| [Design guide](./docs/design-guide.md) | Brand tokens, typography, accessibility, and the dark blood site system |
 
 ### For agents
+
 | Reference | What it covers |
 | :--- | :--- |
-| [Agent reference](./docs/agent-reference.md) | Machine-facing contract: layout, session protocol, and failure rules |
-| [CLI & MCP reference](./docs/cli-reference.md) | Generated reference of commands, flags, and MCP actions |
+| [Agent reference](./docs/agent-reference.md) | Machine-facing contract: install, layout, session protocol, hot cache, and failure rules |
+| [CLI and MCP reference](./docs/cli-reference.md) | Generated legacy CLI/MCP surface; see the Pure Blood section in the agent reference for v4 commands |
 | [Agent capabilities](./docs/agent-capabilities.md) | Generated per-platform capability matrix |
 | [MCP tool matrix](./docs/mcp-tool-matrix.json) | Authoritative JSON list of the 12 lean tools |
 
-### Deep technical guides
-[Failure attribution & negative mining](./docs/failure-attribution-and-negative-mining.md) · [Retrieval performance & limits](./docs/retrieval-performance-and-limits.md) · [Retrieval ranking & invalidation](./docs/retrieval-ranking-and-invalidation.md) · [Graph, provenance & lineage](./docs/graph-provenance-and-lineage.md) · [Living architecture & drift](./docs/living-architecture-and-drift.md) · [Daemon & observability](./docs/daemon-and-observability.md) · [Expiry, decay & confidence](./docs/expiry-decay-and-confidence.md) · [Ingestion, suppression & curation](./docs/ingestion-suppression-and-curation.md) · [Temporal contradiction & trust](./docs/temporal-contradiction-and-trust.md) · [Quality telemetry & honesty gates](./docs/quality-telemetry-and-honesty-gates.md) · [Crypto inventory](./docs/crypto-inventory.md) · [Brand & naming](./docs/brand.md)
+### Operations and brand
+
+[Studio observability and operations](./docs/daemon-and-observability.md) · [Design guide](./docs/design-guide.md) · [Brand and naming](./docs/brand.md) · [Contributing](./CONTRIBUTING.md) · [Security policy](./SECURITY.md)
+
+### Archived technical guides
+
+Legacy TypeScript-era architecture, retrieval, expiry, provenance, telemetry, crypto, security, evidence, and launch documents moved to [`docs/archive/`](./docs/archive/README.md). They are kept for historical traceability and are not current `v4.1.0` product documentation.
 
 ---
 
 ## Clean uninstall
 
-### Single command (removes CLI, symlinks, and agent wiring — keeps your memories)
+### Binary install (keeps your memories)
 
 ```bash
-(command -v memory >/dev/null 2>&1 && memory disconnect all || true) && \
-rm -f "${HOME}/.local/bin/musememory" "${HOME}/.local/bin/memory" && \
-(command -v npm >/dev/null 2>&1 && npm uninstall -g musememory 2>/dev/null || true) && \
-(command -v bun >/dev/null 2>&1 && bun remove -g musememory 2>/dev/null || true) && \
-echo "Uninstalled musememory. Verify: command -v memory musememory"
+rm -f "${HOME}/.local/bin/musememory" "${HOME}/.local/bin/memory"
 ```
+
+Remove the `musememory` entry from each agent's MCP config file. Memory directories stay untouched until you delete them.
 
 To also delete all stored project and global memories (irreversible):
 
@@ -234,27 +274,34 @@ To also delete all stored project and global memories (irreversible):
 rm -rf .memory "${HOME}/.memory"
 ```
 
+### Legacy npm/Bun package
+
+```bash
+(command -v npm >/dev/null 2>&1 && npm uninstall -g musememory 2>/dev/null || true) && \
+(command -v bun >/dev/null 2>&1 && bun remove -g musememory 2>/dev/null || true)
+```
+
 ---
 
-## Security & contributing
+## Security and contributing
 
 - **Secret defense:** Vibeguard scans writes inline against 8 credential rule families and fails closed on matches.
 - **No external network by default:** all 12 MCP tools declare `openWorldHint: false`.
 - **Audited crypto backend:** SHA-256, CSPRNG, Ed25519, AES-256-GCM, and constant-time compare route through OpenSSL 3 `libcrypto` via FFI (`crypto_shim.c`), replacing Blood's unaudited `std.crypto`. `musememory doctor` reports the active backend on every run.
-- **Security reports:** see [SECURITY.md](./SECURITY.md) (please do not post vulnerabilities in public issues).
+- **Security reports:** see [SECURITY.md](./SECURITY.md). Please do not post vulnerabilities in public issues.
 - **Contributions:** see [CONTRIBUTING.md](./CONTRIBUTING.md).
 
 ---
 
 ## Help test on your device
 
-If you try `musememory` on your machine — especially the `v4.x` standalone binary on Linux (`x86_64`/`arm64`), macOS (`arm64`), or WSL2 — real-world device testing directly shapes what gets fixed in upcoming `v4.0.x` patch releases.
+If you try `musememory` on your machine, especially the `v4.x` standalone binary on Linux (`x86_64` or `arm64`), macOS (`arm64`), or WSL2, real-world device testing directly shapes upcoming `v4.x` patch releases.
 
-Please [open a GitHub issue](https://github.com/harshsinghmp/musememory/issues/new) if you hit install hiccups, migration issues, ACL quirks, broken agent wiring, Studio display glitches, or anything unclear. Helpful details to include (redact any private paths or secrets first):
+Please [open a GitHub issue](https://github.com/harshsinghmp/musememory/issues/new) if you hit install hiccups, migration issues, ACL quirks, broken agent wiring, Studio display glitches, or anything unclear. Helpful details to include (redact private paths and secrets first):
 
 - OS, CPU architecture, and version (`v3.7.1` on Node/Bun or `v4.x` native binary)
 - Command or coding agent you tested
-- Expected vs actual behavior, plus `musememory doctor --json` output if relevant
+- Expected versus actual behavior, plus `musememory doctor --json` output if relevant
 
 ---
 
@@ -266,4 +313,4 @@ Want ready-made workflows for engineering, design, QA, docs, and delivery that p
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+MIT. See [LICENSE](./LICENSE).

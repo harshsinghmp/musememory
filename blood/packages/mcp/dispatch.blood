@@ -167,6 +167,19 @@ priv fn encode_string_array(items: Vec<str>) -> str {
     "[${std.text.join(encoded, ",")}]"
 }
 
+/// Explicit external citation schemes accepted beside live memory IDs on hot-cache pins.
+priv fn is_external_citation(raw: str) -> bool {
+    let r = raw.trim()
+    if r.is_empty() { return false }
+    r.starts_with("doc:")
+        || r.starts_with("file:")
+        || r.starts_with("url:")
+        || r.starts_with("session:")
+        || r.starts_with("anchor:")
+        || r.starts_with("http://")
+        || r.starts_with("https://")
+}
+
 priv fn now_stamp() -> str needs { std.sys.Clock } {
     let ts = std.sys.Clock.wall()
     let secs = ts.ns / 1_000_000_000
@@ -1145,6 +1158,23 @@ priv fn handle_state_write(action: str, args_raw: str, project_dir: str) -> mcp.
             if muse.security.has_secret("$value\n$refs_joined") {
                 db.close()
                 return mcp.Tool.Result.error("Vibeguard blocked cache_set: secret detected")
+            }
+            let invalid_ref: Option<str> = .None
+            for ref in refs {
+                if is_external_citation(ref) { continue }
+                let exists_res = try muse.storage.memory_reference_exists(mut db, ref)
+                match exists_res {
+                    .Ok(true) => {},
+                    .Ok(false) => if invalid_ref is .None { invalid_ref = .Some(ref.clone()) },
+                    .Err(e) => {
+                        db.close()
+                        return mcp.Tool.Result.error("Hot-cache citation check failed: ${bsqlite.error_text(e)}")
+                    }
+                }
+            }
+            if invalid_ref is .Some(bad_ref) {
+                db.close()
+                return mcp.Tool.Result.error("Invalid hot-cache citation '$bad_ref': use an existing memory id or explicit external anchor (doc:, file:, url:, session:, anchor:)")
             }
             let refs_json = encode_string_array(refs)
             let ttl = opt_arg_u64_opt(args_raw, "ttl_seconds")

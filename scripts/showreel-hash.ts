@@ -6,7 +6,7 @@
  * the composition, the render script, and the fonts it uses.
  *
  * It is a SCRIPT, not an inline shell command, because the hash was once
- * computed from `apps/website/` while CI computed it from the repository
+ * computed from a subdirectory while CI computed it from the repository
  * root — and `sha256sum` embeds the filename in its output, so the two
  * disagreed and the deploy failed on a freshly rendered video. One
  * implementation, called from both places, removes the whole class of bug.
@@ -25,11 +25,11 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, "..");
 
 /** Every input to the render, in a fixed order. */
-const COMPOSITION = "apps/website/showreel/index.html";
-const RENDER_SCRIPT = "apps/website/scripts/build-showreel.ts";
-const FONT_DIR = "apps/website/src/assets/fonts";
+const COMPOSITION = "assets/showreel/index.html";
+const RENDER_SCRIPT = "scripts/build-showreel.ts";
+const FONT_DIR = "assets/fonts";
 
-const STORED = "apps/website/public/brand/.showreel-hash";
+const STORED = "assets/brand/.showreel-hash";
 
 function main(): void {
   const hash = createHash("sha256");
@@ -68,7 +68,7 @@ function main(): void {
           `  stored: ${stored || "(none)"}\n` +
           `  actual: ${digest}\n` +
           `Refresh locally with: bun run site:showreel\n` +
-          `Then commit the new public/showreel.mp4, showreel-poster.png, and ${STORED}.`,
+          `Then commit the new assets/showreel/showreel.mp4, showreel-poster.png, and ${STORED}.`,
       );
       process.exit(1);
     }
