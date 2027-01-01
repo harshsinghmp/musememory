@@ -9,7 +9,7 @@ Package {
         Dep { name: "muse.retrieval", source: .Path { path: "../retrieval" }, caps: [] }
         Dep { name: "muse.cognition", source: .Path { path: "../cognition" }, caps: [] }
         Dep { name: "muse.context", source: .Path { path: "../context" }, caps: [.Fs] }
-        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
+        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] }
         Dep { name: "msgpack", source: .Blood, caps: [] }
         Dep { name: "jsonrpc", source: .Blood, caps: [] }
         Dep { name: "mcp", source: .Blood, caps: [] }

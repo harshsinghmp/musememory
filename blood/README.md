@@ -2,7 +2,7 @@
 
 > **Single source of truth** for the Pure Blood **`v4.0.0`** release (landed via PR #668, #670, #671, #672; tag `v4.0.0`).
 > Upgraded from **`v3.7.1`** → **`v4.0.0`** (`v4.x.x`, **major release only** — no minor/patch cut).
-> Last verified: **2026-12-30** across **`linux-x64`**, **`linux-arm64`**, and **`darwin-arm64`** with **Blood `0.0.26 (#9278c48e)`** + OpenSSL 3 `libcrypto` (`crypto_shim.c`).
+> Last verified: **2027-01-01** on **`linux-x64`** with **Blood `0.0.30 (#b47e811c)`** + OpenSSL 3 `libcrypto` (`crypto_shim.c`) *(previous `v4.0.0` release verified 2026-12-30 across `linux-x64`, `linux-arm64`, and `darwin-arm64` on Blood `0.0.26 (#9278c48e)`)*.
 
 ---
 
@@ -22,7 +22,7 @@
 
 ```text
 blood/
-├── workspace.blood              # Pinned toolchain 0.0.26 + centralized transitive grants
+├── workspace.blood              # Pinned toolchain 0.0.30 + centralized transitive grants (source: .Blood)
 ├── package.lock                 # Pinned: bsqlite, msgpack, jsonrpc, mcp, html, http, schedule, tls, tls.io
 ├── install.sh                   # Option A dependency-free POSIX installer (SHA-256 + optional Cosign)
 ├── README.md                    # This file (sole Blood port document)
@@ -44,17 +44,17 @@ blood/
 
 ---
 
-## 3. Storage & Verified Blood `0.0.26` Findings
+## 3. Storage & Verified Blood `0.0.30` Findings
 
 Hot machine state is separated from human/Git views:
 - **Primary DB:** `bsqlite 0.1.0` (`memory.blood.db`, WAL mode, `busy_timeout = 5000ms`, `user_version = 1001`).
 - **Hot records / export:** built-in **MessagePack** (`muse.storage.export_memories_msgpack`, length-prefixed stream with per-record round-trip check), replacing eager per-entry `.memory/memories/*.yaml` writes. Human/Git views are generated on demand (`memory_sync_read(action="export")`).
 - **Future research notes (non-blocking):** if `bsqlite` ever hits a blocker in a future release, Turso (MVCC + Tantivy + native vectors), `redb`/`libmdbx` + Tantivy + USearch, and Loro CRDTs for conflict-free `CURRENT` state remain the documented fallback options.
 
-**Verified `0.0.26` quirks already handled in code:**
+**Verified Blood `0.0.30` quirks already handled in code:**
 1. **POSIX ACL mask collapse:** `std.sys.Fs.make_dir_all` preserves `mask::rwx`, but `std.sys.write_text` creates `0600` (`mask::---`) and `bsqlite.Database.open_rw` creates `0644` (`mask::r--`). **Fix:** pre-create DB and `-wal`/`-shm` sidecars via `open_mode_os(..., 0o666)` and write atomically via `AtomicFile.create(path, 0o666)` — **zero `chmod`, zero `chown`**.
 2. **FTS5 DDL limits in `bsqlite 0.1.0`:** supports `unicode61`, `porter`, external-content, and weighted `bm25()`; does **not** support `UNINDEXED` columns, `trigram` tokenizer, `DELETE FROM <ext-content>`, or `VALUES('rebuild')`. **Fix:** Blood-native `memories_fts(title, content, tags, content='memories', content_rowid='rowid', tokenize='porter unicode61')` joined on `rowid`; `rebuild_fts` drops, recreates, and re-inserts from `memories`.
-3. **Crypto backend (upgraded 2026-12-30):** All cryptographic primitives (`sha256`, `constant_time_eq`, `ed25519_*`, `aead_seal`/`aead_open`, `RAND_bytes`) now route through **OpenSSL 3 `libcrypto`** via the minimal FFI shim `blood/packages/security/crypto_shim.c`, replacing Blood `0.0.26`'s unaudited `std.crypto`. `musememory doctor` reports `audited (OpenSSL 3 libcrypto via FFI)`. Cross-implementation parity vs Node/Bun `node:crypto` is verified byte-for-byte. *(Blood's optional `pkg/tls` is unused — Studio binds loopback HTTP by default.)*
+3. **Crypto backend (upgraded 2026-12-30):** All cryptographic primitives (`sha256`, `constant_time_eq`, `ed25519_*`, `aead_seal`/`aead_open`, `RAND_bytes`) now route through **OpenSSL 3 `libcrypto`** via the minimal FFI shim `blood/packages/security/crypto_shim.c`, replacing Blood's unaudited `std.crypto`. `musememory doctor` reports `audited (OpenSSL 3 libcrypto via FFI)`. Cross-implementation parity vs Node/Bun `node:crypto` is verified byte-for-byte. *(Blood's optional `pkg/tls` is unused — Studio binds loopback HTTP by default.)*
 
 ---
 
@@ -72,6 +72,31 @@ Hot machine state is separated from human/Git views:
 - **Release workflow:** [`.github/workflows/blood-release.yml`](../.github/workflows/blood-release.yml) runs strictly on **`v4.*`** tags or manual `workflow_dispatch` (builds `linux-x64`, `linux-arm64`, `darwin-arm64`, SSG site, `playground.wasm`; generates `SHA256SUMS`, CycloneDX SBOM, and keyless Cosign bundles).
 - **Guardrails:** `MUSE_UPGRADE_REEXEC=1` prevents infinite re-exec loops; `--dry-run` performs zero writes; legacy `MUSE_MCP_PROFILE` names (`coding`, `debugging`, `review`, `architecture`, `maintenance`) trigger explicit migration hints to `core` or `readonly`.
 - **Deliberately dropped (forward-only):** 130 flat MCP tool names, 7 legacy profiles, TS/JS library exports (`dist/index.js`), npm `optionalDependencies` launcher, eager YAML dual-write mirrors.
+
+### Retiring stale legacy files after migration (manual)
+
+`musememory upgrade` intentionally leaves `memory.db`, `.memory/memories/`, and `.memory/.backup-pre-blood-<stamp>/` in place so `musememory upgrade --rollback` stays reversible. There is no automated `--prune` / `--retire-legacy` command yet; once your `v4.0.0` soak is complete and **no legacy `v3.x` binary or MCP client is still running**:
+
+1. **Verify the Blood store is healthy and complete:**
+   ```sh
+   musememory doctor --dir <project> --json
+   ```
+   Confirm `healthy: true`, `schemaVersion: 1001`, `dbPath` ends in `memory.blood.db`, `aclDamaged: false`, and `memoryCount` matches your pre-upgrade count.
+2. **Confirm a verified backup snapshot exists:**
+   Check `.memory/.backup-pre-blood-<stamp>/MANIFEST.sha256` is present and holds `memory.db` and `memories/`. Keep this directory until your soak window ends.
+3. **Retire only the stale legacy runtime artifacts:**
+   - `.memory/memory.db` (plus `-wal` / `-shm` sidecars if present) — superseded by `.memory/memory.blood.db`
+   - `.memory/memories/` — legacy eager YAML dual-write mirrors (no longer read or written by Blood; use `memory_sync_read(action="export")` or MessagePack export on demand)
+   - **Keep untouched:** `.memory/memory.blood.db*`, `CURRENT.md`, `USER.md`, `CORE.md`, `wiki/`, and any `.memory/.backup-pre-blood-<stamp>/` you still want for rollback.
+4. **Remove the backup later (optional):**
+   Once you are sure rollback is no longer needed, delete `.memory/.backup-pre-blood-<stamp>/`. *(Note: after deleting it, `musememory upgrade --rollback` can no longer restore `memory.db`.)*
+5. **Re-check health:**
+   ```sh
+   musememory doctor --dir <project> --json
+   ```
+   Confirm `healthy: true` and unchanged `memoryCount`.
+
+> **Tip:** Prefer moving `.memory/memory.db*` and `.memory/memories/` to an off-store archive before deleting outright, especially on POSIX ACL-shared stores (never run `chmod`, `chown`, or `git clean -fdx` against `.memory/`).
 
 ---
 
@@ -105,6 +130,8 @@ Run this checklist on every `anomalyco/blood` bump until Blood stabilizes:
 | Blood Version | Date | Platform | `bsqlite` | Crypto Audit | Windows | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `0.0.26` | 2026-12-29 | `linux-x86_64` | **GO** (`34/34` pass, `1,000/1,000` 4-proc WAL, `3,927/3,927` migration) | Unaudited (SHA-256 parity OK; surfaced by `doctor`) | Experimental | `2 ms` cold start, `4 ms` SSG, `0` lint warnings |
+| `0.0.28` | 2026-12-31 | `linux-x86_64` | **GO** (`37/37` pass, `40/40` 4-proc WAL, `SIGKILL` recovery ok) | OpenSSL 3 `libcrypto` FFI (`crypto_shim.c`; kept over unaudited `crypto.awslc`) | Experimental | `2.8–3.1 ms` cold start, `3.6 ms` SSG, `6,549,784 B` binary (+22.6 KB), `3,116 B` / `1,782 B gz` wasm (+181 B raw), `0` lint warnings |
+| `0.0.30` | 2027-01-01 | `linux-x86_64` | **GO** (`37/37` pass, `40/40` 4-proc first-create WAL, `80/80` `structuredContent`, `SIGKILL` recovery ok, `v11`→`v1` migration + rollback + Studio smoke ok) | OpenSSL 3 `libcrypto` FFI (`crypto_shim.c`; `crypto.awslc` remains unaudited) | Experimental | `~4 ms` cold start, `3.8 ms` SSG, `5,815,096 B` binary, `3,116 B` / `1,782 B gz` wasm, `0` lint warnings *(upgraded `0.0.26` → `0.0.30`; `blood rewrite` reported `0 files would change`)* |
 
 **Open gates & verified QA receipts before tagging `v4.0.0`:**
 - [x] **Automated WCAG 2.2 AA contrast + DOM a11y audit (2026-12-29):** all **20/20** dark & light token pairs pass `>=4.5:1` (caught & fixed light `--accent-warning` `#b45309` `4.44:1` → `#92400e`); all **7** SSG HTML routes + live Studio Dashboard pass `lang`, viewport, single `<h1>` (fixed Studio header `<span>` → `<h1>`), landmarks, skip-link, label-for pairing, SVG titles, and `/musememory/` link hygiene.

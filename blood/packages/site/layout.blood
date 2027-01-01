@@ -7,7 +7,7 @@ pub const BASE_PATH: str = "/musememory"
 @derive(Eq, Show)
 pub struct SiteClaims {
     pub version: str = "4.0.0"
-    pub blood_version: str = "0.0.26"
+    pub blood_version: str = "0.0.30"
     pub mcp_tools: u64 = 12
     pub mcp_profiles: u64 = 3
     pub agent_platforms: u64 = 52

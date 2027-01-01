@@ -52,7 +52,7 @@ priv fn make_structured_result(text: str, json_obj: str) -> mcp.Tool.Result {
     match try mcp.JsonObject.parse(json_obj) {
         .Ok(obj) => mcp.Tool.Result {
             content: [mcp.Content.Text { text: text.clone() }],
-            structured: .Some(obj),
+            structured: .Some(obj.into_value()),
             status: .Ok,
         },
         .Err(_) => mcp.Tool.Result.text(text.clone()),

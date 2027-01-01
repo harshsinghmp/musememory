@@ -140,7 +140,7 @@ priv fn run_accept_loop(listener: std.os.Fd, cfg: ServerConfig, max_requests: u6
     fails { std.sys.IoError }
 {
     let bound_port = std.sys.Net.local_port(listener)?
-    std.sys.Stdio.write_out("musememory studio listening on http://${cfg.bind_host}:$bound_port (blood 0.0.26, profile=${muse.core.Profile.as_str(cfg.profile)})\n")?
+    std.sys.Stdio.write_out("musememory studio listening on http://${cfg.bind_host}:$bound_port (blood 0.0.30, profile=${muse.core.Profile.as_str(cfg.profile)})\n")?
     let handled: u64 = 0
     loop {
         if max_requests > 0 && handled >= max_requests { break }

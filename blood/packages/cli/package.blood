@@ -10,7 +10,7 @@ Package {
         Dep { name: "muse.mcp", source: .Path { path: "../mcp" }, caps: [.Clock, .Fs, .Stdio, .Random, .Env, .Process], allow_ffi: true }
         Dep { name: "muse.server", source: .Path { path: "../server" }, caps: [.Clock, .Fs, .Stdio, .Random, .Env, .Process, .Net, .Scheduler], allow_ffi: true }
         Dep { name: "muse.site", source: .Path { path: "../site" }, caps: [.Fs, .Random, .Process, .Env], allow_ffi: true }
-        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
+        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] }
         Dep { name: "html", source: .Blood, caps: [] }
         Dep { name: "mcp", source: .Blood, caps: [] }
     ]

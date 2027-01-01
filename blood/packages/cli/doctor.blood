@@ -133,7 +133,7 @@ pub fn run_doctor(project_dir: str, env_profile: Option<str>) -> DoctorReport
 /// Formats a `DoctorReport` as human-readable text including `[PERMISSIONS]` and crypto notice.
 pub fn format_doctor_text(r: DoctorReport) -> str {
     let lines: Vec<str> = []
-    lines.push("musememory doctor (blood 0.0.26, 12 lean tools, 3 profiles)")
+    lines.push("musememory doctor (blood 0.0.30, 12 lean tools, 3 profiles)")
     lines.push("  store: ${r.store_dir} (exists=${r.store_exists})")
     match r.db_path {
         .Some(p) => {
