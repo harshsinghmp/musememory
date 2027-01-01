@@ -165,7 +165,9 @@ is served, so an agent is never handed a fact that has since become false.
 ## Install
 
 \`\`\`bash
-npx musememory connect
+curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh | sh
+musememory doctor
+musememory connect <agent-id>
 \`\`\`
 
 No account, no API key, no configuration file, no background daemon. The store is

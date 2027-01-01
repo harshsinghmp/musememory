@@ -67,7 +67,7 @@ existing install keeps working.
 
 | Surface | Stays exactly as-is |
 | :--- | :--- |
-| npm package, repository, `npx` invocation | `musememory` — `npx musememory`, `github.com/harshsinghmp/musememory` |
+| Repository & legacy (`v3.7.1`) npm package | `musememory` — `github.com/harshsinghmp/musememory` (`npx musememory` is legacy `v3.7.1` only; `v4.x` ships as a native binary) |
 | Binaries | `memory`, `musememory` |
 | On-disk store & every file path | `.memory/`, `.memory/**`, `CURRENT.md`, `USER.md`, `CORE.md` |
 | MCP tool names | `muse_context`, `muse_health`, `muse_why`, `muse_sync_*`, `muse_attestation_*` — **never renamed**; breaking a tool name breaks every client |
@@ -98,7 +98,7 @@ its config. Both now read `musememory`.
 | `musememory (AI Memory)` on first use in a long doc | expanding it every time |
 | "musememory saves…" | "Muse saves…", "Muse Memory saves…", "aimm saves…" |
 | "musememory — local-first memory for AI coding agents." | "Muse Memory — autonomous persistent cognitive memory system" |
-| `npx musememory` | `npx aimm`, `npx muse-memory` |
+| `musememory connect` (legacy `v3.7.1`: `npx musememory`) | `npx aimm`, `npx muse-memory` |
 | `.memory/` | `.musememory/`, `.aimm/` |
 | `muse_context`, `MUSE_MCP_ALLOW_EXTERNAL_DIR` | `musememory_context`, `MUSEMEMORY_MCP_ALLOW_EXTERNAL_DIR` |
 | "the musememory MCP server" | "musememory-mcp-server" |
