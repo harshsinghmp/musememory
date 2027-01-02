@@ -82,7 +82,8 @@ jobs:
         run: |
           export PATH="$HOME/.blood/bin:$PATH"
           bash scripts/build-site.sh release-site
-          (cd blood && blood build --release -o ../release-out/musememory)
+          mkdir -p release-out
+          (cd blood && blood build --release -o ../release-out/musememory packages/cli)
           ./release-out/musememory --version
       - name: Repository gates
         run: |
