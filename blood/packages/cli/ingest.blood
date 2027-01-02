@@ -124,7 +124,7 @@ pub fn run_ingest_command(args: [str]) -> (u8, str)
         p
     } else if file_arg is .None {
         match try std.sys.Stdio.read_all_bytes(2_097_152) {
-            .Ok(bytes) => match raw_bytes_text(bytes.view_of()) {
+            .Ok(bytes) => match muse.setup.raw_bytes_text(bytes.view_of()) {
                 .Some(s) => s,
                 .None => "",
             },
@@ -199,7 +199,7 @@ pub fn run_ingest_command(args: [str]) -> (u8, str)
     if file_arg is .Some(fp) {
         match try std.sys.Fs.read_regular_bounded(fp, 2_097_152) {
             .Ok(bytes) => {
-                if raw_bytes_text(bytes.view_of()) is .Some(raw) {
+                if muse.setup.raw_bytes_text(bytes.view_of()) is .Some(raw) {
                     let txt = transcript_raw_to_text(raw)
                     if !txt.trim().is_empty() { blocks.push(txt) }
                 }
@@ -213,7 +213,7 @@ pub fn run_ingest_command(args: [str]) -> (u8, str)
     if ig_payload_str(pview, ["transcript_path", "transcriptPath"]) is .Some(tp) {
         match try std.sys.Fs.read_regular_bounded(tp, 2_097_152) {
             .Ok(bytes) => {
-                if raw_bytes_text(bytes.view_of()) is .Some(raw) {
+                if muse.setup.raw_bytes_text(bytes.view_of()) is .Some(raw) {
                     let txt = transcript_raw_to_text(raw)
                     if !txt.trim().is_empty() { blocks.push(txt) }
                 }
@@ -222,12 +222,12 @@ pub fn run_ingest_command(args: [str]) -> (u8, str)
         }
     }
     let text = if blocks.is_empty() { "" } else { std.text.join(blocks, "\n\n") }
-    let ledger_key = session_key_for(session_id.clone(), harness.clone(), agent.clone(), "stream:${harness}".clone())
+    let ledger_key = muse.setup.session_key_for(session_id.clone(), harness.clone(), agent.clone(), "stream:${harness}".clone())
     if text.trim().is_empty() {
         summary.skipped = 1
         summary.message = "no text content in ingest input"
         if !dry_run {
-            if !session_ledger_record(
+            if !muse.setup.session_ledger_record(
                 loc.mem_dir,
                 ledger_key,
                 "",
@@ -257,10 +257,10 @@ pub fn run_ingest_command(args: [str]) -> (u8, str)
     }
 
     // Unified session ledger: same session+content is idempotent across harnesses.
-    let (ledger_status, ledger_text) = session_ledger_read(loc.mem_dir)
+    let (ledger_status, ledger_text) = muse.setup.session_ledger_read(loc.mem_dir)
     let usable_ledger = if ledger_status == 2 { "{}" } else { ledger_text.clone() }
     if !force {
-        if session_ledger_hash(usable_ledger, ledger_key) is .Some(prev) {
+        if muse.setup.session_ledger_hash(usable_ledger, ledger_key) is .Some(prev) {
             if prev == hash {
                 summary.skipped = 1
                 summary.message = "session content already ingested"
@@ -298,7 +298,7 @@ pub fn run_ingest_command(args: [str]) -> (u8, str)
     }
 
     if !dry_run {
-        if !session_ledger_record(
+        if !muse.setup.session_ledger_record(
             loc.mem_dir,
             ledger_key,
             hash.clone(),

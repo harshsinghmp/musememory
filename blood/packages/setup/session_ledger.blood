@@ -1,0 +1,270 @@
+namespace muse.setup
+
+/// Snapshot of one unified session/stream ledger entry shared by CLI, hooks,
+/// harvest, Doctor, and Studio.
+@derive(Eq, Show)
+pub struct SessionSummary {
+    pub key: str
+    pub session_id: str
+    pub harness: str
+    pub agent: str
+    pub event: str
+    pub updated_at: str
+    pub hash: str,
+    pub units: u64,
+    pub captured: u64,
+    pub duplicates: u64,
+    pub blocked: u64,
+}
+
+priv fn sl_truncate_utf8(s: str, max_bytes: u64) -> str {
+    if s.len() <= max_bytes { return s.clone() }
+    let end = max_bytes
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1
+    }
+    s[0..end].clone()
+}
+
+priv fn sl_tag_value(raw: str) -> str {
+    let clean = raw.trim().replace(",", "_").replace(" ", "_").replace("\n", "_").replace("\r", "_")
+    sl_truncate_utf8(clean, 64)
+}
+
+pub fn session_ledger_path(mem_dir: str) -> str {
+    std.path.join(mem_dir, "sessions.json")
+}
+
+priv fn sl_read_file(path: str) -> (u64, str) needs { std.sys.Fs } {
+    match try std.sys.Fs.exists(path) {
+        .Ok(false) => (0, ""),
+        .Err(_) => (2, ""),
+        .Ok(true) => {
+            let text = std.sys.Fs.read_text(path) catch {
+                std.sys.IoError { .. } => return (2, ""),
+                std.Malformed { .. } => return (2, ""),
+            }
+            (1, text)
+        }
+    }
+}
+
+/// Reads the shared ledger, falling back to the legacy ingest-only ledger for
+/// one release cycle when `sessions.json` does not exist yet.
+pub fn session_ledger_read(mem_dir: str) -> (u64, str) needs { std.sys.Fs } {
+    let shared = session_ledger_path(mem_dir)
+    let (status, text) = sl_read_file(shared)
+    if status != 0 {
+        return (status, text)
+    }
+    let legacy = std.path.join(mem_dir, "ingested-sessions.json")
+    sl_read_file(legacy)
+}
+
+pub fn session_ledger_write(mem_dir: str, text: str) -> bool needs { std.sys.Fs } {
+    let path = session_ledger_path(mem_dir)
+    match try muse.security.write_shared_text(path, text) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+}
+
+pub fn session_key_for(session_id: str, harness: str, agent: str, fallback: str) -> str {
+    let sid = session_id.trim()
+    if !sid.is_empty() {
+        return "session:${sl_truncate_utf8(sid, 128)}"
+    }
+    let h = sl_tag_value(harness)
+    let a = sl_tag_value(agent)
+    if !a.is_empty() {
+        return "stream:${h}:$a"
+    }
+    if !h.is_empty() && h != "generic" {
+        return "stream:$h"
+    }
+    if !fallback.trim().is_empty() {
+        fallback.clone()
+    } else {
+        "stream:generic"
+    }
+}
+
+pub fn session_ledger_hash(ledger_text: str, key: str) -> Option<str> {
+    if ledger_text.trim().is_empty() { return .None }
+    let entry = match json_raw_get(ledger_text, key) {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    let c = std.json.Cursor.new(std.bytes.of_str(entry))
+    match try c.opt_str("hash") {
+        .Ok(.Some(h)) => .Some(h),
+        _ => .None,
+    }
+}
+
+pub fn session_ledger_put(old_text: str, key: str, entry_json: str) -> Option<str> {
+    let base = if old_text.trim().is_empty() { "{}" } else { old_text }
+    match json_raw_put(base, key, entry_json) {
+        .Some(v) => .Some(v),
+        .None => json_raw_put("{}", key, entry_json),
+    }
+}
+
+pub fn session_entry_json(
+    hash: str,
+    harness: str,
+    agent: str,
+    session_id: str,
+    event: str,
+    units: u64,
+    captured: u64,
+    duplicates: u64,
+    blocked: u64,
+    stamp: str,
+) -> str {
+    "{\"hash\":${std.json.encode(hash)},\"harness\":${std.json.encode(harness)},\"agent\":${std.json.encode(agent)},\"sessionId\":${std.json.encode(session_id)},\"lastEvent\":${std.json.encode(event)},\"updatedAt\":${std.json.encode(stamp)},\"units\":$units,\"captured\":$captured,\"duplicates\":$duplicates,\"blocked\":$blocked}"
+}
+
+pub fn session_ledger_record(
+    mem_dir: str,
+    key: str,
+    hash: str,
+    harness: str,
+    agent: str,
+    session_id: str,
+    event: str,
+    units: u64,
+    captured: u64,
+    duplicates: u64,
+    blocked: u64,
+) -> bool
+    needs { std.sys.Fs, std.sys.Clock }
+{
+    let (status, old_text) = session_ledger_read(mem_dir)
+    let base = if status == 2 { "{}" } else { old_text }
+    let stamp = "ts_${std.sys.Clock.wall().ns / 1_000_000_000}"
+    let entry = session_entry_json(hash, harness, agent, session_id, event, units, captured, duplicates, blocked, stamp)
+    match session_ledger_put(base, key, entry) {
+        .Some(new_text) => session_ledger_write(mem_dir, new_text),
+        .None => false,
+    }
+}
+
+priv fn sl_opt_u64(entry: str, key: str) -> u64 {
+    let c = std.json.Cursor.new(std.bytes.of_str(entry))
+    match try c.opt_u64(key) {
+        .Ok(.Some(v)) => v,
+        _ => 0,
+    }
+}
+
+priv fn sl_opt_str(entry: str, key: str) -> str {
+    let c = std.json.Cursor.new(std.bytes.of_str(entry))
+    match try c.opt_str(key) {
+        .Ok(.Some(v)) => v,
+        _ => "",
+    }
+}
+
+priv fn sl_unquote_key(raw: str) -> str {
+    let t = raw.trim()
+    if t.len() >= 2 && t.starts_with("\"") && t.ends_with("\"") {
+        t[1..t.len() - 1].clone()
+    } else {
+        t.clone()
+    }
+}
+
+/// Parses the unified ledger into summaries (newest first).
+pub fn session_ledger_entries(mem_dir: str) -> Vec<SessionSummary> needs { std.sys.Fs } {
+    let out: Vec<SessionSummary> = []
+    let (status, text) = session_ledger_read(mem_dir)
+    if status != 1 || text.trim().is_empty() { return out }
+    let raw_entries = match json_raw_field_entries(text) {
+        .Some(v) => v,
+        .None => return out,
+    }
+    for pair in raw_entries {
+        let entry = pair.1
+        let sid = sl_opt_str(entry, "sessionId")
+        let fallback_sid = sl_opt_str(entry, "session")
+        out.push(SessionSummary {
+            key: sl_unquote_key(pair.0),
+            session_id: if sid.is_empty() { fallback_sid } else { sid },
+            harness: sl_opt_str(entry, "harness"),
+            agent: sl_opt_str(entry, "agent"),
+            event: sl_opt_str(entry, "lastEvent"),
+            updated_at: {
+                let stamp = sl_opt_str(entry, "updatedAt")
+                if stamp.is_empty() { sl_opt_str(entry, "harvestedAt") } else { stamp }
+            },
+            hash: sl_opt_str(entry, "hash"),
+            units: sl_opt_u64(entry, "units"),
+            captured: sl_opt_u64(entry, "captured"),
+            duplicates: sl_opt_u64(entry, "duplicates"),
+            blocked: sl_opt_u64(entry, "blocked"),
+        })
+    }
+    let n = out.len()
+    if n > 1 {
+        let i: u64 = 1
+        while i < n {
+            let cur = out[i].clone()
+            let j = i
+            while j > 0 && out[j - 1].updated_at < cur.updated_at {
+                out[j] = out[j - 1].clone()
+                j -= 1
+            }
+            out[j] = cur
+            i += 1
+        }
+    }
+    out
+}
+
+pub fn session_entries_filtered(mem_dir: str, session_filter: str, harness_filter: str) -> Vec<SessionSummary>
+    needs { std.sys.Fs }
+{
+    let want_session = std.text.ascii_lower_str(session_filter.trim())
+    let want_harness = sl_tag_value(std.text.ascii_lower_str(harness_filter.trim()))
+    let kept: Vec<SessionSummary> = []
+    for e in session_ledger_entries(mem_dir) {
+        let keep_session = if want_session.is_empty() {
+            true
+        } else {
+            let sid_l = std.text.ascii_lower_str(e.session_id.clone())
+            let key_l = std.text.ascii_lower_str(e.key.clone())
+            !want_session.is_empty() && (sid_l == want_session || key_l.contains(want_session))
+        }
+        let keep_harness = if want_harness.is_empty() {
+            true
+        } else {
+            std.text.ascii_lower_str(e.harness.clone()) == want_harness
+        }
+        if keep_session && keep_harness {
+            kept.push(e.clone())
+        }
+    }
+    kept
+}
+
+pub fn session_summaries_json(entries: Vec<SessionSummary>) -> str {
+    let items: Vec<str> = []
+    for e in entries {
+        items.push("{\"key\":${std.json.encode(e.key)},\"sessionId\":${std.json.encode(e.session_id)},\"harness\":${std.json.encode(e.harness)},\"agent\":${std.json.encode(e.agent)},\"lastEvent\":${std.json.encode(e.event)},\"updatedAt\":${std.json.encode(e.updated_at)},\"hash\":${std.json.encode(e.hash)},\"units\":${e.units},\"captured\":${e.captured},\"duplicates\":${e.duplicates},\"blocked\":${e.blocked}}")
+    }
+    "{\"sessions\":[${std.text.join(items, ",")}],\"count\":${items.len()}}"
+}
+
+pub fn session_list_json(mem_dir: str, session_filter: str, harness_filter: str, limit: u64) -> str
+    needs { std.sys.Fs }
+{
+    let all = session_entries_filtered(mem_dir, session_filter, harness_filter)
+    let cap_n = if limit == 0 { all.len() } else if all.len() > limit { limit } else { all.len() }
+    let items: Vec<str> = []
+    for i in 0..cap_n {
+        let e = all[i].clone()
+        items.push("{\"key\":${std.json.encode(e.key)},\"sessionId\":${std.json.encode(e.session_id)},\"harness\":${std.json.encode(e.harness)},\"agent\":${std.json.encode(e.agent)},\"lastEvent\":${std.json.encode(e.event)},\"updatedAt\":${std.json.encode(e.updated_at)},\"hash\":${std.json.encode(e.hash)},\"units\":${e.units},\"captured\":${e.captured},\"duplicates\":${e.duplicates},\"blocked\":${e.blocked}}")
+    }
+    "{\"sessions\":[${std.text.join(items, ",")}],\"count\":${items.len()},\"total\":${all.len()}}"
+}

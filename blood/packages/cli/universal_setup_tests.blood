@@ -221,13 +221,13 @@ test "universal setup: YAML/TOML wiring, binary detection, only/init/status/unin
                     std.sys.Env.Test.set("PATH", fake_bin.clone())
 
                     // Empty home + empty PATH: nothing detected, nothing created.
-                    let none = detect_mcp_targets(project.clone())
+                    let none = muse.setup.detect_mcp_targets(project.clone())
                     assert none.is_empty()
                     assert !((try std.sys.Fs.exists(std.path.join(home, ".aider.conf.yml"))) is .Ok(true))
 
                     // Installed binary alone is detected and only its own config is targeted.
                     us_write(std.path.join(fake_bin.clone(), "aider"), "#!/bin/sh\n")?
-                    let some = detect_mcp_targets(project.clone())
+                    let some = muse.setup.detect_mcp_targets(project.clone())
                     assert some.len() == 1
                     assert some[0].harness == "aider"
                     assert some[0].path == std.path.join(home.clone(), ".aider.conf.yml")

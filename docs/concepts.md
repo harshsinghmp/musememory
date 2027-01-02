@@ -131,7 +131,7 @@ If a host has lifecycle hooks, wire the post-compaction reload there. Do not ass
 
 ## 9. Studio and the public site
 
-`musememory studio` starts a loopback web console with dashboard cards, search, capture, constraints, ADRs, provenance, profiles, exports, the Hot Cache tab, SSE events, and Streamable HTTP MCP at `/mcp`. It keeps the warm-teal `site_stylesheet()` component system.
+`musememory studio` starts a loopback web console with dashboard cards, search with session/harness filters, capture, a read-only Sessions ledger view, Harnesses wiring status, a Setup/“Give it to your agent” card, constraints, ADRs, provenance, profiles, exports, the Hot Cache tab, SSE events, and Streamable HTTP MCP at `/mcp`. It shares the dark Blood `site_stylesheet()` tokens.
 
 `musememory site build` generates the public single-page site as five files: `index.html`, `404.html`, `styles.css`, `llms.txt`, and `llms-full.txt`. The site uses the dark blood editorial stylesheet. The legacy Astro site is retired.
 

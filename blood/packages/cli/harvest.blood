@@ -93,7 +93,7 @@ fn hv_file_mtime_ms(path: str) -> i64 needs { std.sys.Fs } {
 
 fn hv_ledger_hash(ledger_text: str, key: str) -> Option<str> {
     if ledger_text.trim().is_empty() { return .None }
-    let entry = match json_raw_get(ledger_text, key) {
+    let entry = match muse.setup.json_raw_get(ledger_text, key) {
         .Some(v) => v,
         .None => return .None,
     }
@@ -106,9 +106,9 @@ fn hv_ledger_hash(ledger_text: str, key: str) -> Option<str> {
 
 fn hv_ledger_put(old_text: str, key: str, entry_json: str) -> Option<str> {
     let base = if old_text.trim().is_empty() { "{}" } else { old_text }
-    match json_raw_put(base, key, entry_json) {
+    match muse.setup.json_raw_put(base, key, entry_json) {
         .Some(v) => .Some(v),
-        .None => json_raw_put("{}", key, entry_json),
+        .None => muse.setup.json_raw_put("{}", key, entry_json),
     }
 }
 
@@ -235,11 +235,11 @@ fn hv_harvest_blob(
         }
     }
     let sid = hv_blob_session_id(raw_meta, path_hint)
-    let shared_key = session_key_for(sid.clone(), source.clone(), "", "file:${path_hint}".clone())
+    let shared_key = muse.setup.session_key_for(sid.clone(), source.clone(), "", "file:${path_hint}".clone())
     if text.trim().is_empty() {
         summary.skipped += 1
         if !dry_run {
-            if !session_ledger_record(
+            if !muse.setup.session_ledger_record(
                 mem_dir,
                 shared_key,
                 hash,
@@ -284,7 +284,7 @@ fn hv_harvest_blob(
     }
     summary.files_harvested += 1
     if !dry_run {
-        if !session_ledger_record(
+        if !muse.setup.session_ledger_record(
             mem_dir,
             shared_key,
             hash.clone(),
@@ -324,7 +324,7 @@ fn hv_harvest_file(
 {
     summary.files_scanned += 1
     let raw = match try std.sys.Fs.read_regular_bounded(path, 2_097_152) {
-        .Ok(bytes) => match raw_bytes_text(bytes.view_of()) {
+        .Ok(bytes) => match muse.setup.raw_bytes_text(bytes.view_of()) {
             .Some(s) => s,
             .None => {
                 summary.errors += 1
@@ -482,11 +482,11 @@ fn hv_harvest_opencode_session(
     let text = hv_opencode_session_text(mut db, session_id)
     db.close()
     summary.sessions += 1
-    let shared_key = session_key_for(session_id.clone(), "opencode", "", "opencode:$session_id")
+    let shared_key = muse.setup.session_key_for(session_id.clone(), "opencode", "", "opencode:$session_id")
     if text.trim().is_empty() {
         summary.skipped += 1
         if !dry_run {
-            if !session_ledger_record(
+            if !muse.setup.session_ledger_record(
                 loc.mem_dir,
                 shared_key,
                 "",
@@ -548,7 +548,7 @@ fn hv_harvest_opencode_session(
         cap.captured
     }
     if !dry_run {
-        if !session_ledger_record(
+        if !muse.setup.session_ledger_record(
             loc.mem_dir,
             shared_key,
             hash.clone(),
@@ -787,7 +787,7 @@ priv fn hv_file_mentions_project(path: str, project_root: str) -> bool needs { s
         .Ok(b) => b,
         .Err(_) => return false,
     }
-    match raw_bytes_text(bytes.view_of()) {
+    match muse.setup.raw_bytes_text(bytes.view_of()) {
         .Some(text) => text.contains(project_root),
         .None => false,
     }

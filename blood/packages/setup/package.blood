@@ -1,0 +1,8 @@
+Package {
+    name: "muse.setup"
+    version: "0.1.0"
+    caps: [.Clock, .Fs, .Env, .Random, .Process]
+    deps: [
+        Dep { name: "muse.security", source: .Path { path: "../security" }, caps: [.Fs, .Random, .Process, .Env], allow_ffi: true }
+    ]
+}

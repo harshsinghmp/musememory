@@ -133,7 +133,19 @@ Every tool has one safety class and `openWorldHint: false`.
 
 ### Studio API
 
-`musememory studio` serves the dashboard, the Studio API, SSE events, and Streamable HTTP MCP. `GET /api/hot-cache` returns active hot-cache entries for the Studio Hot Cache tab. Studio keeps its own shared `site_stylesheet()` component system; the public website uses the separate dark blood stylesheet.
+`musememory studio` serves the dashboard, the Studio API, SSE events, and Streamable HTTP MCP. The dashboard has **Memories** (with `session_id`/`harness` filters), **Sessions** (read-only shared ledger view), **Harnesses** (detected MCP + native hooks/plugin status with paths), **Setup** (store state, copyable agent prompt, command sequence, zero-daemon boundary), **Constraints & Handoff**, **ADRs**, **Provenance**, **Hot Cache**, and **Profiles**. Studio shares the Blood stylesheet tokens; the public website uses the separate static stylesheet.
+
+Studio SOW endpoints (all read-only unless noted):
+
+| Route | Contract |
+| :--- | :--- |
+| `GET /api/sessions?session=<id>&harness=<id>&limit=<n>` | Shared `.memory/sessions.json` summaries (`sessions`, `count`, `total`); limit defaults to 100, max 500. |
+| `GET /api/harnesses` | Detected harness MCP rows and native hook/plugin rows (`harnesses`, `count`, `wired`, `unwired`, `errors`). Never writes config files. |
+| `GET /api/setup/status` | Store initialization/path state, `sessionCount`, harness summary, `zeroDaemon: true`, and copyable setup `commands`. |
+| `GET /api/memories?q=<query>&session_id=<id>&harness=<id>` | Memory search with optional provenance filters. `POST /api/search` accepts the same fields in JSON. |
+| `GET /api/hot-cache` | Active hot-cache entries for the Hot Cache tab. |
+
+Studio keeps its own shared `site_stylesheet()` component system; the public website uses the separate dark blood stylesheet. Studio status endpoints are read-only and never install hooks, wire harnesses, or create files for absent tools; use the CLI commands shown in Setup to mutate configs explicitly.
 
 ## 6. Cited L0 hot cache contract
 

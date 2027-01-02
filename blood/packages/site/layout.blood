@@ -14,7 +14,7 @@ pub struct SiteClaims {
     pub credential_rules: u64 = 8
     pub background_daemons: u64 = 0
     pub ts_tests_count: u64 = 2318
-    pub blood_tests_count: u64 = 56
+    pub blood_tests_count: u64 = 57
     pub blood_cold_start_ms: str = "2 ms"
 }
 
