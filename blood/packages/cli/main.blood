@@ -35,10 +35,11 @@ priv fn usage_text() -> str {
       musememory upgrade [--store <dir>] [--dry-run] [--rollback] [--stamp <stamp>]
       musememory studio [--dir <path>] [--host 127.0.0.1] [--port 7777] [--profile readonly|core|full] [--token <tok>] [--allowed-origins <csv>]
       musememory site build [--out <dir>]
-      musememory connect --list | --disconnect | <agent-id> [--profile readonly|core|full]
+      musememory connect --list | --disconnect | --auto [--with-hooks] [--dir <path>] [--dry-run] [--json] | <agent-id> [--profile readonly|core|full]
       musememory memory <context|search|recall|read|capture|confirm|supersede|stale|delete|restore|forget|status|export|audit|scan-secrets> [args]
       musememory hooks <run|install|uninstall|status> [--dir <path>] [--settings <path> | --harness <id>] [--event <name>] [--payload <json>] [--dry-run]
       musememory harvest [--dir <path>] [--file <path>] [--session <id>] [--source <auto|claude|codex|gemini|cursor|opencode|aider|copilot|pi>] [--dry-run] [--force] [--json]
+      musememory ingest [--dir <path>] [--payload <json> | --file <path>] [--session <id>] [--harness <id>] [--agent <id>] [--event <name>] [--dry-run] [--force] [--json]
       musememory state <current|user|core|settings> [--set <text>] [--dir <path>]
       musememory code <anchor|drift|wiki|adr|playbook|provenance|graph|preflight> [--query <q>] [--dir <path>]
       musememory sync <status|broadcast|ingest|pool|mesh> [--dir <path>]
@@ -176,6 +177,12 @@ priv fn run_main()
     }
 
     if cmd == "connect" {
+        if has_flag(args, "--auto") || (args.len() >= 2 && args[1] == "auto") {
+            let (code, msg) = run_connect_auto(args, profile)
+            std.sys.Stdio.write_out("$msg\n")?
+            if code != 0 { std.sys.Process.exit(code) }
+            return
+        }
         if has_flag(args, "--disconnect") || has_flag(args, "--uninstall") {
             std.sys.Stdio.write_out("Remove the 'musememory' entry from your agent MCP config file to disconnect (memories in .memory/ are untouched).\n")?
             return
@@ -255,6 +262,13 @@ priv fn run_main()
 
     if cmd == "harvest" {
         let (code, msg) = run_harvest_command(args)
+        std.sys.Stdio.write_out("$msg\n")?
+        if code != 0 { std.sys.Process.exit(code) }
+        return
+    }
+
+    if cmd == "ingest" {
+        let (code, msg) = run_ingest_command(args)
         std.sys.Stdio.write_out("$msg\n")?
         if code != 0 { std.sys.Process.exit(code) }
         return

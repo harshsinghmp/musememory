@@ -378,10 +378,24 @@ fn unit_title_for(content: str, preferred: str) -> str {
     if t.trim().is_empty() { "Captured note" } else { t.trim().clone() }
 }
 
-/// Extracts durable candidate memories from free text using deterministic
-/// explicit markers (e.g. `Decision: ...`, `### Fix: ...`) and natural insight
-/// phrases, stripping injected context blocks first.
-pub fn extract_memory_units(text: str, source: str) -> Vec<MemoryUnit> {
+/// Sanitizes one metadata value for inclusion in a comma-separated tag string.
+pub fn tag_value(raw: str) -> str {
+    let clean = raw.trim().replace(",", "_").replace(" ", "_").replace("\n", "_").replace("\r", "_")
+    truncate_utf8(clean, 64)
+}
+
+fn unit_tags(source: str, extra_tags: str) -> str {
+    let extra = extra_tags.trim().replace("\n", "").replace("\r", "")
+    if extra.is_empty() {
+        "auto-capture,${source}".clone()
+    } else {
+        "auto-capture,${source},$extra".clone()
+    }
+}
+
+/// Extracts durable candidate memories with extra comma-separated metadata tags
+/// (for example `harness:claude-code,agent:opus`).
+pub fn extract_memory_units_extra(text: str, source: str, extra_tags: str) -> Vec<MemoryUnit> {
     let cleaned_all = strip_injected_context(text)
     if cleaned_all.is_empty() { return [] }
     let lines = cleaned_all.lines()
@@ -426,7 +440,7 @@ pub fn extract_memory_units(text: str, source: str) -> Vec<MemoryUnit> {
                     title: unit_title_for(content, rest),
                     content,
                     mem_type,
-                    tags: "auto-capture,${source}".clone(),
+                    tags: unit_tags(source, extra_tags),
                 })
             }
             continue
@@ -439,7 +453,7 @@ pub fn extract_memory_units(text: str, source: str) -> Vec<MemoryUnit> {
                 title: unit_title_for(content, ""),
                 content,
                 mem_type: natural_type,
-                tags: "auto-capture,${source}".clone(),
+                tags: unit_tags(source, extra_tags),
             })
         }
     }

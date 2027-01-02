@@ -131,7 +131,7 @@ fn hv_capture_text(
         summary.skipped += 1
         return
     }
-    let units = extract_memory_units(text, source)
+    let units = extract_memory_units_extra(text, source, "")
     let n = units.len()
     summary.units += n
     if n == 0 {
@@ -198,7 +198,7 @@ fn hv_harvest_file(
         summary.skipped += 1
         return
     }
-    let units = extract_memory_units(text, "harvest:${source}")
+    let units = extract_memory_units_extra(text, "harvest:${source}", "harness:${source}")
     let n = units.len()
     summary.units += n
     let imported = if dry_run {
@@ -382,7 +382,7 @@ fn hv_harvest_opencode_session(
             }
         }
     }
-    let units = extract_memory_units(text, "harvest:opencode")
+    let units = extract_memory_units_extra(text, "harvest:opencode", "harness:opencode")
     let n = units.len()
     summary.units += n
     let imported = if dry_run {
@@ -484,6 +484,10 @@ priv fn hv_source_dirs(source: str, home: str, project_root: str) -> Vec<str> {
         dirs.push(std.path.join(std.path.join(home, ".config"), "opencode"))
         dirs.push(std.path.join(std.path.join(std.path.join(home, ".local"), "share"), "opencode"))
     }
+    if want_all || source == "cline" {
+        dirs.push(std.path.join(home, ".cline"))
+        dirs.push(std.path.join(std.path.join(home, "Documents"), "Cline"))
+    }
     if want_all || source == "aider" {
         dirs.push(project_root.clone())
     }
@@ -504,7 +508,7 @@ fn hv_source_for_path(path: str, requested: str) -> str {
 }
 
 fn hv_path_belongs_to_project(path: str, project_root: str, source: str) -> bool {
-    if source == "aider" || source == "opencode" {
+    if source == "aider" || source == "opencode" || source == "cline" {
         return path.starts_with(project_root)
     }
     if source == "claude" || source == "codex" || source == "copilot" || source == "pi" {
@@ -551,6 +555,18 @@ fn hv_harvest_opencode_project(
     db.close()
     for sid in ids {
         hv_harvest_opencode_session(mut summary, sid, .None, dry_run, force)
+    }
+}
+
+priv fn hv_file_mentions_project(path: str, project_root: str) -> bool needs { std.sys.Fs } {
+    if project_root.len() < 4 { return false }
+    let bytes = match try std.sys.Fs.read_regular_bounded(path, 131_072) {
+        .Ok(b) => b,
+        .Err(_) => return false,
+    }
+    match raw_bytes_text(bytes.view_of()) {
+        .Some(text) => text.contains(project_root),
+        .None => false,
     }
 }
 
@@ -671,7 +687,9 @@ pub fn run_harvest_command(args: [str]) -> (u8, str)
         for s in seen { if s == f { already = true } }
         if already { continue }
         let src = hv_source_for_path(f, source_arg)
-        if !explicit_source && !hv_path_belongs_to_project(f, loc.root, src) {
+        if !explicit_source && !hv_path_belongs_to_project(f, loc.root, src)
+            && !hv_file_mentions_project(f, loc.root)
+        {
             continue
         }
         seen.push(f.clone())

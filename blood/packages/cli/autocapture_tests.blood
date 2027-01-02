@@ -38,7 +38,7 @@ test "auto-capture: deterministic unit extraction strips injected context and ma
     Assistant: Fix: dedupe auto-captured candidates by content hash
     The user prefers using concise status reports
     """
-    let units = extract_memory_units(text, "test")
+    let units = extract_memory_units_extra(text, "test", "")
     assert units.len() == 3
     let saw_decision = false
     let saw_fix = false
@@ -51,7 +51,7 @@ test "auto-capture: deterministic unit extraction strips injected context and ma
     }
     assert saw_decision && saw_fix && saw_pref
 
-    let empty = extract_memory_units("  \n\n ", "test")
+    let empty = extract_memory_units_extra("  \n\n ", "test", "")
     assert empty.len() == 0
 }
 
@@ -541,6 +541,230 @@ process.exit(2);
                 tmp.close()?
                 if !err.is_empty() {
                     std.sys.Stdio.eprintln("auto-capture plugin test failed: $err")
+                    assert false
+                }
+            }
+        }
+    }
+}
+
+priv fn ac_memory_tags(project_dir: str) -> str needs { std.sys.Fs } {
+    let dbp = std.path.join(std.path.join(project_dir, ".memory"), "memory.blood.db")
+    let db = match try muse.storage.open_ro_db(dbp) {
+        .Ok(d) => d,
+        .Err(_) => return "",
+    }
+    let tags = match try db.query("SELECT tags FROM memories ORDER BY updated_at DESC LIMIT 1") {
+        .Ok(rows) => {
+            if rows.len() > 0 { muse.storage.row_str(rows, 0, 0) } else { "" }
+        }
+        .Err(_) => "",
+    }
+    db.close()
+    tags
+}
+
+priv fn ac_memory_tag_count(project_dir: str, needle: str) -> u64 needs { std.sys.Fs } {
+    let dbp = std.path.join(std.path.join(project_dir, ".memory"), "memory.blood.db")
+    let db = match try muse.storage.open_ro_db(dbp) {
+        .Ok(d) => d,
+        .Err(_) => return 0,
+    }
+    let params: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.text("%${needle}%")]
+    let n = match try db.query_params("SELECT count(*) FROM memories WHERE tags LIKE ?1", params) {
+        .Ok(rows) => muse.storage.row_i64(rows, 0, 0).to_u64(),
+        .Err(_) => 0,
+    }
+    db.close()
+    n
+}
+
+test "ingest: canonical project/session API records provenance, ledger, and cross-harness dedup" {
+    provide { std.sys.Host } {
+        provide { std.sys.Env.Test } {
+            provide { muse.security.OpenSslSys } {
+                let tmp = std.r#test.TempDir.with_prefix("muse-ingest-")?
+                let err = try {
+                    let project = std.path.join(tmp.path(), "project")
+                    let mem_dir = std.path.join(project, ".memory")
+                    let fake_home = std.path.join(tmp.path(), "home")
+                    muse.security.ensure_shared_dir(mem_dir.clone())?
+                    muse.security.ensure_shared_dir(fake_home.clone())?
+                    std.sys.Env.Test.set("HOME", fake_home)
+
+                    let payload = "{\"prompt\":\"Decision: universal ingest captures session decisions\",\"session_id\":\"ses_ing\",\"harness\":\"cline\",\"agent\":\"claude-4\"}"
+                    let iargs: [str; 6] = ["ingest", "--dir", project.clone(), "--payload", payload.clone(), "--json"]
+                    let (c1, o1) = run_ingest_command(iargs.clone())
+                    assert c1 == 0
+                    assert o1.contains("\"status\":\"ok\"")
+                    assert o1.contains("\"store\":true")
+                    assert o1.contains("\"captured\":1")
+                    assert o1.contains("\"sessionId\":\"ses_ing\"")
+                    assert o1.contains("\"harness\":\"cline\"")
+                    assert o1.contains("\"agent\":\"claude-4\"")
+                    assert ac_memory_count(project.clone()) == 1
+                    assert ac_session_count(project.clone(), "ses_ing") == 1
+                    let tags = ac_memory_tags(project.clone())
+                    assert tags.contains("harness:cline")
+                    assert tags.contains("agent:claude-4")
+                    let ledger_path = std.path.join(mem_dir, "ingested-sessions.json")
+                    let ledger1 = std.sys.Fs.read_text(ledger_path.clone())?
+                    assert ledger1.contains("session:ses_ing")
+                    assert ledger1.contains("\"harness\":\"cline\"")
+
+                    // Same session+content is skipped by the session ledger.
+                    let (c2, o2) = run_ingest_command(iargs)
+                    assert c2 == 0
+                    assert o2.contains("\"captured\":0")
+                    assert o2.contains("\"skipped\":1")
+                    assert ac_memory_count(project.clone()) == 1
+
+                    // New session/harness with same content dedups by content hash across channels.
+                    let payload2 = "{\"prompt\":\"Decision: universal ingest captures session decisions\",\"session_id\":\"ses_ing2\",\"harness\":\"cursor\",\"agent\":\"gpt-5\"}"
+                    let (c3, o3) = run_ingest_command(["ingest", "--dir", project.clone(), "--payload", payload2, "--json"])
+                    assert c3 == 0
+                    assert o3.contains("\"duplicates\":1")
+                    assert o3.contains("\"captured\":0")
+                    assert ac_memory_count(project.clone()) == 1
+                    let ledger2 = std.sys.Fs.read_text(ledger_path.clone())?
+                    assert ledger2.contains("session:ses_ing2")
+
+                    // File/transcript input with explicit harness/session metadata.
+                    let transcript = std.path.join(tmp.path(), "turn.jsonl")
+                    muse.security.write_shared_text(transcript.clone(), "{\"content\":\"Fix: universal ingest file transcript works\"}\n")?
+                    let (c4, o4) = run_ingest_command(["ingest", "--dir", project.clone(), "--file", transcript, "--session", "ses_file", "--harness", "codex", "--agent", "codex-1", "--json"])
+                    assert c4 == 0
+                    assert o4.contains("\"captured\":1")
+                    assert o4.contains("\"units\":1")
+                    assert ac_memory_count(project.clone()) == 2
+                    assert ac_session_count(project.clone(), "ses_file") == 1
+                    assert ac_memory_tag_count(project.clone(), "harness:codex") > 0
+
+                    // Dry run reports without writing.
+                    let dry_payload = "{\"prompt\":\"Decision: dry run must not persist this note\",\"session_id\":\"ses_dry\",\"harness\":\"bot\",\"agent\":\"agent-x\"}"
+                    let (c5, o5) = run_ingest_command(["ingest", "--dir", project.clone(), "--payload", dry_payload, "--dry-run", "--json"])
+                    assert c5 == 0
+                    assert o5.contains("\"dryRun\":true")
+                    assert o5.contains("\"captured\":1")
+                    assert ac_memory_count(project.clone()) == 2
+                    assert !(std.sys.Fs.read_text(ledger_path.clone())?).contains("session:ses_dry")
+
+                    // Malformed input is fail-open and writes nothing.
+                    let (c6, o6) = run_ingest_command(["ingest", "--dir", project.clone(), "--payload", "{bad-json", "--json"])
+                    assert c6 == 0
+                    assert o6.contains("\"status\":\"malformed-input\"")
+                    assert ac_memory_count(project.clone()) == 2
+
+                    // Missing store reports no-store and creates nothing.
+                    let no_store = std.path.join(fake_home, "empty-proj")
+                    muse.security.ensure_shared_dir(no_store.clone())?
+                    let (c7, o7) = run_ingest_command(["ingest", "--dir", no_store.clone(), "--payload", payload, "--json"])
+                    assert c7 == 0
+                    assert o7.contains("\"store\":false")
+                    assert !((try std.sys.Fs.exists(std.path.join(no_store, ".memory"))) is .Ok(true))
+
+                    ""
+                } catch {
+                    std.sys.IoError { path, kind } => "io failure at $path: $kind"
+                    std.Malformed { .. } => "malformed utf8"
+                }
+                tmp.close()?
+                if !err.is_empty() {
+                    std.sys.Stdio.eprintln("ingest test failed: $err")
+                    assert false
+                }
+            }
+        }
+    }
+}
+
+test "connect: --auto detects harnesses, wires MCP merge-only, and installs hooks" {
+    provide { std.sys.Host } {
+        provide { std.sys.Env.Test } {
+            provide { muse.security.OpenSslSys } {
+                let tmp = std.r#test.TempDir.with_prefix("muse-connect-auto-")?
+                let err = try {
+                    let home = std.path.join(tmp.path(), "home")
+                    let project = std.path.join(tmp.path(), "project")
+                    muse.security.ensure_shared_dir(std.path.join(home, ".claude"))?
+                    muse.security.ensure_shared_dir(std.path.join(home, ".cursor"))?
+                    muse.security.ensure_shared_dir(std.path.join(home, ".codex"))?
+                    muse.security.ensure_shared_dir(std.path.join(home, ".gemini"))?
+                    muse.security.ensure_shared_dir(std.path.join(std.path.join(home, ".config"), "opencode"))?
+                    muse.security.ensure_shared_dir(std.path.join(project, ".agents"))?
+                    std.sys.Env.Test.set("HOME", home.clone())
+
+                    let claude_json = std.path.join(home, ".claude.json")
+                    muse.security.write_shared_text(claude_json.clone(), "{\"theme\":\"dark\",\"mcpServers\":{\"other\":{\"command\":\"x\"}}}")?
+
+                    // Dry-run detects and reports without touching configs.
+                    let (dcode, dout) = run_connect_auto(["connect", "--auto", "--dir", project.clone(), "--dry-run", "--json"], .Core)
+                    assert dcode == 0
+                    assert dout.contains("\"dryRun\":true")
+                    assert dout.contains("\"harness\":\"claude-code\"")
+                    assert dout.contains("\"harness\":\"cursor\"")
+                    assert dout.contains("\"harness\":\"opencode\"")
+                    assert dout.contains("\"harness\":\"codex\"")
+                    assert dout.contains("\"harness\":\"gemini-cli\"")
+                    assert !((try std.sys.Fs.exists(std.path.join(home, ".cursor/mcp.json"))) is .Ok(true))
+                    let claude_after_dry = std.sys.Fs.read_text(claude_json.clone())?
+                    assert !claude_after_dry.contains("musememory")
+
+                    // Real run wires merge-only configs preserving existing user content.
+                    let (code1, out1) = run_connect_auto(["connect", "--auto", "--dir", project.clone(), "--json"], .Core)
+                    assert code1 == 0
+                    assert out1.contains("\"status\":\"wired\"")
+                    let claude_after = std.sys.Fs.read_text(claude_json.clone())?
+                    assert claude_after.contains("\"theme\":\"dark\"")
+                    assert claude_after.contains("\"other\"")
+                    assert claude_after.contains("\"musememory\"")
+                    assert claude_after.contains("\"command\":\"memory\"")
+                    let _valid = std.json.Value.parse(claude_after.clone())?
+                    let cursor_after = std.sys.Fs.read_text(std.path.join(home, ".cursor/mcp.json"))?
+                    assert cursor_after.contains("\"musememory\"")
+                    assert cursor_after.contains("\"MUSE_MCP_PROFILE\":\"core\"")
+                    let opencode_after = std.sys.Fs.read_text(std.path.join(home, ".config/opencode/opencode.json"))?
+                    assert opencode_after.contains("\"mcp\"")
+                    assert opencode_after.contains("\"type\":\"local\"")
+                    assert opencode_after.contains("\"command\":[\"memory\",\"mcp\"]")
+
+                    // Second run is idempotent.
+                    let claude_before2 = std.sys.Fs.read_text(claude_json.clone())?
+                    let (code2, out2) = run_connect_auto(["connect", "--auto", "--dir", project.clone(), "--json"], .Core)
+                    assert code2 == 0
+                    assert out2.contains("\"status\":\"unchanged\"")
+                    assert std.sys.Fs.read_text(claude_json.clone())? == claude_before2
+
+                    // --with-hooks installs per-harness hooks/plugin plus generic project .agents hooks.
+                    let (hcode, hout) = run_connect_auto(["connect", "--auto", "--with-hooks", "--dir", project.clone(), "--json"], .Core)
+                    assert hcode == 0
+                    assert hout.contains("\"harness\":\"hooks:claude\"")
+                    assert hout.contains("\"harness\":\"hooks:opencode\"")
+                    assert hout.contains("\"harness\":\"hooks:agents\"")
+                    assert std.sys.Fs.read_text(std.path.join(home, ".claude/settings.json"))?.contains(HOOK_MARKER)
+                    assert std.sys.Fs.read_text(std.path.join(home, ".cursor/hooks.json"))?.contains(HOOK_MARKER)
+                    assert std.sys.Fs.read_text(std.path.join(home, ".codex/hooks.json"))?.contains(HOOK_MARKER)
+                    assert std.sys.Fs.read_text(std.path.join(home, ".gemini/settings.json"))?.contains(HOOK_MARKER)
+                    assert ((try std.sys.Fs.exists(std.path.join(home, ".config/opencode/plugins/musememory.js"))) is .Ok(true))
+                    assert std.sys.Fs.read_text(std.path.join(project, ".agents/hooks.json"))?.contains(HOOK_MARKER)
+
+                    // No detected harnesses is a clean no-op.
+                    let empty_home = std.path.join(tmp.path(), "empty-home")
+                    muse.security.ensure_shared_dir(empty_home.clone())?
+                    std.sys.Env.Test.set("HOME", empty_home)
+                    let (ncode, nout) = run_connect_auto(["connect", "--auto", "--dir", project.clone(), "--json"], .Core)
+                    assert ncode == 0
+                    assert nout.contains("\"reports\":[]")
+
+                    ""
+                } catch {
+                    std.sys.IoError { path, kind } => "io failure at $path: $kind"
+                    std.Malformed { .. } => "malformed utf8"
+                    std.json.Bad { .. } => "invalid json"
+                }
+                tmp.close()?
+                if !err.is_empty() {
+                    std.sys.Stdio.eprintln("connect auto test failed: $err")
                     assert false
                 }
             }

@@ -43,7 +43,14 @@ musememory connect --list
 musememory connect claude-code --profile core
 ```
 
-Paste the printed `mcpServers` block into your agent's config. Use `readonly` for review-only agents, `core` for normal coding work, and `full` only when destructive operations are intended.
+Paste the printed `mcpServers` block into your agent's config, or let `connect --auto` detect installed harnesses and merge-wire MCP and capture hooks automatically:
+
+```bash
+musememory connect --auto --with-hooks --dir .
+musememory connect --auto --dir . --dry-run --json
+```
+
+The installer can run this wiring after installation when you explicitly opt in: `sh blood/install.sh --auto-wire` (or `MUSEMEMORY_AUTO_WIRE=1`). `connect --auto` writes MCP entries only into harness configs whose directories already exist, preserves user settings, and reports `unchanged` on reruns. MCP wiring makes the memory tools available to the agent; it does not by itself observe chat turns. True automatic capture comes from the installed lifecycle hooks/OpenCode plugin, `musememory ingest` calls from an IDE/bot extension, or transcript harvesting. Use `readonly` for review-only agents, `core` for normal coding work, and `full` only when destructive operations are intended.
 
 ## The three-step loop
 
@@ -167,7 +174,16 @@ musememory harvest --dir . --source opencode --session ses_abc --json
 musememory harvest --dir . --source opencode --dry-run
 ```
 
-`harvest` parses JSONL and plain-text transcripts, records file hash+mtime (and OpenCode session) watermarks in `.memory/harvested-transcripts.json`, skips unchanged inputs on reruns, and keeps `--force` idempotent through content-hash dedup. Aider, Cline, Copilot CLI, Pi, and terminal-only agents have no native hook installer in this release and are covered by transcript harvesting (or by an explicit `--settings` JSON hook config when the host supports command hooks).
+`harvest` parses JSONL and plain-text transcripts, records file hash+mtime (and OpenCode session) watermarks in `.memory/harvested-transcripts.json`, skips unchanged inputs on reruns, and keeps `--force` idempotent through content-hash dedup.
+
+For IDEs, bots, or custom agents that can call a command but have no hook pack, use the canonical project/session ingestion API:
+
+```bash
+printf '%s\n' '{"cwd":"'"$PWD"'","session_id":"abc","harness":"my-bot","agent":"planner","prompt":"Decision: keep retries idempotent"}' \
+  | musememory ingest --json
+```
+
+`ingest` accepts `--payload` or `--file` too, tags candidates with harness/agent provenance, records the session id, deduplicates content across harnesses, and stores a per-session watermark in `.memory/ingested-sessions.json`. Aider, Cline, Copilot CLI, Pi, and terminal-only agents have no native hook installer in this release and are covered by transcript harvesting, `ingest` wiring from their extension/bot, or an explicit `--settings` JSON hook config when the host supports command hooks.
 
 ## Recall behavior
 

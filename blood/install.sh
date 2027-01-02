@@ -3,12 +3,13 @@
 # Zero Node, zero Bun, zero npm required; release binaries link system OpenSSL 3 libcrypto.
 #
 # Usage:
-#   sh blood/install.sh [--version <tag>] [--dir <bin-dir>] [--dry-run]
+#   sh blood/install.sh [--version <tag>] [--dir <bin-dir>] [--dry-run] [--auto-wire]
 #
 # Environment:
 #   MUSEMEMORY_VERSION   Release tag to install (default: latest)
 #   MUSEMEMORY_BIN_DIR   Install directory (default: $HOME/.local/bin)
 #   MUSEMEMORY_REPO      GitHub repo (default: harshsinghmp/musememory)
+#   MUSEMEMORY_AUTO_WIRE 1 = wire MCP + hooks into detected harnesses after install
 
 set -eu
 
@@ -16,6 +17,7 @@ REPO="${MUSEMEMORY_REPO:-harshsinghmp/musememory}"
 VERSION="${MUSEMEMORY_VERSION:-latest}"
 BIN_DIR="${MUSEMEMORY_BIN_DIR:-${HOME}/.local/bin}"
 DRY_RUN=0
+AUTO_WIRE="${MUSEMEMORY_AUTO_WIRE:-0}"
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -31,8 +33,12 @@ while [ "$#" -gt 0 ]; do
             DRY_RUN=1
             shift
             ;;
+        --auto-wire)
+            AUTO_WIRE=1
+            shift
+            ;;
         -h|--help)
-            echo "Usage: install.sh [--version <tag>] [--dir <bin-dir>] [--dry-run]"
+            echo "Usage: install.sh [--version <tag>] [--dir <bin-dir>] [--dry-run] [--auto-wire]"
             exit 0
             ;;
         *)
@@ -83,6 +89,9 @@ if [ "$DRY_RUN" -eq 1 ]; then
     echo "  asset:    ${ASSET_URL}"
     echo "  checksum: ${SUMS_URL}"
     echo "  target:   ${BIN_DIR}/musememory (symlink: ${BIN_DIR}/memory)"
+    if [ "$AUTO_WIRE" = "1" ]; then
+        echo "  auto-wire: would wire MCP + hooks into detected harnesses for ${PWD}"
+    fi
     exit 0
 fi
 
@@ -147,4 +156,10 @@ ln -sf "${BIN_DIR}/musememory" "${BIN_DIR}/memory"
 
 echo "Installed musememory (${OS}-${ARCH}) to ${BIN_DIR}/musememory"
 echo "Symlinked ${BIN_DIR}/memory -> ${BIN_DIR}/musememory"
+if [ "$AUTO_WIRE" = "1" ]; then
+    echo "Auto-wiring MCP + hooks into detected harnesses for ${PWD} (explicit --auto-wire opt-in)..."
+    if ! "${BIN_DIR}/musememory" connect --auto --with-hooks --dir "${PWD}"; then
+        echo "warning: auto-wire reported one or more harness errors; run 'musememory connect --auto --dir "${PWD}"' to review" >&2
+    fi
+fi
 echo "Next: run 'musememory doctor' and, if upgrading from TS/Bun v3.x, 'musememory upgrade --dry-run'"

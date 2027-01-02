@@ -26,6 +26,7 @@ Shipped and verified:
 ## Unreleased on `main`
 
 - Universal auto-capture without `AGENTS.md`: fail-open `musememory hooks run`, ADR-006 merge-only `hooks install|uninstall|status` for generic `.agents/hooks.json` plus explicit Claude/Codex/Gemini/Cursor/OpenCode targets, an OpenCode/T3 plugin bridge that harvests SQLite sessions, and incremental `musememory harvest` for transcript files and OpenCode sessions with a hash+mtime ledger. No daemon, no model calls, no store creation, Vibeguard secret blocking, and content-hash dedup.
+- Canonical session ingestion and automatic MCP wiring: `musememory ingest` (project + session + harness/agent metadata, cross-harness dedup, `.memory/ingested-sessions.json` ledger), `musememory connect --auto [--with-hooks]` (detect installed harnesses; merge-wire MCP + hooks without overwriting user config), and `install.sh --auto-wire`. MCP exposes tools; automatic turn capture comes from hooks/plugin/ingest/harvest.
 
 ## Next
 
