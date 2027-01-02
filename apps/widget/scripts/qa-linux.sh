@@ -45,7 +45,7 @@ trap cleanup EXIT
 mkdir -p "$QA_TMP/bin" "$QA_TMP/xdg/musememory" "$QA_TMP/ready-proj" "$QA_TMP/missing-proj"
 
 echo "[qa-linux] Building native Pure Blood musememory binary..."
-(cd "$REPO_ROOT/blood" && "$BLOOD_BIN" build --release -o "$QA_TMP/bin/musememory") >/dev/null
+(cd "$REPO_ROOT/blood" && "$BLOOD_BIN" build --release -o "$QA_TMP/bin/musememory" packages/cli) >/dev/null
 chmod +x "$QA_TMP/bin/musememory"
 
 "$QA_TMP/bin/musememory" init --dir "$QA_TMP/ready-proj" --json >/dev/null
