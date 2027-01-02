@@ -63,6 +63,10 @@ jobs:
           blood toolchain install "${BLOOD_TAG}"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: latest
+
       - name: Check, test, and build native binary
         run: |
           cd blood
