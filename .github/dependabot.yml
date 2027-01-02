@@ -18,7 +18,7 @@ updates:
   - package-ecosystem: "bun"
     directory: "/"
     # Dev-only QA/doc tooling (playwright-core, axe-core, @resvg/resvg-js).
-    target-branch: "main"
+    target-branch: "dev"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -37,7 +37,7 @@ updates:
 
   - package-ecosystem: "github-actions"
     directory: "/"
-    target-branch: "main"
+    target-branch: "dev"
     schedule:
       interval: "weekly"
       day: "monday"
