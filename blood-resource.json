@@ -4,7 +4,7 @@
   "name": "musememory",
   "version": "4.1.1",
   "kind": "cli-tool",
-  "summary": "Local-first memory CLI and MCP server for AI coding agents, written in Pure Blood with a native binary and project-scoped SQLite store.",
+  "summary": "Local memory layer CLI and MCP server for AI coding agents and teams, written in Pure Blood with a native binary and project-scoped shareable SQLite store.",
   "url": "https://github.com/harshsinghmp/musememory",
   "repository": {
     "type": "git",

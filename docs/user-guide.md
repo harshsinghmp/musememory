@@ -2,7 +2,7 @@
 
 > **Audience:** developers pairing daily with coding agents such as Claude Code, Cursor, Codex, Windsurf, Gemini CLI, OpenCode, Hermes, and OpenClaw.
 >
-> This guide covers the current **`v4.1.1` Pure Blood** binary. The legacy `v3.7.1` TypeScript/Bun command set is described in [`cli-reference.md`](./cli-reference.md).
+> This guide covers the current **`v4.1.1` Pure Blood** binary, including individual and shared team project stores.
 
 ---
 
@@ -220,7 +220,7 @@ Studio binds loopback by default. Use `--token` or `MUSE_BEARER_TOKEN` when expo
 
 Studio exposes read-only JSON endpoints for these views: `GET /api/sessions?session=<id>&harness=<id>&limit=<n>`, `GET /api/harnesses`, and `GET /api/setup/status`. Memory search accepts `session_id` and `harness` filters via `GET /api/memories?q=...&session_id=...&harness=...` or `POST /api/search`. The public site built by `musememory site build` uses the separate static single-page stylesheet.
 
-## Upgrading from the TypeScript version
+## Upgrading an existing store
 
 ```bash
 musememory upgrade --dir . --dry-run
@@ -230,7 +230,7 @@ musememory doctor --dir . --json
 
 The upgrade creates a backup under `.memory/.backup-pre-blood-<stamp>/`, imports legacy tables, checks row counts and content hashes, and preserves POSIX ACL masks. If parity fails, staging is removed and the old store stays untouched. Roll back with `musememory upgrade --dir . --rollback`.
 
-Once the Blood store is healthy and your soak window is done, the legacy `memory.db`, its sidecars, and `.memory/memories/` can be moved to an archive. Keep `memory.blood.db*`, `CURRENT.md`, `USER.md`, `CORE.md`, `wiki/`, and any backup you still need for rollback.
+Once the Blood store is healthy and your soak window is done, the old `memory.db`, its sidecars, and `.memory/memories/` can be moved out of the store. Keep `memory.blood.db*`, `CURRENT.md`, `USER.md`, `CORE.md`, `wiki/`, and any backup you still need for rollback.
 
 ## Shared team stores
 
@@ -251,7 +251,7 @@ See [`team-getting-started.md`](./team-getting-started.md) for Studio and MCP HT
 - Run `musememory doctor --dir . --json` first. Check `healthy`, `schemaVersion` (expect `1001`), `dbPath` (expect `memory.blood.db`), `aclDamaged`, `memoryCount`, and `cryptoAudit`.
 - `Invalid hot-cache citation`: create or capture the memory first, or use an explicit `doc:`, `file:`, `url:`, `session:`, or `anchor:` prefix.
 - Blocked capture: remove the credential-shaped value. Vibeguard will not store or echo it.
-- Profile error: use `readonly`, `core`, or `full`. Legacy profile names such as `coding` or `debugging` are not valid in `v4.x`.
+- Profile error: use `readonly`, `core`, or `full`. Old profile names such as `coding` or `debugging` are not valid in `v4.x`.
 - Missing binary: confirm `~/.local/bin` is on `PATH`, or pass `--dir <bin-dir>` to `blood/install.sh`.
 
 For release history see [`../CHANGELOG.md`](../CHANGELOG.md). For architecture and verified receipts see [`../blood/README.md`](../blood/README.md).

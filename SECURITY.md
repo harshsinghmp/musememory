@@ -7,10 +7,9 @@ musememory stores what an agent is told to remember, so a weakness here is a wea
 | Version | Supported |
 | --- | --- |
 | **4.1.x** (Pure Blood native binary) | Security fixes land here. |
-| **3.7.x** (legacy TypeScript/Bun package) | Legacy compatibility only; upgrade to `v4.x` for current fixes. |
-| **≤ 3.6** | Unsupported. |
+| **≤ 4.0** | Unsupported; upgrade to the current native release. |
 
-Release `v4.1.1` is published from [GitHub Releases](https://github.com/harshsinghmp/musememory/releases/tag/v4.1.1) as signed native binaries for `linux-x64`, `linux-arm64`, and `darwin-arm64`. Run `musememory --version` for the binary or `memory --version` for the legacy npm package.
+Release `v4.1.1` is published from [GitHub Releases](https://github.com/harshsinghmp/musememory/releases/tag/v4.1.1) as signed native binaries for `linux-x64`, `linux-arm64`, and `darwin-arm64`. Run `musememory --version` to identify the binary.
 
 ## Reporting a vulnerability
 
@@ -73,5 +72,5 @@ Research done in good faith under this policy is authorized. We will not pursue 
 
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): development workflow and review expectations.
 - [`docs/agent-reference.md`](docs/agent-reference.md): runtime gates and failure semantics.
-- [`blood/README.md`](blood/README.md): Pure Blood architecture, typed effects, and verification receipts.
-- [`docs/archive/legacy-typescript/crypto-inventory.md`](docs/archive/legacy-typescript/crypto-inventory.md): historical algorithm inventory from the legacy TypeScript line.
+- [`blood/README.md`](blood/README.md): Pure Blood architecture, typed effects, crypto backend, and verification receipts.
+- [`docs/team-getting-started.md`](docs/team-getting-started.md): shared-store, Studio HTTP, and bearer-auth deployment guidance.

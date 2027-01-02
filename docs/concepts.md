@@ -35,7 +35,7 @@ project repository
     wiki/index.md       compiled wiki index (after wiki_compile)
 ```
 
-Blood v4 resolves only `<project>/.memory/`. It does not read a separate `~/.memory/` global store; the legacy TypeScript/Bun v3.7.1 package had one. Hot-cache entries can be logically labeled `project`, `project:<name>`, or `global` inside the same SQLite database, but that is a row scope, not a second directory.
+Blood v4 resolves only `<project>/.memory/` (plus existing `.musememory/` / `.muse-memory/` stores). It does not read a separate `~/.memory/` global store. Hot-cache entries can be logically labeled `project`, `project:<name>`, or `global` inside the same SQLite database, but that is a row scope, not a second directory. A team can share that one local store through POSIX ACLs or expose one Studio host over bearer-auth HTTP; see [`team-getting-started.md`](./team-getting-started.md).
 
 The store is local files. Delete the directory and the memory is gone. Back it up, inspect it, or keep the Markdown state files under version control.
 
@@ -51,8 +51,6 @@ The store is local files. Delete the directory and the memory is gone. Back it u
 - **ACL safety:** store directories and files use ACL-compatible modes and atomic writes instead of `chmod` or `chown`; grant shared access with `setfacl`.
 - **Effects:** Blood declares capabilities per package. The retrieval, cognition, and core packages have `caps: []`; read-only MCP tools open SQLite read-only.
 - **Distribution:** GitHub Releases and `blood/install.sh` with fail-closed `SHA256SUMS`, optional keyless Cosign verification, CycloneDX SBOMs, and the site/Wasm artifacts.
-
-The legacy TypeScript/Bun code and Bun test baseline remain in the repository for parity and migration work. The deployed product surface is the Blood binary.
 
 ## 4. The 7-state lifecycle
 
@@ -113,7 +111,7 @@ Hot facts are still untrusted reference data. They are fenced when returned and 
 ## 7. Trust gates
 
 - **Vibeguard:** checks writes against 8 credential rule families and fails closed. Blocked content is not stored and not echoed back.
-- **Hot-cache citations:** refs are checked against active memory IDs or explicit anchors. Code-anchor/drift tools check stored paths and report missing files; the legacy TypeScript write-time citation verifier is not part of the Blood v4 binary.
+- **Hot-cache citations:** refs are checked against active memory IDs or explicit anchors. Code-anchor/drift tools check stored paths and report missing files.
 - **Read/write separation:** 7 read-only tools, 4 non-destructive write tools, and 1 destructive tool. Profiles control exposure: `readonly`, `core`, `full`.
 - **No network by default:** all 12 MCP tools declare `openWorldHint: false`.
 - **Prompt fencing:** recalled memory, state files, and hot-cache payloads are wrapped as untrusted data so a stored note cannot quietly become a system instruction.
@@ -133,10 +131,10 @@ If a host has lifecycle hooks, wire the post-compaction reload there. Do not ass
 
 `musememory studio` starts a loopback web console with dashboard cards, search with session/harness filters, capture, a read-only Sessions ledger view, Harnesses wiring status, a Setup/“Give it to your agent” card, constraints, ADRs, provenance, profiles, exports, the Hot Cache tab, SSE events, and Streamable HTTP MCP at `/mcp`. It shares the dark Blood `site_stylesheet()` tokens.
 
-`musememory site build` generates the public single-page site as five files: `index.html`, `404.html`, `styles.css`, `llms.txt`, and `llms-full.txt`. The site uses the dark blood editorial stylesheet. The legacy Astro site is retired.
+`musememory site build` generates the public single-page site as five files: `index.html`, `404.html`, `styles.css`, `llms.txt`, and `llms-full.txt`. The site uses the dark blood editorial stylesheet.
 
-## 10. Upgrading and legacy boundary
+## 10. Upgrading existing stores
 
-`musememory upgrade` backs up the legacy store, imports `memory.db` tables into `memory.blood.db`, rebuilds FTS5, and checks row counts and content-hash parity. If parity fails, staging is removed. `--rollback` restores the latest backup.
+`musememory upgrade` backs up an existing v11 store, imports `memory.db` tables into `memory.blood.db`, rebuilds FTS5, and checks row counts and content-hash parity. If parity fails, staging is removed. `--rollback` restores the latest backup.
 
-The forward-only `v4.x` line intentionally drops legacy flat tool names, legacy profile names, JS library exports, and eager YAML dual-write mirrors. See [`../blood/README.md`](../blood/README.md) for the full contract and verified migration receipts.
+The forward-only `v4.x` line intentionally drops old flat tool names, old profile names, JS library exports, and eager YAML dual-write mirrors. See [`../blood/README.md`](../blood/README.md) for the full contract and verified migration receipts.

@@ -1,6 +1,6 @@
 namespace muse.site
 
-/// Canonical list of all 52 supported AI agent platform IDs (kept in sync with `src/agents/registry.ts`).
+/// Canonical list of all 52 supported AI agent platform IDs implemented by the Blood CLI.
 pub fn site_agent_ids() -> Vec<str> {
     [
         "claude-code", "cursor", "antigravity", "windsurf", "codex", "gemini-cli",
@@ -183,8 +183,8 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
           <ul>
             <li><a href="$repo/blob/main/README.md"><b>Guide</b><span>From an empty folder to a memory your agent uses every session.</span></a></li>
             <li><a href="$repo/blob/main/docs/agent-reference.md"><b>Agent reference</b><span>Every tool, action, profile, and session protocol, in one page.</span></a></li>
-            <li><a href="$repo/blob/main/docs/cli-reference.md"><b>Legacy CLI reference</b><span>Generated legacy command and MCP surface. Current grouped commands live in the agent reference.</span></a></li>
-            <li><a href="$repo/blob/main/blood/README.md"><b>Pure Blood port</b><span>Architecture, typed effects, ACL safety, and verified Blood receipts.</span></a></li>
+            <li><a href="$repo/blob/main/docs/team-getting-started.md"><b>Team setup</b><span>Shared project stores, Studio over HTTP, bearer auth, and POSIX ACLs.</span></a></li>
+            <li><a href="$repo/blob/main/blood/README.md"><b>Pure Blood architecture</b><span>Typed effects, ACL safety, migration contract, and verified Blood receipts.</span></a></li>
           </ul>
         </section>
 
@@ -221,6 +221,10 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
           <div>
             <h3>Is it really local?</h3>
             <p>Yes. Native binary, no background services, and <code>openWorldHint: false</code> on every MCP tool. The installer and MCP server never require Node, Bun, or npm at runtime; release binaries link the system OpenSSL 3 <code>libcrypto</code> library.</p>
+          </div>
+          <div>
+            <h3>Can a team share one project store?</h3>
+            <p>Yes. Keep <code>.memory/</code> on one local host and share it across OS users with POSIX ACLs, or run one Studio host with a bearer token and connect agents over Streamable HTTP at <code>/mcp</code>. Do not place SQLite on a network filesystem.</p>
           </div>
         </section>
     """
@@ -270,11 +274,11 @@ pub fn render_llms_txt(claims: SiteClaims) -> str {
     """
     # musememory
 
-    > Local-first memory for AI coding agents, built as a Pure Blood native binary.
+    > Local memory layer for AI coding agents and teams, built as a Pure Blood native binary.
 
-    - Distribution: single native binary, no Node/Bun runtime; links OpenSSL 3 libcrypto
+    - Distribution: single native binary, no Node/Bun/npm runtime; links OpenSSL 3 libcrypto
     - MCP surface: read/write-separated tools (read-only, write, isolated destructive) across readonly, core, and full profiles
-    - Storage: local SQLite memory store with Markdown state files
+    - Storage: project-scoped SQLite memory store with Markdown state files; shared-host team access via POSIX ACLs or bearer-auth Studio HTTP
     - Background daemons: none
     - Migration: musememory upgrade migrates a legacy store with backup, parity check, and rollback
     - Agent setup: curl install -> musememory init --dir . -> musememory connect --auto --with-hooks --dir . (or --only <csv>) -> musememory connect --auto --status --dir . --json

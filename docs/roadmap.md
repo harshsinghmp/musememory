@@ -20,7 +20,6 @@ Shipped and verified:
 - Retired the legacy Astro workspace (`apps/website`). Fonts, brand images, showreel assets, and generators moved under `assets/` and `scripts/`.
 - Tightened hot-cache citations: `cache_set` rejects unknown or deleted memory IDs unless the ref is an explicit external anchor. Multi-word partial fallback, `memory://hot`, Studio `/api/hot-cache`, and the Hot Cache tab are tested.
 - Rewrote the README, primary docs, `llms.txt`, and the Pure Blood landing copy for the current binary-first repository.
-- Archived superseded TypeScript launch, architecture, evidence, and security notes under `docs/archive/`.
 - Added a CI job for Blood check, lint, tests, SSG build, and a Chromium/axe browser gate under `/musememory/`. The old Astro release gate is gone.
 
 ## Unreleased on `main`
@@ -30,19 +29,9 @@ Shipped and verified:
 - Canonical session ingestion and automatic MCP wiring: `musememory ingest` adapter contract for extensions/bots/webhooks/CLIs/ADE runners; `musememory init [--dir] [--json]`; `musememory connect --auto [--with-hooks] [--only <csv>] [--init] [--status] [--uninstall|--disconnect]` detects config dirs/files and executables on `PATH`, merge-wires JSON plus Aider/Goose/Hermes YAML and Reasonix TOML, installs hooks/Cline scripts/OpenCode plugin, and reports detected/wired/unwired harnesses in `doctor`. `blood/install.sh --auto-wire` / `--wire <csv>` / `MUSEMEMORY_AUTO_WIRE=1` are explicit opt-ins. See [`install.md`](./install.md), [`harness-capability-matrix.md`](./harness-capability-matrix.md), and [`ingest-adapter-contract.md`](./ingest-adapter-contract.md).
 - README and Pure Blood site “Give it to your agent” card with copyable prompt, direct commands, and harness matrix link.
 - Studio SOW refresh: shared setup/session contracts in `muse.setup`, read-only `/api/sessions`, `/api/harnesses`, `/api/setup/status`, session/harness search filters, and Studio tabs for Sessions, Harnesses, and Setup with copyable agent setup steps and zero-daemon guidance.
+- Retired the legacy TypeScript/Bun/npm surface: removed `src/`, `bin/`, `test/`, `crates/`, generated legacy docs, archives, Docker files, npm publish metadata/workflows, and legacy CI jobs. The repository now ships only the Pure Blood implementation and native binary distribution; Bun remains dev-only for browser QA and doc gates.
 
 ## Next
-
-### P2: Decide the legacy TypeScript/Bun boundary
-
-The legacy `src/`, `bin/`, `test/`, and `dist/` surface still backs the Bun test baseline and migration parity checks. Removing it is a separate, explicit cutover. It should not be bundled with copy or CI changes.
-
-Before removal:
-
-1. Keep the Blood test suite and site gate green on `main`.
-2. Keep at least one tagged `v4.x` release with the Blood binary and migration rollback verified.
-3. Confirm no remaining CI job, script, or consumer needs the legacy TS CLI.
-4. Archive or remove legacy docs and scripts in one reviewed change.
 
 ### P3: Blood platform follow-ups
 
@@ -64,10 +53,8 @@ Changes go through a branch and pull request, then verify with the full gates:
 ```bash
 export PATH="$HOME/.blood/bin:$PATH"
 cd blood && blood check --all-errors && blood lint && blood test
-cd .. && bun test --timeout 20000 && bunx tsc --noEmit
-bun run site:build && bun run site:qa
-bun run docs:check && bun run claims:check && bun run cli:check
-bash scripts/check-attribution.ts
+bash scripts/build-site.sh release-site && bun run site:qa --dir release-site
+bun run docs:check && bun run changelog:check && bun run attribution:check
 ```
 
 A commit is local until it is reachable from the integration branch on the remote. See `.agents/standards/landing-gate.md` for the repository landing gate.

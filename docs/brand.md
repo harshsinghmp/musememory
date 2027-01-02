@@ -3,7 +3,7 @@
 > Canonical source for the product name. When copy, code comments, a README, a
 > slide or a release note disagree with this page, this page wins.
 >
-> The product and the package are the same word: **musememory**.
+> The product, repository, and binaries use one word: **musememory**.
 
 ---
 
@@ -12,7 +12,7 @@
 | | |
 | :--- | :--- |
 | **Name** | **musememory** |
-| **Descriptor** | "musememory — local-first memory for AI coding agents." |
+| **Descriptor** | "musememory — local-first memory layer for AI coding agents and teams." |
 | **Expansion** | **musememory (AI Memory)**, when a reader needs the category spelled out |
 | **Capitalization** | Always lowercase: `musememory`. Never `Musememory`, `MuseMemory`, `MUSEMEMORY`, `musememory™`. At the start of a sentence it is still `musememory`. |
 | **Spacing** | One word. No space, no hyphen, no middle dot, no period, no version suffix. |
@@ -25,15 +25,17 @@ a long document — `musememory (AI Memory)` — then use the name on its own.
 
 ## 2. The one-line description
 
-> **musememory — local-first memory for AI coding agents.**
+> **musememory — local-first memory layer for AI coding agents and teams.**
 
 Longer forms, when a page needs a second sentence:
 
 - "musememory saves what your agent learns to plain files on your machine, then
   hands the right notes back next session."
-- "musememory is local-first memory for AI coding agents: `.memory/` on your
-  disk, an in-process SQLite + FTS5 engine, and an MCP server your agent already
-  knows how to call."
+- "musememory is a local-first memory layer for AI coding agents and teams:
+  `.memory/` on your disk, an in-process SQLite + FTS5 engine, and an MCP server
+  your agent already knows how to call."
+- "A team can share one project store on a local host through POSIX ACLs or a
+  bearer-authenticated Studio HTTP endpoint."
 
 ---
 
@@ -60,10 +62,11 @@ called **Muse**; a bare "Muse" is ambiguous to a reader and to a search engine.
 **No volatile numbers in brand/social/OG copy unless explicitly requested.**
 Do not hard-code release versions (`v4.x.x`), tool counts, profile counts,
 agent counts, or test counts into OG/Twitter/GitHub preview cards, banners,
-avatars, or launch posts. Keep those figures in `claims.json`, generated docs,
-or release notes where they are verified and maintained. Prefer timeless
-product language such as "local-first memory for AI coding agents", "written
-in Blood", "cited hot facts", "secret scanning", and "no cloud account".
+avatars, or launch posts. Keep those figures in release notes, tests, or
+`blood/README.md` where they are verified and maintained. Prefer timeless
+product language such as "local-first memory layer for AI coding agents and
+teams", "written in Blood", "cited hot facts", "secret scanning", and "no cloud
+account".
 
 ---
 
@@ -75,20 +78,20 @@ existing install keeps working.
 
 | Surface | Stays exactly as-is |
 | :--- | :--- |
-| Repository & legacy (`v3.7.1`) npm package | `musememory` — `github.com/harshsinghmp/musememory` (`npx musememory` is legacy `v3.7.1` only; `v4.x` ships as a native binary) |
+| Repository & releases | `musememory` — `github.com/harshsinghmp/musememory` (native binary via `blood/install.sh` and GitHub Releases) |
 | Binaries | `memory`, `musememory` |
 | On-disk store & every file path | `.memory/`, `.memory/**`, `CURRENT.md`, `USER.md`, `CORE.md` |
 | MCP tool names (`v4.x`) | 12 lean `memory_*` tools (`memory_context`, `memory_code_read`, `memory_knowledge_read`, `memory_state_read`, `memory_provenance_read`, `memory_verify`, `memory_sync_read`, `memory_capture`, `memory_lifecycle_write`, `memory_state_write`, `memory_ops_write`, `memory_destructive`) — do not rename them; breaking a registered tool name breaks clients |
 | Environment variables | `MUSE_*` (e.g. `MUSE_MCP_ALLOW_EXTERNAL_DIR`) |
-| Legacy schema keys and JSON fields | unchanged by the 3.5 label rename; Pure Blood v4 later replaced the CLI/tool surface with 12 lean tools and grouped commands (see `docs/agent-reference.md`) |
-| Code identifiers (legacy TypeScript) | `MuseContextInput`, `MuseHookEvent`, `resolveMuseContext`, `MUSE_MEMORY_DIRECTIVE`, … remain in the legacy `src/` tree; Blood uses `muse.*` namespaces |
+| Schema keys and JSON fields | Existing keys remain stable where stored data depends on them; the current CLI/MCP surface uses 12 lean tools and grouped commands (see `docs/agent-reference.md`) |
+| Code identifiers | Blood uses `muse.*` namespaces and `memory_*` MCP tools |
 | Assistant persona | `AGENTS.md` "Operating Identity: Muse" — a persona name, not the product |
 | Package's historical identifier | `MuseMemory` may appear only where it names the package itself, never in new copy |
 
 The `MUSE_*` environment prefix and the internal Blood `muse.*` namespaces are
 stable identifiers, not a second product name. Registered `v4.x` MCP tools use
-the `memory_*` prefix listed above. Legacy `v3.7.1` flat `muse_*` tools remain
-historical and are not part of the 12-tool Pure Blood surface.
+the `memory_*` prefix listed above; old flat `muse_*` tools are historical and
+are not part of the 12-tool Pure Blood surface.
 
 The one deliberate addition of the 3.5.0 rename survives: the MCP
 `serverInfo.title` and its one-line `description` are the human-readable product
@@ -105,7 +108,7 @@ its config. Both now read `musememory`.
 | `musememory (AI Memory)` on first use in a long doc | expanding it every time |
 | "musememory saves…" | "Muse saves…", "Muse Memory saves…", "aimm saves…" |
 | "musememory — local-first memory for AI coding agents." | "Muse Memory — autonomous persistent cognitive memory system" |
-| `musememory connect` (legacy `v3.7.1`: `npx musememory`) | `npx aimm`, `npx muse-memory` |
+| `musememory connect` | `npx aimm`, `npx muse-memory` |
 | `.memory/` | `.musememory/`, `.aimm/` |
 | `memory_context`, `MUSE_MCP_PROFILE`, `MUSE_TOOL_DESCRIPTIONS` | `musememory_context`, `MUSEMEMORY_MCP_PROFILE` |
 | "the musememory MCP server" | "musememory-mcp-server" |
@@ -117,9 +120,9 @@ Rules of thumb:
    environment variables, and `muse.*` for internal Blood namespaces.
 2. If a human reads it as the product's name — it is `musememory`, lowercase,
    one word.
-3. If it is a dated record (a released CHANGELOG section, a launch report, an
-   archived plan, an audit under `docs/research/`) — leave the old name alone and
-   add a rename note instead. Rewriting history makes a record untrustworthy.
+3. If it is a dated record (a released CHANGELOG section or git history) —
+   leave the old name alone and add a rename note instead. Rewriting history
+   makes a record untrustworthy.
 
 ---
 
@@ -166,7 +169,7 @@ label changed — see §4 for the list of things that deliberately did not.
 - `docs/**` current guides
 - `blood/packages/site/**` — landing copy, meta/OG tags, FAQ, and the single-page wordmark
 - `scripts/build-brand-assets.ts` — the shared wordmark and card generator
-- `src/**` user-facing strings — CLI help and banners, MCP `serverInfo` display
+- Blood user-facing strings — CLI help and banners, MCP `serverInfo` display
   name and tool descriptions (names untouched), error messages that name the
   product
 - `package.json` `description` only (the `name` stays `musememory`)
@@ -174,22 +177,19 @@ label changed — see §4 for the list of things that deliberately did not.
 **Final — aimm → musememory**
 
 - Every surface above, once more, plus `docs/brand.md` (this page)
-- `src/version.ts` `PRODUCT_NAME` / `PRODUCT_TAGLINE`, which is where the CLI,
-  the MCP `serverInfo` title and the one-line description all read the label from
+- The Blood CLI version line and shared product label sources
 - `scripts/build-brand-assets.ts`, the single source for the
   wordmark on every card — regenerated into the OG (1200×630), Twitter
   (1200×628), banner (1280×640 / 1500×500), README (1280×400), post (1080×1080)
   and story (1080×1920) assets
-- `test/**` assertions that pinned the printed name
+- Blood tests that pin the printed name
 
 The M mark is unchanged. It is the memory glyph, and it was never a letterform
 of the name. Only the wordmark beside it changed, from `Muse|Memory` to
 `aim|m` to `muse|memory` — the head in the text colour, the tail in cyan.
 
-Records that keep their old wording on purpose: `.agents/archive/**`,
-`.agents/artifacts/**`, `.agents/plans/**`, `.agents/research/**`,
-`.agents/context/ticket-plan.md`, `docs/archive/**`, `docs/research/**`, released
-CHANGELOG sections (including the 3.5.0 `aimm` entry) and `.stversions/**`.
+Records that keep their old wording on purpose: released CHANGELOG sections
+(including the 3.5.0 `aimm` entry) and git history.
 
 ---
 

@@ -5,13 +5,10 @@
 >
 > Human guides: [`user-guide.md`](./user-guide.md), [`concepts.md`](./concepts.md), and the [README](../README.md).
 >
-> Machine-readable companions:
-> - [`mcp-tool-matrix.json`](./mcp-tool-matrix.json), the registered MCP tool list.
-> - [`agent-capabilities.md`](./agent-capabilities.md), the generated legacy TypeScript platform matrix (see its header note).
-> - [`../claims.json`](../claims.json), every countable claim generated from source.
-> - `https://harshsinghmp.github.io/musememory/llms.txt` and `llms-full.txt`, the deployed site for agents.
->
-> **Legacy note:** [`cli-reference.md`](./cli-reference.md) is generated from the legacy TypeScript/Bun `v3.7.1` surface. The Pure Blood `v4.1.1` commands are the grouped surface in section 4 below.
+> Companion references:
+> - [`harness-capability-matrix.md`](./harness-capability-matrix.md), tested per-harness MCP, hook, plugin, harvest, and ingest support.
+> - [`ingest-adapter-contract.md`](./ingest-adapter-contract.md), payload contract for custom integrations.
+> - [`../llms.txt`](../llms.txt) and `https://harshsinghmp.github.io/musememory/llms.txt` / `llms-full.txt`, the agent-readable repository and site map.
 
 ---
 
@@ -37,7 +34,6 @@ musememory connect --list
 - `musememory connect --auto --disconnect [--with-hooks]` removes only musememory-owned MCP entries (and managed hooks/plugin with `--with-hooks`). It does not delete `.memory/`; nor does `--uninstall`.
 - `musememory init --dir <project>` initializes the project store idempotently before automatic capture; `ingest`/`hooks`/`harvest` never create a store themselves.
 
-The legacy `npx musememory` package remains `v3.7.1` TypeScript/Bun only. Do not describe it as the `v4.x` binary.
 
 ## 2. Where state lives
 
@@ -51,9 +47,9 @@ The legacy `npx musememory` package remains `v3.7.1` TypeScript/Bun only. Do not
 | `.memory/sessions.json` | Project | Shared session ledger written by `ingest`, `hooks run`, and `harvest` (`hash`, `harness`, `agent`, `sessionId`, `lastEvent`, `updatedAt`, `units`, `captured`, `duplicates`, `blocked`) |
 | `.memory/harvested-transcripts.json` | Project | File/session hash+mtime watermark ledger used by incremental `harvest`; legacy `.memory/ingested-sessions.json` is read as a fallback watermark until `sessions.json` exists |
 
-Blood v4 resolves the nearest initialized project store directory (`.memory/`, `.musememory/`, or `.muse-memory/`) walking upward from the project or hook workspace path. Hook and harvest discovery accepts an existing store only; it never initializes a directory and never adopts the user's home directory or its ancestors as a project store. Blood v4 does not read a separate `~/.memory/` global store; the legacy TypeScript/Bun v3.7.1 package had one. Hot-cache row scopes (`project`, `project:<name>`, `global`) are labels inside the same SQLite database, not separate directories.
+Blood v4 resolves the nearest initialized project store directory (`.memory/`, `.musememory/`, or `.muse-memory/`) walking upward from the project or hook workspace path. Hook and harvest discovery accepts an existing store only; it never initializes a directory and never adopts the user's home directory or its ancestors as a project store. Blood v4 does not read a separate `~/.memory/` global store. Hot-cache row scopes (`project`, `project:<name>`, `global`) are labels inside the same SQLite database, not separate directories. For team sharing on one host, keep `.memory/` local and use POSIX ACLs, or expose one Studio host over bearer-auth HTTP; see [`team-getting-started.md`](./team-getting-started.md).
 
-The SQLite database is the primary runtime store: memories, lifecycle state, hot facts, provenance, claims, embeddings, and FTS live there. `CURRENT.md`, `USER.md`, and `CORE.md` remain plain Markdown so an operator can inspect or version them. Legacy `sources.json` and `claims.json` files may remain after a v3 migration; Blood v4 reads and writes provenance and claims in SQLite.
+The SQLite database is the primary runtime store: memories, lifecycle state, hot facts, provenance, claims, embeddings, and FTS live there. `CURRENT.md`, `USER.md`, and `CORE.md` remain plain Markdown so an operator can inspect or version them. Existing store files such as `memory.db` may remain after migration; Blood v4 reads and writes provenance and claims in SQLite.
 
 Store directories and files are created with ACL-compatible modes (`0o775` directories, `0o666` files before umask) and atomic writes, with no `chmod` or `chown`. Use `setfacl` for shared grants. Never run `chmod 0700` or `chmod 0600` on a shared `.memory/` directory.
 
@@ -241,6 +237,6 @@ Legacy profile names trigger migration hints to `core` or `readonly`; `MUSE_UPGR
 - **Invalid inputs:** missing IDs, missing citations, unsupported actions, and malformed JSON return structured tool errors. A failed hot-cache citation check returns the invalid ref and leaves no row written.
 - **Automatic capture:** `hooks run`, `harvest`, and `ingest` are fail-open: malformed payloads, missing stores, missing sessions, unreadable files, and per-file parse errors are reported in counters and never block the host or create a store. Every candidate passes Vibeguard before write and content-hash dedup keeps retries idempotent; blocked units report counts only and never echo secret values. Harness-specific configs are never edited unless explicitly opted in via `--harness`, `--settings`, `connect --auto`, or `install.sh --auto-wire`; installers merge only musememory-owned entries and preserve user content.
 
-## 10. Legacy compatibility
+## 10. Repository layout
 
-`src/`, `bin/`, `test/`, and the legacy `dist/` bundle remain for the Bun test baseline and migration parity work. The current product surface is the Pure Blood binary in `blood/`. See [`../blood/README.md`](../blood/README.md) for architecture, typed effects, verified receipts, and the release checklist.
+The product is implemented entirely in Pure Blood under `blood/`; there is no TypeScript, Bun, or npm runtime in the shipped product. `scripts/` contains dev-only browser QA and repository documentation gates, and `apps/widget/` is an optional Tauri tray UI that launches the native binary and Studio. See [`../blood/README.md`](../blood/README.md) for architecture, typed effects, verified receipts, and the release checklist.

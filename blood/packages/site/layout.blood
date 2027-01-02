@@ -3,7 +3,7 @@ namespace muse.site
 /// Canonical GitHub Pages base path for `musememory` static website.
 pub const BASE_PATH: str = "/musememory"
 
-/// Canonical facts synced from `claims.json` (zero hand-edited marketing drift).
+/// Canonical product facts rendered by the static site (zero hand-edited marketing drift).
 @derive(Eq, Show)
 pub struct SiteClaims {
     pub version: str = "4.1.1"
@@ -13,7 +13,6 @@ pub struct SiteClaims {
     pub agent_platforms: u64 = 52
     pub credential_rules: u64 = 8
     pub background_daemons: u64 = 0
-    pub ts_tests_count: u64 = 2318
     pub blood_tests_count: u64 = 57
     pub blood_cold_start_ms: str = "2 ms"
 }

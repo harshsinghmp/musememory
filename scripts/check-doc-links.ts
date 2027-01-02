@@ -30,18 +30,21 @@ const SKIP_DIRS = new Set([
   "dist",
   ".stversions", // Syncthing conflict/version copies, not repository content
   ".commandcode", // local agent state
-  ".agents/artifacts/archive",
+  ".agents", // local-only agent state, never committed
 ]);
 
 /** Path prefixes (relative to ROOT) that are excluded from the scan. */
 const SKIP_PREFIXES: string[] = [
-  ".agents/archive",
-  "docs/archive", // historical docs keep their original relative links
+  ".agents/",
 ];
+
+/** Historical records whose links may point at removed files. */
+const SKIP_FILES = new Set(["CHANGELOG.md"]);
 
 const LINK_RE = /\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 
 function isSkipped(relPath: string): boolean {
+  if (SKIP_FILES.has(relPath)) return true;
   const parts = relPath.split("/");
   if (parts.some((p) => SKIP_DIRS.has(p))) return true;
   return SKIP_PREFIXES.some((p) => relPath.startsWith(p + "/"));
