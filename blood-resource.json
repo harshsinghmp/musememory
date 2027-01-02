@@ -1,0 +1,94 @@
+{
+  "$schema": "https://raw.githubusercontent.com/hashgraph-online/awesome-blood/main/schema/blood-resource-v1.2.0.schema.json",
+  "specVersion": "1.2.0",
+  "name": "musememory",
+  "version": "4.1.1",
+  "kind": "cli-tool",
+  "summary": "Local-first memory CLI and MCP server for AI coding agents, written in Pure Blood with a native binary and project-scoped SQLite store.",
+  "url": "https://github.com/harshsinghmp/musememory",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/harshsinghmp/musememory"
+  },
+  "homepage": "https://harshsinghmp.github.io/musememory/",
+  "documentation": "https://github.com/harshsinghmp/musememory/blob/main/docs/agent-reference.md",
+  "license": "MIT",
+  "icon": "https://raw.githubusercontent.com/harshsinghmp/musememory/main/assets/brand/icon-512.png",
+  "blood": {
+    "testedVersions": [
+      "0.0.30"
+    ],
+    "notes": "Built and tested with Blood 0.0.30; Blood is pre-alpha and compatibility before 1.0 is not guaranteed."
+  },
+  "platforms": [
+    "linux",
+    "macos",
+    "wasm"
+  ],
+  "maturity": "alpha",
+  "topics": [
+    "ai-agents",
+    "blood",
+    "cli",
+    "developer-tools",
+    "local-first",
+    "mcp",
+    "memory",
+    "sqlite"
+  ],
+  "maintainers": [
+    {
+      "github": "harshsinghmp"
+    }
+  ],
+  "usage": {
+    "summary": "Install the native binary, initialize a project store, and wire MCP and supported hooks into detected coding-agent harnesses.",
+    "commands": [
+      {
+        "label": "Install native binary",
+        "command": "curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh -o /tmp/musememory-install.sh && sh /tmp/musememory-install.sh"
+      },
+      {
+        "label": "Initialize project store",
+        "command": "musememory init --dir ."
+      },
+      {
+        "label": "Wire detected harnesses",
+        "command": "musememory connect --auto --with-hooks --dir ."
+      },
+      {
+        "label": "Check setup status",
+        "command": "musememory connect --auto --status --dir . --json"
+      }
+    ]
+  },
+  "safety": {
+    "notes": [
+      "Blood is pre-alpha and changes without backward-compatibility guarantees before 1.0.",
+      "Keep backups of .memory before upgrades or migrations; release binaries link the system OpenSSL 3 libcrypto library.",
+      "Studio is loopback-only by default; when exposing it beyond loopback, configure a bearer token and allowed origins."
+    ]
+  },
+  "links": [
+    {
+      "label": "Install guide",
+      "url": "https://github.com/harshsinghmp/musememory/blob/main/docs/install.md",
+      "kind": "documentation"
+    },
+    {
+      "label": "Harness capability matrix",
+      "url": "https://github.com/harshsinghmp/musememory/blob/main/docs/harness-capability-matrix.md",
+      "kind": "documentation"
+    },
+    {
+      "label": "Releases",
+      "url": "https://github.com/harshsinghmp/musememory/releases",
+      "kind": "release"
+    },
+    {
+      "label": "Source",
+      "url": "https://github.com/harshsinghmp/musememory",
+      "kind": "source"
+    }
+  ]
+}

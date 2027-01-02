@@ -132,7 +132,9 @@ Automatic capture is opt-in, fail-open, zero-daemon, and independent of `AGENTS.
 | **Phase 4** | `site` SSG + `wasm/` playground + Studio Dashboard UI | **DONE** — single-page dark blood site (`index.html`, `404.html`, `styles.css`, `llms.txt`, `llms-full.txt`, 5 files) built in **4 ms**; `/musememory/` links verified; zero-cap Wasm playground (`0` lint); Studio UI retains shared `site_stylesheet()` component system (BEM, 7 UI states, anti-FOUC, zero-CLS `Public Sans-Fallback`, SSE pill, CSP `default-src 'self'`). The legacy Astro workspace is retired; fonts and brand assets live under `assets/`, generators under `scripts/`, and the CI `blood` job gates the SSG in Chromium. |
 | **Phase 5** | Option A installer, `v4.*` release workflow, real E2E | **DONE** — `blood/install.sh` `--dry-run` + workflow YAML valid; copied 15 MB `v11` → Blood `v1` E2E passed (`3,927 → 3,927`, `missing_hashes=0`, **11 MB** output, `mask::rw-` preserved, live stdio `search("sqlite")` = **9 hits / `abstained=false`**, `--rollback` clean). |
 
-**Current workspace check (`v4.1.1` + auto-capture on `main`):** `blood check --all-errors` → `ok: check` (all 10 packages) · `blood lint` exit 0 (advice-only findings) · `blood test` → **52/52 native pass** · Single native ELF x86-64 binary (links `libcrypto.so.3`) · Cold start (`--version`) → **2 ms** · Site browser gate → **21/21**.
+**Current workspace check (`v4.1.1` + auto-capture + Studio SOW on `main`):** `blood check --all-errors` → `ok: check` (all 11 packages) · `blood lint` exit 0 (0 warnings) · `blood test` → **57/57 native pass** · Single native ELF x86-64 binary (links `libcrypto.so.3`) · Cold start (`--version`) → **2 ms** · Site browser gate → **21/21** · Studio browser QA → **17/17**.
+
+**Ecosystem metadata:** [`../blood-resource.json`](../blood-resource.json) declares the repository as a Blood resource (`blood-resource` manifest v1.2.0: CLI tool, tested Blood `0.0.30`, Linux/macOS/WASM platforms, install/usage commands, safety notes, and catalog links) for Awesome Blood / HOL discovery. It is descriptive metadata only and does not affect the build or runtime.
 
 ---
 
