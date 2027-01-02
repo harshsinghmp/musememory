@@ -9,7 +9,10 @@ pub struct ServerContext {
 }
 
 pub fn memory_dir_for(project_dir: str) -> str {
-    if project_dir.ends_with("/.memory") || project_dir == ".memory" {
+    if project_dir.ends_with("/.memory") || project_dir == ".memory"
+        || project_dir.ends_with("/.musememory") || project_dir == ".musememory"
+        || project_dir.ends_with("/.muse-memory") || project_dir == ".muse-memory"
+    {
         project_dir.clone()
     } else {
         std.path.join(project_dir, ".memory")
@@ -835,7 +838,35 @@ priv fn handle_sync_ro(action: str, args_raw: str, project_dir: str) -> mcp.Tool
 
 // ── Write Handlers (Vibeguard fail-closed + ACL-safe open_native_rw_db) ─────
 
+/// Automatic capture entry point with content-hash idempotency. Used by hook,
+/// transcript-harvest, and editor-plugin channels; manual MCP capture keeps its
+/// historical behavior through `dispatch_tool_call`.
+pub fn capture_dedup(
+    project_dir: str,
+    title: str,
+    content: str,
+    mem_type: str,
+    project: str,
+    tags: str,
+    session_id: Option<str>,
+) -> mcp.Tool.Result
+    needs { std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys }
+{
+    let session_json = match session_id {
+        .Some(s) => ",\"session_id\":${std.json.encode(s)}",
+        .None => "",
+    }
+    let args = "{\"title\":${std.json.encode(title)},\"content\":${std.json.encode(content)},\"type\":${std.json.encode(mem_type)},\"project\":${std.json.encode(project)},\"tags\":${std.json.encode(tags)}$session_json}"
+    handle_capture_write_mode("entry", args, project_dir, true)
+}
+
 priv fn handle_capture_write(action: str, args_raw: str, project_dir: str) -> mcp.Tool.Result
+    needs { std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys }
+{
+    handle_capture_write_mode(action, args_raw, project_dir, false)
+}
+
+priv fn handle_capture_write_mode(action: str, args_raw: str, project_dir: str, dedup: bool) -> mcp.Tool.Result
     needs { std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys }
 {
     let eff_action = action
@@ -869,7 +900,7 @@ priv fn handle_capture_write(action: str, args_raw: str, project_dir: str) -> mc
             }
             let synth_title = opt_arg_str(args_raw, "title") ?? "$eff_action event"
             let synth_json = "{\"title\":${std.json.encode(synth_title)},\"content\":${std.json.encode(raw_text)},\"type\":${std.json.encode(eff_action)},\"project\":${std.json.encode(opt_arg_str(args_raw, "project") ?? "default")}}"
-            return handle_capture_write("entry", synth_json, project_dir)
+            return handle_capture_write_mode("entry", synth_json, project_dir, dedup)
         }
         return make_structured_result("memory_capture(action='$eff_action'): recorded empty-body audit marker", "{\"action\":${std.json.encode(eff_action)},\"recorded\":true}")
     }
@@ -894,6 +925,7 @@ priv fn handle_capture_write(action: str, args_raw: str, project_dir: str) -> mc
         opt_arg_str(args_raw, "type") ?? "fact"
     }
     let tags = opt_arg_str(args_raw, "tags") ?? ""
+    let session_id: Option<str> = opt_arg_str(args_raw, "session_id")
     let hash = match try muse.security.sha256_text_hex(combined) {
         .Ok(h) => h,
         .Err(_) => "invalid_utf8",
@@ -909,6 +941,17 @@ priv fn handle_capture_write(action: str, args_raw: str, project_dir: str) -> mc
         std.sys.IoError { path, kind } => return mcp.Tool.Result.error(format_store_io_error(path.clone(), std.sys.IoError { path, kind })),
         be => return mcp.Tool.Result.error("Failed to open writable Blood DB at '$db_path': ${bsqlite.error_text(be)}"),
     }
+    if dedup {
+        let existing_res = try muse.storage.find_by_content_hash(mut db, hash, project)
+        match existing_res {
+            .Ok(.Some(existing_id)) => {
+                db.close()
+                let struct_j = "{\"id\":${std.json.encode(existing_id)},\"status\":\"deduplicated\",\"contentHash\":${std.json.encode(hash)},\"duplicate\":true}"
+                return make_structured_result("Deduplicated memory $existing_id (content hash already tracked)", struct_j)
+            }
+            _ => {}
+        }
+    }
     let older_same_title: Option<str> = match try muse.storage.find_same_title(mut db, title, project, id) {
         .Ok(o) => o,
         .Err(_) => .None,
@@ -921,6 +964,7 @@ priv fn handle_capture_write(action: str, args_raw: str, project_dir: str) -> mc
         mem_type,
         status: "candidate",
         tags,
+        session_id,
         created_at: stamp.clone(),
         updated_at: stamp.clone(),
         content_hash: .Some(hash.clone()),

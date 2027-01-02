@@ -1,0 +1,695 @@
+namespace muse.cli
+
+/// Lifecycle events wired into harnesses. Capture happens on prompt/stop/end.
+pub const HOOK_EVENTS: [str; 6] = [
+    "SessionStart",
+    "UserPromptSubmit",
+    "PreToolUse",
+    "PostToolUse",
+    "Stop",
+    "SessionEnd",
+]
+
+/// Marker embedded in every musememory-owned hook command so install/uninstall
+/// can update or remove only our entries and preserve user hooks.
+pub const HOOK_MARKER: str = "musememory hooks run"
+
+pub const OPENCODE_PLUGIN_MARKER: str = "MUSEMEMORY_OPENCODE_BRIDGE"
+
+/// Resolved install target for `hooks install|uninstall|status`.
+@derive(Eq, Show)
+pub struct HookTarget {
+    pub kind: str
+    pub path: str
+    pub harness: str
+    pub nested: bool
+}
+
+@derive(Eq, Show)
+pub enum TargetResolution {
+    Ok { target: HookTarget }
+    Err { message: str }
+}
+
+priv fn hook_env(name: str) -> Option<str> needs { std.sys.Env } {
+    match try std.os.env(name) {
+        .Ok(v) => if v.trim().is_empty() { .None } else { .Some(v) },
+        .Err(_) => .None,
+    }
+}
+
+pub fn hook_flag(args: [str], flag: str) -> Option<str> {
+    for i in 0..args.len() {
+        if args[i] == flag && i + 1 < args.len() {
+            return .Some(args[i + 1].clone())
+        }
+    }
+    .None
+}
+
+pub fn hook_has_flag(args: [str], flag: str) -> bool {
+    for a in args {
+        if a == flag { return true }
+    }
+    false
+}
+
+priv fn hook_resolve_abs(path: str) -> str needs { std.sys.Fs } {
+    match try std.sys.Fs.resolve(path) {
+        .Ok(p) => p,
+        .Err(_) => path.clone(),
+    }
+}
+
+priv fn hook_dir_exists(path: str) -> bool needs { std.sys.Fs } {
+    match try std.sys.Fs.stat(path) {
+        .Ok(st) => st.kind is .Dir,
+        .Err(_) => false,
+    }
+}
+
+priv fn hook_parent(path: str) -> str {
+    match try std.path.parent(path) {
+        .Ok(p) => p,
+        .Err(_) => "",
+    }
+}
+
+pub fn hook_home_dir() -> Option<str> needs { std.sys.Env } {
+    match hook_env("HOME") {
+        .Some(v) => .Some(v),
+        .None => hook_env("USERPROFILE"),
+    }
+}
+
+priv fn hook_cli_cwd() -> str needs { std.sys.Env } {
+    match hook_env("PWD") {
+        .Some(p) => p,
+        .None => ".",
+    }
+}
+
+pub fn is_global_standard_hook_path(path: str) -> bool {
+    path.contains("/.agents/") || path.starts_with(".agents/")
+}
+
+/// Resolves the hook target with ADR-006 precedence:
+/// explicit `--settings` -> explicit `--harness` opt-in -> project
+/// `<dir>/.agents/hooks.json` when `.agents/` exists -> `~/.agents/hooks.json`.
+/// Harness-specific paths are never selected without `--harness`.
+pub fn resolve_hook_target(
+    settings_arg: Option<str>,
+    harness_arg: Option<str>,
+    project_dir_arg: Option<str>,
+) -> TargetResolution
+    needs { std.sys.Fs, std.sys.Env }
+{
+    let project_dir = match project_dir_arg {
+        .Some(d) => hook_resolve_abs(d),
+        .None => hook_resolve_abs(hook_cli_cwd()),
+    };
+    if settings_arg is .Some(raw) {
+        if raw.trim().is_empty() {
+            return .Err { message: "--settings requires a non-empty path" }
+        }
+        let path = hook_resolve_abs(raw)
+        let harness = match harness_arg {
+            .Some(h) => h.clone(),
+            .None => "custom",
+        }
+        let nested = harness == "claude" || harness == "claude-code" || harness == "gemini" || harness == "gemini-cli"
+        return .Ok { target: HookTarget { kind: "json", path, harness, nested } }
+    }
+    if harness_arg is .Some(raw) {
+        let key = std.text.ascii_lower_str(raw.trim())
+        let home = match hook_home_dir() {
+            .Some(h) => h,
+            .None => return .Err { message: "Cannot resolve home directory (HOME/USERPROFILE unset)" },
+        };
+        if key == "opencode" || key == "opencode-plugin" {
+            let path = std.path.join(std.path.join(std.path.join(std.path.join(home, ".config"), "opencode"), "plugins"), "musememory.js")
+            return .Ok { target: HookTarget { kind: "opencode", path, harness: "opencode", nested: false } }
+        }
+        if key == "claude" || key == "claude-code" {
+            let path = std.path.join(std.path.join(home, ".claude"), "settings.json")
+            return .Ok { target: HookTarget { kind: "json", path, harness: "claude", nested: true } }
+        }
+        if key == "codex" || key == "codex-cli" {
+            let path = std.path.join(std.path.join(home, ".codex"), "hooks.json")
+            return .Ok { target: HookTarget { kind: "json", path, harness: "codex", nested: false } }
+        }
+        if key == "gemini" || key == "gemini-cli" {
+            let path = std.path.join(std.path.join(home, ".gemini"), "settings.json")
+            return .Ok { target: HookTarget { kind: "json", path, harness: "gemini", nested: true } }
+        }
+        if key == "cursor" {
+            let path = std.path.join(std.path.join(home, ".cursor"), "hooks.json")
+            return .Ok { target: HookTarget { kind: "json", path, harness: "cursor", nested: false } }
+        }
+        return .Err { message: "Unknown harness '$raw'. Supported explicit installers: claude, codex, gemini, cursor, opencode. Use --settings <path> for any other JSON hook config, or `musememory harvest` for transcript-only harnesses." }
+    }
+    let project_agents = std.path.join(project_dir, ".agents")
+    if hook_dir_exists(project_agents) {
+        return .Ok {
+            target: HookTarget {
+                kind: "json",
+                path: std.path.join(project_agents, "hooks.json"),
+                harness: "agents",
+                nested: false,
+            }
+        }
+    }
+    let home = match hook_home_dir() {
+        .Some(h) => h,
+        .None => return .Err { message: "Cannot resolve home directory (HOME/USERPROFILE unset)" },
+    }
+    .Ok {
+        target: HookTarget {
+            kind: "json",
+            path: std.path.join(std.path.join(home, ".agents"), "hooks.json"),
+            harness: "agents",
+            nested: false,
+        }
+    }
+}
+
+priv fn hook_command(event: str) -> str {
+    "musememory hooks run --event $event"
+}
+
+/// Builds one command-hook entry in the target harness's expected shape.
+pub fn hook_entry_json(target: HookTarget, event: str) -> str {
+    let command = hook_command(event)
+    if target.nested {
+        "{\"hooks\":[{\"type\":\"command\",\"command\":${std.json.encode(command)},\"timeout\":10}]}"
+    } else {
+        "{\"type\":\"command\",\"command\":${std.json.encode(command)},\"timeout\":10}"
+    }
+}
+
+priv fn read_file_status(path: str) -> (u64, str) needs { std.sys.Fs } {
+    match try std.sys.Fs.exists(path) {
+        .Ok(false) => (0, ""),
+        .Err(_) => (2, ""),
+        .Ok(true) => {
+            let text = std.sys.Fs.read_text(path) catch {
+                std.sys.IoError { .. } => return (2, ""),
+                std.Malformed { .. } => return (2, ""),
+            }
+            (1, text)
+        }
+    }
+}
+
+priv fn write_config_file(path: str, text: str) -> bool needs { std.sys.Fs } {
+    match try muse.security.write_shared_text(path, "$text\n") {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+}
+
+priv fn ensure_parent_dirs(path: str, allow_create: bool) -> bool needs { std.sys.Fs } {
+    let parent = hook_parent(path)
+    if parent.is_empty() || parent == path || hook_dir_exists(parent) {
+        return true
+    }
+    if !allow_create { return false }
+    match try muse.security.ensure_shared_dir(parent) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+}
+
+fn opencode_plugin_source() -> str {
+    """
+// MUSEMEMORY_OPENCODE_BRIDGE — managed by `musememory hooks install --harness opencode`.
+// Fail-open OpenCode v1/v2 plugin: on session completion/failure/idle it runs the
+// universal harvester for that session. All capture work happens in the CLI
+// (read-only SQLite access, Vibeguard, content-hash dedup); the plugin never blocks
+// the host and never talks to the network.
+const MARKER = "MUSEMEMORY_OPENCODE_BRIDGE";
+const V2_EVENTS = new Set([
+  "session.execution.succeeded",
+  "session.execution.failed",
+  "session.execution.interrupted",
+  "session.idle",
+]);
+const V1_STATUS_EVENTS = new Set(["idle", "completed", "failed", "error"]);
+const pending = new Set();
+
+function sessionIdFrom(event) {
+  const p = event?.properties ?? event?.payload ?? event ?? {};
+  const candidates = [
+    p.sessionID, p.sessionId, p.session_id,
+    p.info?.id, p.info?.sessionID, p.info?.sessionId,
+    p.session?.id, p.session?.sessionID,
+    event?.sessionID, event?.sessionId,
+  ];
+  for (const c of candidates) if (typeof c === "string" && c) return c;
+  return null;
+}
+
+function directoryFrom(event) {
+  const p = event?.properties ?? event?.payload ?? event ?? {};
+  const candidates = [p.directory, p.cwd, p.info?.directory, event?.directory];
+  for (const c of candidates) if (typeof c === "string" && c) return c;
+  return null;
+}
+
+function runHarvest(event) {
+  const sid = sessionIdFrom(event);
+  if (!sid) return;
+  if (pending.has(sid)) return;
+  pending.add(sid);
+  try {
+    const bin = process.env.MUSEMEMORY_BIN || "musememory";
+    const args = [bin, "harvest", "--source", "opencode", "--session", sid, "--json"];
+    const dir = directoryFrom(event);
+    if (dir) args.push("--dir", dir);
+    const child = Bun.spawn(args, { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+    if (typeof child.unref === "function") child.unref();
+    const done = typeof child.exited?.finally === "function" ? child.exited : Promise.resolve();
+    done.finally(() => pending.delete(sid)).catch?.(() => pending.delete(sid));
+  } catch {
+    pending.delete(sid);
+  }
+}
+
+function isV2CaptureEvent(event) {
+  if (!event) return false;
+  if (V2_EVENTS.has(event.type)) return true;
+  if (event.type === "session.status") {
+    const st = event.properties?.status?.type ?? event.properties?.status;
+    return typeof st === "string" && V1_STATUS_EVENTS.has(st);
+  }
+  return false;
+}
+
+export default {
+  id: "musememory-auto-capture",
+  server() {
+    return {
+      event: async ({ event }) => {
+        if (isV2CaptureEvent(event)) runHarvest(event);
+      },
+    };
+  },
+  setup(ctx) {
+    const controller = new AbortController();
+    void (async () => {
+      for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
+        if (isV2CaptureEvent(event)) runHarvest(event);
+      }
+    })().catch(() => {});
+    return () => controller.abort();
+  },
+};
+"""
+}
+
+pub fn install_hook_entries(
+    target: HookTarget,
+    dry_run: bool,
+) -> (bool, str)
+    needs { std.sys.Fs }
+{
+    if target.kind == "opencode" {
+        let config_dir = hook_parent(hook_parent(target.path))
+        if !hook_dir_exists(config_dir) {
+            return (false, "ERROR: OpenCode config directory '$config_dir' not found. Install OpenCode first or pass --harness opencode after it exists.")
+        }
+        if !dry_run {
+            if !ensure_parent_dirs(target.path, true) {
+                return (false, "ERROR: could not create OpenCode plugin directory for '${target.path}'")
+            }
+            if !write_config_file(target.path, opencode_plugin_source()) {
+                return (false, "ERROR: failed to write OpenCode plugin '${target.path}'")
+            }
+        }
+        return (true, "hooks install: target=${target.path} (opencode plugin) entries=1${if dry_run { " dry-run=true" } else { "" }}")
+    }
+
+    let allow_create = is_global_standard_hook_path(target.path)
+    if !ensure_parent_dirs(target.path, allow_create) {
+        return (false, "ERROR: settings directory '${hook_parent(target.path)}' not found. Install the harness first or pass --settings explicitly.")
+    }
+    let (status, old_text) = read_file_status(target.path)
+    if status == 2 {
+        return (false, "ERROR: could not read existing settings at '${target.path}'")
+    }
+    let text = if old_text.trim().is_empty() { "{}" } else { old_text.clone() }
+    let hooks_raw = match json_raw_get(text, "hooks") {
+        .Some(raw) => raw,
+        .None => "{}",
+    }
+    // Validate that an existing hooks member is an object before merging.
+    if json_raw_field_entries(hooks_raw) is .None {
+        return (false, "ERROR: '${target.path}' has a non-object 'hooks' value; refusing to overwrite")
+    }
+    let added: u64 = 0
+    let updated: u64 = 0
+    for event in HOOK_EVENTS {
+        let entry = hook_entry_json(target, event)
+        let current = match json_raw_get(hooks_raw, event) {
+            .Some(v) => v,
+            .None => "[]",
+        }
+        let merged = match json_raw_array_upsert(current, entry, HOOK_MARKER) {
+            .Some(pair) => pair,
+            .None => return (false, "ERROR: '${target.path}' has a non-array hook list for event '$event'; refusing to overwrite")
+        }
+        let new_array = merged.0
+        let was_update = merged.1
+        if was_update { updated += 1 } else { added += 1 }
+        hooks_raw = match json_raw_put(hooks_raw, event, new_array) {
+            .Some(v) => v,
+            .None => return (false, "ERROR: failed to merge hooks for '${target.path}'")
+        }
+    }
+    let new_text = match json_raw_put(text, "hooks", hooks_raw) {
+        .Some(v) => v,
+        .None => return (false, "ERROR: '${target.path}' must contain a JSON object")
+    }
+    let changed = new_text != old_text.trim()
+    if !dry_run && changed {
+        if !write_config_file(target.path, new_text) {
+            return (false, "ERROR: failed to write settings '${target.path}'")
+        }
+    }
+    (true, "hooks install: target=${target.path} harness=${target.harness} added=$added updated=$updated changed=$changed${if dry_run { " dry-run=true" } else { "" }}")
+}
+
+pub fn uninstall_hook_entries(
+    target: HookTarget,
+    dry_run: bool,
+) -> (bool, str)
+    needs { std.sys.Fs }
+{
+    if target.kind == "opencode" {
+        let (status, text) = read_file_status(target.path)
+        if status == 0 {
+            return (true, "hooks uninstall: target=${target.path} (opencode plugin) removed=0")
+        }
+        if status == 2 {
+            return (false, "ERROR: could not read '${target.path}'")
+        }
+        if !text.contains(OPENCODE_PLUGIN_MARKER) {
+            return (false, "ERROR: '${target.path}' is not the managed musememory plugin; refusing to delete")
+        }
+        if !dry_run {
+            match try std.sys.Fs.remove(target.path) {
+                .Ok(_) => {}
+                .Err(_) => return (false, "ERROR: could not remove '${target.path}'")
+            }
+        }
+        return (true, "hooks uninstall: target=${target.path} (opencode plugin) removed=1${if dry_run { " dry-run=true" } else { "" }}")
+    }
+
+    let (status, old_text) = read_file_status(target.path)
+    if status == 0 {
+        return (true, "hooks uninstall: target=${target.path} removed=0")
+    }
+    if status == 2 {
+        return (false, "ERROR: could not read '${target.path}'")
+    }
+    if old_text.trim().is_empty() {
+        return (true, "hooks uninstall: target=${target.path} removed=0")
+    }
+    let hooks_raw = match json_raw_get(old_text, "hooks") {
+        .Some(raw) => raw,
+        .None => return (true, "hooks uninstall: target=${target.path} removed=0"),
+    }
+    if json_raw_field_entries(hooks_raw) is .None {
+        return (false, "ERROR: '${target.path}' has a non-object 'hooks' value; refusing to modify")
+    }
+    let removed_total: u64 = 0
+    for event in HOOK_EVENTS {
+        let current = match json_raw_get(hooks_raw, event) {
+            .Some(v) => v,
+            .None => continue,
+        }
+        let res = match json_raw_array_remove(current, HOOK_MARKER) {
+            .Some(v) => v,
+            .None => return (false, "ERROR: '${target.path}' has a non-array hook list for event '$event'")
+        }
+        let new_array = res.0
+        let removed = res.1
+        if removed == 0 { continue }
+        removed_total += removed
+        if new_array == "[]" {
+            hooks_raw = match json_raw_remove(hooks_raw, event) {
+                .Some(v) => v.0,
+                .None => return (false, "ERROR: failed to update hooks in '${target.path}'")
+            }
+        } else {
+            hooks_raw = match json_raw_put(hooks_raw, event, new_array) {
+                .Some(v) => v,
+                .None => return (false, "ERROR: failed to update hooks in '${target.path}'")
+            }
+        }
+    }
+    let hooks_empty = match json_raw_field_entries(hooks_raw) {
+        .Some(entries) => entries.is_empty(),
+        .None => false,
+    }
+    let new_text = if hooks_empty {
+        match json_raw_remove(old_text, "hooks") {
+            .Some(v) => v.0,
+            .None => return (false, "ERROR: '${target.path}' must contain a JSON object")
+        }
+    } else {
+        match json_raw_put(old_text, "hooks", hooks_raw) {
+            .Some(v) => v,
+            .None => return (false, "ERROR: '${target.path}' must contain a JSON object")
+        }
+    }
+    let changed = new_text != old_text.trim()
+    if !dry_run && changed {
+        if !write_config_file(target.path, new_text) {
+            return (false, "ERROR: failed to write settings '${target.path}'")
+        }
+    }
+    (true, "hooks uninstall: target=${target.path} harness=${target.harness} removed=$removed_total changed=$changed${if dry_run { " dry-run=true" } else { "" }}")
+}
+
+pub fn hook_target_status(target: HookTarget) -> str needs { std.sys.Fs } {
+    let (status, text) = read_file_status(target.path)
+    if status == 0 {
+        return "hooks status: target=${target.path} harness=${target.harness} installed=false"
+    }
+    if status == 2 {
+        return "hooks status: target=${target.path} harness=${target.harness} error=unreadable"
+    }
+    if target.kind == "opencode" {
+        let installed = text.contains(OPENCODE_PLUGIN_MARKER)
+        return "hooks status: target=${target.path} harness=opencode installed=$installed"
+    }
+    let hooks_raw = match json_raw_get(text, "hooks") {
+        .Some(raw) => raw,
+        .None => return "hooks status: target=${target.path} harness=${target.harness} installed=false events=0",
+    }
+    let entries = match json_raw_field_entries(hooks_raw) {
+        .Some(v) => v,
+        .None => return "hooks status: target=${target.path} harness=${target.harness} error=invalid_hooks_object",
+    }
+    let count: u64 = 0
+    for pair in entries {
+        match json_raw_array_entries(pair.1) {
+            .Some(elems) => {
+                for e in elems {
+                    if e.contains(HOOK_MARKER) { count += 1 }
+                }
+            }
+            .None => {}
+        }
+    }
+    let installed = count > 0
+    "hooks status: target=${target.path} harness=${target.harness} installed=$installed events=$count"
+}
+
+// ── Hook run (fail-open universal runner) ───────────────────────────────────
+
+priv fn payload_first_str(payload: view std.json.Value, keys: [str]) -> Option<str> {
+    for k in keys {
+        if json_value_string_field(payload, k) is .Some(s) {
+            if !s.trim().is_empty() { return .Some(s) }
+        }
+    }
+    .None
+}
+
+priv fn payload_workdir(payload: view std.json.Value, explicit: Option<str>) -> Option<str> {
+    if explicit is .Some(d) {
+        if !d.trim().is_empty() { return .Some(d.clone()) }
+    }
+    if payload_first_str(payload, ["cwd", "project_dir", "projectDir", "directory", "workspace_root", "workspaceRoot"]) is .Some(s) {
+        return .Some(s)
+    }
+    if json_value_first_workspace(payload) is .Some(s) {
+        if !s.trim().is_empty() { return .Some(s) }
+    }
+    .None
+}
+
+priv fn payload_session(payload: view std.json.Value, explicit: Option<str>) -> Option<str> {
+    if explicit is .Some(s) {
+        if !s.trim().is_empty() { return .Some(s.clone()) }
+    }
+    payload_first_str(payload, ["session_id", "sessionId", "conversation_id", "conversationId", "thread_id", "threadId"])
+}
+
+priv fn payload_event_name(payload: view std.json.Value, explicit: Option<str>) -> str {
+    if explicit is .Some(e) {
+        if !e.trim().is_empty() { return truncate_utf8(e.trim(), 64) }
+    }
+    if payload_first_str(payload, ["hook_event_name", "hookEventName", "event", "event_name", "type"]) is .Some(e) {
+        return truncate_utf8(e.trim(), 64)
+    }
+    "Unknown"
+}
+
+priv fn hook_env_workdir() -> Option<str> needs { std.sys.Env } {
+    for name in ["CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR", "MUSEMEMORY_PROJECT_DIR", "PWD"] {
+        if hook_env(name) is .Some(v) {
+            return .Some(v)
+        }
+    }
+    .None
+}
+
+priv fn hook_json_result(
+    event: str,
+    status: str,
+    project: str,
+    store: bool,
+    units: u64,
+    summary: CaptureSummary,
+) -> str {
+    "{\"status\":${std.json.encode(status)},\"event\":${std.json.encode(event)},\"project\":${std.json.encode(project)},\"store\":$store,\"units\":$units,\"captured\":${summary.captured},\"duplicates\":${summary.duplicates},\"blocked\":${summary.blocked},\"skipped\":${summary.skipped},\"errors\":${summary.errors}}"
+}
+
+/// Runs the fail-open universal hook path and returns one JSON status line.
+/// Never fails and never initializes a store; malformed input or missing stores
+/// produce `status:"ok"` with zero writes.
+pub fn run_hook_cli(args: [str]) -> str
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio, muse.security.OpenSslSys }
+{
+    let explicit_dir = hook_flag(args, "--dir")
+    let explicit_event = hook_flag(args, "--event")
+    let explicit_session = hook_flag(args, "--session")
+    let explicit_payload = hook_flag(args, "--payload")
+
+    let raw_payload = if explicit_payload is .Some(p) {
+        p
+    } else {
+        match try std.sys.Stdio.read_all_bytes(2_097_152) {
+            .Ok(bytes) => match raw_bytes_text(bytes.view_of()) {
+                .Some(s) => s,
+                .None => "",
+            },
+            .Err(_) => "",
+        }
+    }
+
+    let empty_payload = "{}"
+    let payload_text = if raw_payload.trim().is_empty() { empty_payload } else { raw_payload }
+    let parsed = match try std.json.Value.parse(payload_text) {
+        .Ok(v) => v,
+        .Err(_) => {
+            let summary = CaptureSummary { captured: 0, duplicates: 0, blocked: 0, skipped: 1, errors: 0 }
+            let fallback_event = explicit_event ?? "Unknown"
+            return hook_json_result(
+                fallback_event,
+                "malformed-input",
+                "",
+                false,
+                0,
+                summary,
+            )
+        }
+    }
+    let pview: view std.json.Value = parsed
+    let event = payload_event_name(pview, explicit_event)
+    let session = payload_session(pview, explicit_session)
+
+    let start_dir = match payload_workdir(pview, explicit_dir) {
+        .Some(d) => d,
+        .None => match hook_env_workdir() {
+            .Some(d) => d,
+            .None => hook_cli_cwd(),
+        },
+    }
+    let loc = match resolve_store(start_dir) {
+        .Some(l) => l,
+        .None => {
+            let summary = CaptureSummary { captured: 0, duplicates: 0, blocked: 0, skipped: 1, errors: 0 }
+            return hook_json_result(event, "ok", start_dir.clone(), false, 0, summary)
+        }
+    }
+
+    // Collect payload text plus transcript text when the hook points at one.
+    let blocks: Vec<str> = []
+    for t in collect_payload_texts(pview) {
+        blocks.push(t.clone())
+    }
+    let transcript_path = payload_first_str(pview, ["transcript_path", "transcriptPath"])
+    if transcript_path is .Some(tp) {
+        match try std.sys.Fs.read_regular_bounded(tp, 2_097_152) {
+            .Ok(bytes) => {
+                if raw_bytes_text(bytes.view_of()) is .Some(raw) {
+                    let txt = transcript_raw_to_text(raw)
+                    if !txt.trim().is_empty() { blocks.push(txt) }
+                }
+            }
+            .Err(_) => {}
+        }
+    }
+    let text = if blocks.is_empty() { "" } else { std.text.join(blocks, "\n\n") }
+    let source = "hook:${event}"
+    let units = if text.trim().is_empty() { [] } else { extract_memory_units(text, source) }
+    let unit_count = units.len()
+    if units.is_empty() {
+        let summary = CaptureSummary { captured: 0, duplicates: 0, blocked: 0, skipped: 1, errors: 0 }
+        return hook_json_result(event, "ok", loc.root, true, 0, summary)
+    }
+    let summary = capture_memory_units(loc.mem_dir, loc.root, units, session)
+    let _ = audit_event(
+        loc.mem_dir,
+        "hook:run",
+        "event=$event captured=${summary.captured} duplicates=${summary.duplicates} blocked=${summary.blocked} errors=${summary.errors}",
+    )
+    hook_json_result(event, "ok", loc.root, true, unit_count, summary)
+}
+
+/// CLI entry for `musememory hooks <run|install|uninstall|status>`.
+pub fn run_hooks_command(args: [str]) -> (u8, str)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio, muse.security.OpenSslSys }
+{
+    let sub = if args.len() >= 2 { args[1].clone() } else { "status" }
+    if sub == "run" {
+        return (0, run_hook_cli(args))
+    }
+    let settings_arg = hook_flag(args, "--settings")
+    let harness_arg = hook_flag(args, "--harness")
+    let project_arg: Option<str> = match hook_flag(args, "--dir") {
+        .Some(v) => .Some(v),
+        .None => hook_flag(args, "--project"),
+    }
+    let target = match resolve_hook_target(settings_arg, harness_arg, project_arg) {
+        .Ok { target } => target,
+        .Err { message } => return (1, "hooks: $message"),
+    }
+    let dry_run = hook_has_flag(args, "--dry-run")
+    if sub == "install" {
+        let res = install_hook_entries(target, dry_run)
+        return (if res.0 { 0 } else { 1 }, res.1)
+    }
+    if sub == "uninstall" {
+        let res = uninstall_hook_entries(target, dry_run)
+        return (if res.0 { 0 } else { 1 }, res.1)
+    }
+    if sub == "status" {
+        return (0, hook_target_status(target))
+    }
+    (1, "Unknown hooks subcommand '$sub'. Use: hooks run|install|uninstall|status")
+}

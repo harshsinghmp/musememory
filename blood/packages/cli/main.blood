@@ -37,6 +37,8 @@ priv fn usage_text() -> str {
       musememory site build [--out <dir>]
       musememory connect --list | --disconnect | <agent-id> [--profile readonly|core|full]
       musememory memory <context|search|recall|read|capture|confirm|supersede|stale|delete|restore|forget|status|export|audit|scan-secrets> [args]
+      musememory hooks <run|install|uninstall|status> [--dir <path>] [--settings <path> | --harness <id>] [--event <name>] [--payload <json>] [--dry-run]
+      musememory harvest [--dir <path>] [--file <path>] [--session <id>] [--source <auto|claude|codex|gemini|cursor|opencode|aider|copilot|pi>] [--dry-run] [--force] [--json]
       musememory state <current|user|core|settings> [--set <text>] [--dir <path>]
       musememory code <anchor|drift|wiki|adr|playbook|provenance|graph|preflight> [--query <q>] [--dir <path>]
       musememory sync <status|broadcast|ingest|pool|mesh> [--dir <path>]
@@ -240,6 +242,20 @@ priv fn run_main()
             std.sys.Stdio.write_out("Unknown memory subcommand '$sub'.\n")?
             1
         }
+        if code != 0 { std.sys.Process.exit(code) }
+        return
+    }
+
+    if cmd == "hooks" {
+        let (code, msg) = run_hooks_command(args)
+        std.sys.Stdio.write_out("$msg\n")?
+        if code != 0 { std.sys.Process.exit(code) }
+        return
+    }
+
+    if cmd == "harvest" {
+        let (code, msg) = run_harvest_command(args)
+        std.sys.Stdio.write_out("$msg\n")?
         if code != 0 { std.sys.Process.exit(code) }
         return
     }

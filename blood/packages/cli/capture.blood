@@ -1,0 +1,631 @@
+namespace muse.cli
+
+/// Resolved project root and active memory store directory.
+@derive(Eq, Show)
+pub struct StoreLocation {
+    pub root: str
+    pub mem_dir: str
+}
+
+/// One durable candidate extracted from hook payload text or a transcript.
+@derive(Eq, Show)
+pub struct MemoryUnit {
+    pub title: str
+    pub content: str
+    pub mem_type: str
+    pub tags: str
+}
+
+/// Counters returned by automatic capture.
+@derive(Eq, Show)
+pub struct CaptureSummary {
+    pub captured: u64
+    pub duplicates: u64
+    pub blocked: u64
+    pub skipped: u64
+    pub errors: u64
+}
+
+pub const STORE_DIR_NAMES: [str; 3] = [".memory", ".musememory", ".muse-memory"]
+
+pub fn is_store_dir_name(name: str) -> bool {
+    for n in STORE_DIR_NAMES {
+        if name == n { return true }
+    }
+    false
+}
+
+fn path_basename(path: str) -> str {
+    match try std.path.file_name(path) {
+        .Ok(name) => name,
+        .Err(_) => "",
+    }
+}
+
+fn path_parent_or_same(path: str) -> str {
+    match try std.path.parent(path) {
+        .Ok(p) => p,
+        .Err(_) => "",
+    }
+}
+
+fn resolve_abs(path: str) -> str needs { std.sys.Fs } {
+    match try std.sys.Fs.resolve(path) {
+        .Ok(p) => p,
+        .Err(_) => path.clone(),
+    }
+}
+
+fn is_existing_dir(path: str) -> bool needs { std.sys.Fs } {
+    match try std.sys.Fs.stat(path) {
+        .Ok(st) => st.kind is .Dir,
+        .Err(_) => false,
+    }
+}
+
+fn existing_store_at(root: str) -> Option<StoreLocation> needs { std.sys.Fs } {
+    for name in STORE_DIR_NAMES {
+        let dir = std.path.join(root, name)
+        if is_existing_dir(dir) {
+            return .Some(StoreLocation { root: root.clone(), mem_dir: dir })
+        }
+    }
+    .None
+}
+
+fn env_nonempty(name: str) -> Option<str> needs { std.sys.Env } {
+    match try std.os.env(name) {
+        .Ok(v) => if v.is_empty() { .None } else { .Some(v) },
+        .Err(_) => .None,
+    }
+}
+
+/// Resolves the nearest initialized memory store walking upward from `start`.
+/// Honors explicit `MEMORY_DIR` / `MUSEMEMORY_DIR` overrides, recognizes all three
+/// store directory names, accepts a store directory itself, and never adopts the
+/// user's home directory or its ancestors as a project store.
+pub fn resolve_store(start: str) -> Option<StoreLocation> needs { std.sys.Fs, std.sys.Env } {
+    let env_dir: Option<str> = match env_nonempty("MUSEMEMORY_DIR") {
+        .Some(v) => .Some(v),
+        .None => env_nonempty("MEMORY_DIR"),
+    }
+    if env_dir is .Some(raw) {
+        let mem_dir = resolve_abs(raw)
+        if is_existing_dir(mem_dir) {
+            let base = path_basename(mem_dir)
+            let root = if is_store_dir_name(base) {
+                path_parent_or_same(mem_dir)
+            } else {
+                mem_dir.clone()
+            }
+            return .Some(StoreLocation { root, mem_dir })
+        }
+        return .None
+    }
+
+    let raw_start = if start.trim().is_empty() { "." } else { start }
+    let resolved = resolve_abs(raw_start)
+    let start_base = path_basename(resolved)
+    if is_store_dir_name(start_base) && is_existing_dir(resolved) {
+        let root = path_parent_or_same(resolved)
+        return .Some(StoreLocation { root, mem_dir: resolved })
+    }
+
+    let home: Option<str> = match env_nonempty("HOME") {
+        .Some(v) => .Some(v),
+        .None => env_nonempty("USERPROFILE"),
+    }
+    let home = match home {
+        .Some(h) => resolve_abs(h),
+        .None => "",
+    }
+
+    let current = resolved
+    let depth: u64 = 0
+    while depth < 128 {
+        if current.is_empty() || current == "/" { break }
+        if !home.is_empty() && current == home { break }
+        if existing_store_at(current) is .Some(loc) {
+            return .Some(loc)
+        }
+        let parent = path_parent_or_same(current)
+        if parent.is_empty() || parent == current { break }
+        current = parent
+        depth += 1
+    }
+    .None
+}
+
+/// Resolves only to an existing store, never initializing one.
+pub fn resolve_store_or_default(start: str) -> StoreLocation needs { std.sys.Fs, std.sys.Env } {
+    match resolve_store(start) {
+        .Some(loc) => loc,
+        .None => {
+            let root = resolve_abs(if start.trim().is_empty() { "." } else { start })
+            StoreLocation { root: root.clone(), mem_dir: std.path.join(root, ".memory") }
+        }
+    }
+}
+
+/// Stable project label derived from the project root directory name.
+pub fn project_label(loc: StoreLocation) -> str {
+    let name = path_basename(loc.root)
+    if name.is_empty() || name == "/" { "default" } else { name }
+}
+
+pub fn path_join(base: str, child: str) -> str {
+    std.path.join(base, child)
+}
+
+// ── Injected context stripping ──────────────────────────────────────────────
+
+pub fn truncate_utf8(s: str, max_bytes: u64) -> str {
+    if s.len() <= max_bytes { return s.clone() }
+    let end = max_bytes
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1
+    }
+    s[0..end].clone()
+}
+
+fn strip_tag_blocks(text: str, tag: str) -> str {
+    let open = "<${tag}"
+    let close = "</${tag}>"
+    let current = text.clone()
+    let search_from: u64 = 0
+    loop {
+        let lower = std.text.ascii_lower_str(current)
+        let open_rel = match try lower.find_from(open, search_from) {
+            .Ok(v) => v,
+            .Err(_) => return current,
+        }
+        let after_open = open_rel + open.len()
+        let gt_rel = match try lower.find_from(">", after_open) {
+            .Ok(v) => v,
+            .Err(_) => return current,
+        }
+        let body_start = gt_rel + 1
+        let close_rel = match try lower.find_from(close, body_start) {
+            .Ok(v) => v,
+            .Err(_) => return current[0..open_rel].clone(),
+        }
+        let end = close_rel + close.len()
+        if end > current.len() { return current[0..open_rel].clone() }
+        current = "${current[0..open_rel]}${current[end..current.len()]}"
+        search_from = open_rel
+    }
+}
+
+fn strip_markdown_context_pack(text: str) -> str {
+    let out: Vec<str> = []
+    let skipping = false
+    for line in text.lines() {
+        let t = line.trim()
+        if t.starts_with("# ") && t.contains("Context Pack") {
+            skipping = true
+            continue
+        }
+        if skipping {
+            if t.is_empty() {
+                skipping = false
+            }
+            continue
+        }
+        out.push(line.clone())
+    }
+    std.text.join(out, "\n")
+}
+
+/// Removes musememory-injected context blocks so captured text cannot re-ingest
+/// memory context recursively (context poisoning defense).
+pub fn strip_injected_context(text: str) -> str {
+    if text.is_empty() { return "" }
+    let a = strip_tag_blocks(text, "memory-context")
+    let b = strip_tag_blocks(a, "muse-memory")
+    let c = strip_tag_blocks(b, "context-pack")
+    let d = strip_tag_blocks(c, "system-instructions")
+    strip_markdown_context_pack(d).trim().clone()
+}
+
+// ── Durable unit extraction ─────────────────────────────────────────────────
+
+priv const EXPLICIT_MARKERS: [str; 17] = [
+    "root cause", "hard rule", "resolution", "workaround", "constraint",
+    "architecture", "preference", "operation", "discovery", "solution",
+    "decision", "outcome", "failure", "learned", "policy", "fix", "rule",
+]
+
+priv fn contains_any(hay: str, needles: [str]) -> bool {
+    for n in needles {
+        if hay.contains(n) { return true }
+    }
+    false
+}
+
+priv fn strip_speaker_prefix(s: str) -> str {
+    let lower = std.text.ascii_lower_str(s)
+    let roles: [str; 8] = ["assistant", "developer", "system", "human", "user", "agent", "client", "ai"]
+    for role in roles {
+        if lower.starts_with(role) {
+            let n = role.len()
+            if n < s.len() {
+                let sep = s.byte(n)
+                if sep == ':' || sep == '-' {
+                    let j = n + 1
+                    while j < s.len() && (s.byte(j) == ' ' || s.byte(j) == '\t') {
+                        j += 1
+                    }
+                    if j <= s.len() && s.is_char_boundary(j) {
+                        return s[j..s.len()].trim().clone()
+                    }
+                }
+            }
+        }
+    }
+    s.clone()
+}
+
+priv fn has_speaker_prefix(s: str) -> bool {
+    let lower = std.text.ascii_lower_str(s)
+    let roles: [str; 8] = ["assistant", "developer", "system", "human", "user", "agent", "client", "ai"]
+    for role in roles {
+        if lower.starts_with(role) {
+            let n = role.len()
+            if n < s.len() {
+                let sep = s.byte(n)
+                if sep == ':' || sep == '-' { return true }
+            }
+        }
+    }
+    false
+}
+
+priv fn strip_list_decoration(s: str) -> str {
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == ' ' || b == '\t' || b == '#' || b == '*' || b == '-' || b == '>' {
+            i += 1
+        } else {
+            break
+        }
+    }
+    if i <= s.len() && s.is_char_boundary(i) {
+        s[i..s.len()].trim().clone()
+    } else {
+        s.trim().clone()
+    }
+}
+
+priv fn explicit_marker_type(lower: str) -> str {
+    for marker in EXPLICIT_MARKERS {
+        if lower.starts_with(marker) {
+            return match marker {
+                "fix" | "solution" | "resolution" | "workaround" | "root cause" => "fix",
+                "failure" => "failure",
+                "decision" | "outcome" | "rule" | "policy" => "decision",
+                "architecture" => "architecture",
+                "constraint" | "hard rule" => "constraint",
+                "operation" => "operation",
+                "preference" => "preference",
+                _ => "discovery",
+            }
+        }
+    }
+    ""
+}
+
+priv fn marker_payload(cleaned: str) -> Option<(str, str)> {
+    // cleaned has decoration removed. Match marker optionally wrapped in ** and
+    // followed by ':' or '-'.
+    let lower = std.text.ascii_lower_str(cleaned)
+    let marker_type = explicit_marker_type(lower)
+    if marker_type.is_empty() { return .None }
+    // Determine marker text length from lower prefix.
+    let marker_len: u64 = 0
+    for m in EXPLICIT_MARKERS {
+        if lower.starts_with(m) {
+            if m.len() > marker_len { marker_len = m.len() }
+            break
+        }
+    }
+    // Prefer the longest matching marker (handled by order above; "root cause" etc).
+    let i = marker_len
+    while i < cleaned.len() && cleaned.byte(i) == '*' {
+        i += 1
+    }
+    while i < cleaned.len() && (cleaned.byte(i) == ' ' || cleaned.byte(i) == '\t') {
+        i += 1
+    }
+    if i >= cleaned.len() { return .None }
+    let sep = cleaned.byte(i)
+    if sep != ':' && sep != '-' { return .None }
+    i += 1
+    while i < cleaned.len() && (cleaned.byte(i) == ' ' || cleaned.byte(i) == '\t') {
+        i += 1
+    }
+    if i > cleaned.len() || !cleaned.is_char_boundary(i) { return .None }
+    let rest = cleaned[i..cleaned.len()].trim().clone()
+    if rest.is_empty() {
+        return .None
+    }
+    .Some((marker_type, rest))
+}
+
+priv fn natural_insight_type(lower: str) -> str {
+    if contains_any(lower, ["fixed ", "fixed:", "resolved ", "patched ", "worked around ", "fix applied"]) {
+        return "fix"
+    }
+    if contains_any(lower, ["decided to ", "chose ", "selected ", "agreed to ", "decision is "]) {
+        return "decision"
+    }
+    if contains_any(lower, ["must always ", "must never ", "never commit", "you must never", "do not allow ", "hard rule", "constraint:"]) {
+        return "constraint"
+    }
+    if contains_any(lower, ["user prefers", "prefers using ", "prefers to "]) {
+        return "preference"
+    }
+    ""
+}
+
+fn unit_title_for(content: str, preferred: str) -> str {
+    let raw = if preferred.trim().is_empty() { content } else { preferred }
+    let first = match raw.lines().get_view(0) {
+        .Some(line) => line.trim(),
+        .None => raw.trim(),
+    }
+    let t = truncate_utf8(first, 80)
+    if t.trim().is_empty() { "Captured note" } else { t.trim().clone() }
+}
+
+/// Extracts durable candidate memories from free text using deterministic
+/// explicit markers (e.g. `Decision: ...`, `### Fix: ...`) and natural insight
+/// phrases, stripping injected context blocks first.
+pub fn extract_memory_units(text: str, source: str) -> Vec<MemoryUnit> {
+    let cleaned_all = strip_injected_context(text)
+    if cleaned_all.is_empty() { return [] }
+    let lines = cleaned_all.lines()
+    let out: Vec<MemoryUnit> = []
+    let i: u64 = 0
+    while i < lines.len() {
+        if out.len() >= 24 { break }
+        let trimmed = lines[i].trim()
+        i += 1
+        if trimmed.is_empty() { continue }
+        let spoken = strip_speaker_prefix(trimmed)
+        let decorated = strip_list_decoration(spoken)
+        if decorated.is_empty() { continue }
+        let lower = std.text.ascii_lower_str(decorated)
+
+        let marker_opt = marker_payload(decorated)
+        if marker_opt is .Some(mark) {
+            let (mem_type, rest) = mark
+            let content_start = decorated.clone()
+            let extra: Vec<str> = [content_start]
+            let collected: u64 = 0
+            while i < lines.len() && collected < 5 {
+                let next_raw = lines[i].trim()
+                if next_raw.is_empty() { break }
+                if has_speaker_prefix(next_raw) { break }
+                let next_spoken = strip_speaker_prefix(next_raw)
+                let next_dec = strip_list_decoration(next_spoken)
+                if next_dec.is_empty() { break }
+                let next_lower = std.text.ascii_lower_str(next_dec)
+                if !explicit_marker_type(next_lower).is_empty() && marker_payload(next_dec) is .Some(_) {
+                    break
+                }
+                let next_natural = natural_insight_type(next_lower)
+                if !next_natural.is_empty() { break }
+                extra.push(next_dec)
+                collected += 1
+                i += 1
+            }
+            let content = truncate_utf8(std.text.join(extra, "\n"), 4000)
+            if content.len() >= 8 {
+                out.push(MemoryUnit {
+                    title: unit_title_for(content, rest),
+                    content,
+                    mem_type,
+                    tags: "auto-capture,${source}".clone(),
+                })
+            }
+            continue
+        }
+
+        let natural_type = natural_insight_type(lower)
+        if !natural_type.is_empty() && decorated.len() >= 12 {
+            let content = truncate_utf8(decorated, 4000)
+            out.push(MemoryUnit {
+                title: unit_title_for(content, ""),
+                content,
+                mem_type: natural_type,
+                tags: "auto-capture,${source}".clone(),
+            })
+        }
+    }
+    out
+}
+
+// ── JSON text extraction ─────────────────────────────────────────────────────
+
+pub const TEXT_JSON_KEYS: [str; 20] = [
+    "prompt", "user_prompt", "userPrompt", "message", "messages", "text",
+    "content", "tool_response", "toolResponse", "tool_output", "output",
+    "result", "response", "last_assistant_message", "lastAssistantMessage",
+    "assistant_message", "assistant_response", "summary", "payload", "data",
+]
+
+pub const TRANSCRIPT_JSON_KEYS: [str; 17] = [
+    "content", "thinking", "message", "text", "path", "payload", "data",
+    "output", "result", "tool_calls", "arguments", "last_assistant_message",
+    "prompt", "user_prompt", "summary", "body", "parts",
+]
+
+priv fn collect_known_strings(
+    value: view std.json.Value,
+    mut out: Vec<str>,
+    keys: [str],
+    depth: u64,
+) {
+    if depth > 8 { return }
+    if value.is_str() {
+        if value.as_str() is .Some(s) {
+            if !s.trim().is_empty() { out.push(s) }
+        }
+        return
+    }
+    if value.is_array() {
+        let i: u64 = 0
+        while i < value.len() {
+            if value.at_view(i) is .Some(item) {
+                collect_known_strings(item, mut out, keys, depth + 1)
+            }
+            i += 1
+        }
+        return
+    }
+    if value.is_object() {
+        for key in keys {
+            if value.get_view(key) is .Some(child) {
+                collect_known_strings(child, mut out, keys, depth + 1)
+            }
+        }
+    }
+}
+
+pub fn json_value_string_field(value: view std.json.Value, key: str) -> Option<str> {
+    if value.is_object() {
+        if value.get_view(key) is .Some(child) {
+            return child.as_str()
+        }
+    }
+    .None
+}
+
+pub fn json_value_first_workspace(value: view std.json.Value) -> Option<str> {
+    if value.is_object() {
+        if value.get_view("workspace_roots") is .Some(roots) {
+            if roots.is_array() && roots.len() > 0 {
+                if roots.at_view(0) is .Some(first) {
+                    return first.as_str()
+                }
+            }
+        }
+    }
+    .None
+}
+
+pub fn collect_payload_texts(value: view std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    if value.is_str() {
+        if value.as_str() is .Some(s) {
+            if !s.trim().is_empty() { out.push(s) }
+        }
+        return out
+    }
+    collect_known_strings(value, mut out, TEXT_JSON_KEYS, 0)
+    out
+}
+
+pub fn collect_transcript_texts(value: view std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    collect_known_strings(value, mut out, TRANSCRIPT_JSON_KEYS, 0)
+    out
+}
+
+/// Parses a JSONL transcript (Claude Code, Codex, Gemini, OpenCode export,
+/// generic JSONL) or a plain text transcript into a single text stream.
+pub fn transcript_raw_to_text(raw: str) -> str {
+    if raw.trim().is_empty() { return "" }
+    let blocks: Vec<str> = []
+    let total: u64 = 0
+    for line in raw.lines() {
+        let trimmed = line.trim()
+        if trimmed.is_empty() { continue }
+        let added = false
+        if trimmed.starts_with("{") || trimmed.starts_with("[") {
+            match try std.json.Value.parse(trimmed) {
+                .Ok(v) => {
+                    let texts = collect_transcript_texts(v)
+                    for t in texts {
+                        if total >= 400_000 { break }
+                        total += t.len()
+                        blocks.push(t.clone())
+                        added = true
+                    }
+                }
+                .Err(_) => {}
+            }
+        }
+        if !added {
+            if total >= 400_000 { break }
+            total += trimmed.len()
+            blocks.push(trimmed.clone())
+        }
+    }
+    std.text.join(blocks, "\n\n")
+}
+
+// ── Capture execution ───────────────────────────────────────────────────────
+
+fn unit_project_label(project_root: str, mem_dir: str) -> str {
+    project_label(StoreLocation { root: project_root.clone(), mem_dir: mem_dir.clone() })
+}
+
+fn duplicate_session_id(v: Option<view str>) -> Option<str> {
+    match v {
+        .Some(s) => .Some(s.to_owned()),
+        .None => .None,
+    }
+}
+
+/// Captures extracted units through the shared MCP capture writer with
+/// Vibeguard scanning and content-hash dedup. Never panics; errors are counted.
+pub fn capture_memory_units(
+    mem_dir: str,
+    project_root: str,
+    units: Vec<MemoryUnit>,
+    session_id: Option<str>,
+) -> CaptureSummary
+    needs { std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys }
+{
+    let summary = CaptureSummary { captured: 0, duplicates: 0, blocked: 0, skipped: 0, errors: 0 }
+    if units.is_empty() { return summary }
+    for unit in units {
+        if muse.security.has_secret("${unit.title}\n${unit.content}") {
+            summary.blocked += 1
+            continue
+        }
+        let res = muse.mcp.capture_dedup(
+            mem_dir,
+            unit.title,
+            unit.content,
+            unit.mem_type,
+            unit_project_label(project_root, mem_dir),
+            unit.tags,
+            duplicate_session_id(session_id.view_of()),
+        )
+        let text = match res.content.get_view(0) {
+            .Some(mcp.Content.Text { text }) => text.clone(),
+            _ => "",
+        }
+        if res.is_error() {
+            summary.errors += 1
+        } else if text.contains("Deduplicated") {
+            summary.duplicates += 1
+        } else {
+            summary.captured += 1
+        }
+    }
+    summary
+}
+
+pub fn audit_event(mem_dir: str, event: str, detail: str) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    let secs = std.sys.Clock.wall().ns / 1_000_000_000
+    let stamp = "ts_${secs}"
+    muse.storage.log_audit_event(mem_dir, event, detail, stamp) catch {
+        std.sys.IoError { .. } => return false,
+        std.Malformed { .. } => return false,
+    }
+    true
+}

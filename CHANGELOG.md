@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Universal auto-capture without `AGENTS.md` (`blood/packages/cli/{hooks,harvest,capture,json_raw}.blood`, `blood/packages/mcp/dispatch.blood`, `blood/packages/storage/store.blood`):** Added the fail-open `musememory hooks run` runner (JSON stdin/`--payload`, nearest `.memory`/`.musememory`/`.muse-memory` store resolution, deterministic marker and natural-insight unit extraction, `transcript_path` parsing, injected-context stripping, Vibeguard secret blocking, content-hash dedup, and audit counts), ADR-006 merge-only `hooks install|uninstall|status` for project/global `.agents/hooks.json` plus explicit `--harness` targets (Claude Code, Codex, Gemini, Cursor) and the OpenCode/T3 Code plugin bridge (`--harness opencode` writes a fail-open v1/v2 plugin that spawns `harvest` on session completion/failure/interrupt/idle and reads OpenCode SQLite sessions read-only), and incremental `musememory harvest` for JSONL/text transcripts and OpenCode SQLite sessions with a hash+mtime ledger in `.memory/harvested-transcripts.json`. Automatic capture paths use the shared capture writer with content-hash idempotency and keep candidate memories; manual MCP `memory_capture` behavior is unchanged. Covered by Blood tests for unit extraction, raw JSON merge, store resolution, fail-open/secret/dedup behavior, installer idempotence and user-config preservation, transcript ledger, OpenCode SQLite fixtures, and generated plugin spawn.
+
+### Changed
+- **Auto-capture documentation truth pass:** replaced stale "Pure Blood does not install harness lifecycle hooks" claims in README, agent reference, user guide, concepts, roadmap, and Blood README with the opt-in hooks/harvest contract, ADR-006 resolution rules, OpenCode plugin bridge, and an explicit per-harness capability boundary.
+
 ## [4.1.1] - 2027-01-02
 
 ### Added

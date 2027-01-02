@@ -23,6 +23,10 @@ Shipped and verified:
 - Archived superseded TypeScript launch, architecture, evidence, and security notes under `docs/archive/`.
 - Added a CI job for Blood check, lint, tests, SSG build, and a Chromium/axe browser gate under `/musememory/`. The old Astro release gate is gone.
 
+## Unreleased on `main`
+
+- Universal auto-capture without `AGENTS.md`: fail-open `musememory hooks run`, ADR-006 merge-only `hooks install|uninstall|status` for generic `.agents/hooks.json` plus explicit Claude/Codex/Gemini/Cursor/OpenCode targets, an OpenCode/T3 plugin bridge that harvests SQLite sessions, and incremental `musememory harvest` for transcript files and OpenCode sessions with a hash+mtime ledger. No daemon, no model calls, no store creation, Vibeguard secret blocking, and content-hash dedup.
+
 ## Next
 
 ### P2: Decide the legacy TypeScript/Bun boundary
@@ -47,7 +51,6 @@ Before removal:
 
 - No resident daemon, account, hosted memory service, or default network call.
 - No reliance on a cloud embedding provider for core recall.
-- No automatic harness hook pack in the Blood binary until a supported host contract and tests exist.
 - No silent migration that deletes legacy data. Rollback stays available.
 
 ## How work moves
