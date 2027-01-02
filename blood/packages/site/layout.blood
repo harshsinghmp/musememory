@@ -6,7 +6,7 @@ pub const BASE_PATH: str = "/musememory"
 /// Canonical product facts rendered by the static site (zero hand-edited marketing drift).
 @derive(Eq, Show)
 pub struct SiteClaims {
-    pub version: str = "4.1.1"
+    pub version: str = "4.2.0"
     pub blood_version: str = "0.0.30"
     pub mcp_tools: u64 = 12
     pub mcp_profiles: u64 = 3

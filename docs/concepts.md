@@ -1,6 +1,6 @@
 # Core Concepts
 
-> A conceptual map of **musememory `v4.1.1` Pure Blood**: what it stores, how recall works, where trust gates sit, and how hot facts differ from ordinary memories.
+> A conceptual map of **musememory `v4.2.0` Pure Blood**: what it stores, how recall works, where trust gates sit, and how hot facts differ from ordinary memories.
 >
 > For exact commands and failure semantics see [`agent-reference.md`](./agent-reference.md). For the rewrite history and receipts see [`../blood/README.md`](../blood/README.md).
 

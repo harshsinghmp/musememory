@@ -1,7 +1,7 @@
 # Studio Observability and Operations
 
 > **Audience:** operators running musememory locally or on a team host.
-> The current **`v4.1.1` Pure Blood** binary has **zero background daemons**. This page documents the observability surface that actually ships.
+> The current **`v4.2.0` Pure Blood** binary has **zero background daemons**. This page documents the observability surface that actually ships.
 
 ---
 
@@ -14,7 +14,7 @@ There is no `memory daemon` command in the `v4.x` Pure Blood CLI. The product ru
 - `musememory studio` runs a foreground Studio HTTP server with the dashboard, API, SSE, and Streamable HTTP MCP. Stop the process and it is gone.
 - `musememory site build` writes the static site once and exits.
 
-There is no daemon or SSE hub command in the `v4.1.1` binary surface. If you need real-time notifications on a team host, run Studio in the foreground under your process supervisor and connect clients to its SSE endpoint.
+There is no daemon or SSE hub command in the `v4.2.0` binary surface. If you need real-time notifications on a team host, run Studio in the foreground under your process supervisor and connect clients to its SSE endpoint.
 
 ## 2. Studio observability
 

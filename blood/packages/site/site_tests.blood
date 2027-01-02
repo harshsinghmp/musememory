@@ -17,7 +17,7 @@ test "site: single page renders the dark blood editorial landing with anchors an
     assert idx.contains("migrates a legacy store")
     assert idx.contains("Vibeguard blocked write")
     assert idx.contains("local-first memory for AI coding agents")
-    assert !idx.contains("v4.1.1")
+    assert !idx.contains("v4.2.0")
     assert !idx.contains("lean MCP tools,")
     assert !idx.contains("12 lean")
     assert idx.contains("href=\"/musememory/llms.txt\"")
