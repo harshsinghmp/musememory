@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Release workflow OpenCode plugin test (`blood-release.yml`):** install `bun` via `oven-sh/setup-bun` before running `blood test` in the release build matrix so `autocapture_tests.blood` can execute the generated OpenCode JS plugin test on all three release platforms.
+
 ## [4.2.0] - 2027-01-02
 
 ### Added
