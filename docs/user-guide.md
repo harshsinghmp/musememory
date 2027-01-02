@@ -25,32 +25,39 @@ Pasting a growing rules file into every prompt does not fix it. The file gets lo
 ## Install and connect
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh | sh
+# Direct download (run from anywhere; installs ~/.local/bin/musememory + memory symlink)
+curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh -o /tmp/musememory-install.sh
+sh /tmp/musememory-install.sh
 musememory doctor
 musememory --version
+
+# Or clone and run inside the clone:
+# git clone https://github.com/harshsinghmp/musememory.git && cd musememory && sh blood/install.sh
 ```
 
-The installer places `musememory` and a `memory` symlink in `~/.local/bin` by default. `musememory --version` prints:
+The installer places `musememory` and a `memory` symlink in `~/.local/bin` by default; `--dir <bin-dir>` changes the binary install directory (not the project store). `musememory --version` prints:
 
 ```text
 musememory v4.1.1 (blood 0.0.30, schema v1/1001, 12 lean tools, 3 profiles)
 ```
 
-Find your agent ID and print the MCP config entry:
+Initialize the project store once (idempotent; never overwrites `CURRENT.md`):
+
+```bash
+musememory init --dir .
+```
+
+Find your agent ID and print the MCP config entry, or let `connect --auto` detect installed harnesses and merge-wire MCP and supported hooks automatically:
 
 ```bash
 musememory connect --list
 musememory connect claude-code --profile core
-```
-
-Paste the printed `mcpServers` block into your agent's config, or let `connect --auto` detect installed harnesses and merge-wire MCP and capture hooks automatically:
-
-```bash
 musememory connect --auto --with-hooks --dir .
-musememory connect --auto --dir . --dry-run --json
+musememory connect --auto --only claude-code,cursor,opencode --with-hooks --dir .
+musememory connect --auto --status --dir . --json
 ```
 
-The installer can run this wiring after installation when you explicitly opt in: `sh blood/install.sh --auto-wire` (or `MUSEMEMORY_AUTO_WIRE=1`). `connect --auto` writes MCP entries only into harness configs whose directories already exist, preserves user settings, and reports `unchanged` on reruns. MCP wiring makes the memory tools available to the agent; it does not by itself observe chat turns. True automatic capture comes from the installed lifecycle hooks/OpenCode plugin, `musememory ingest` calls from an IDE/bot extension, or transcript harvesting. Use `readonly` for review-only agents, `core` for normal coding work, and `full` only when destructive operations are intended.
+The installer can run wiring after installation when you explicitly opt in: `sh blood/install.sh --auto-wire`, `sh blood/install.sh --wire claude-code,cursor`, or `MUSEMEMORY_AUTO_WIRE=1` / `MUSEMEMORY_WIRE`. Run it from your project directory (or wire explicitly afterwards) because `${PWD}` is the wiring target. Plain install is non-mutating for harness configs. `connect --auto` only targets tools detected by an existing config dir/file or an executable on `PATH`, preserves user settings, and reports `wired`/`unwired`/`unchanged`. JSON, YAML (Aider, Goose, Hermes), and TOML (Reasonix) configs are merge-only. `--uninstall` or `--disconnect` removes only musememory-owned MCP entries; add `--with-hooks` to also remove managed hooks/plugin. See [`install.md`](./install.md) and the [`harness capability matrix`](./harness-capability-matrix.md) for the exact per-tool boundaries. MCP wiring makes the memory tools available to the agent; it does not by itself observe chat turns. True automatic capture comes from the installed lifecycle hooks/Cline scripts/OpenCode plugin, `musememory ingest` calls from an IDE/bot extension, or transcript harvesting. Use `readonly` for review-only agents, `core` for normal coding work, and `full` only when destructive operations are intended.
 
 ## The three-step loop
 
@@ -161,20 +168,22 @@ musememory hooks install --harness claude      # ~/.claude/settings.json
 musememory hooks install --harness codex       # ~/.codex/hooks.json
 musememory hooks install --harness gemini      # ~/.gemini/settings.json
 musememory hooks install --harness cursor      # ~/.cursor/hooks.json
+musememory hooks install --harness cline       # .clinerules/hooks/* or ~/Documents/Cline/Hooks/*
 musememory hooks install --harness opencode    # ~/.config/opencode/plugins/musememory.js
 ```
 
-Installers merge only musememory-owned entries, preserve your existing hooks and unknown settings keys, are idempotent, and support `--dry-run`. `--settings <path>` targets any other command-hook JSON config. The OpenCode/T3 Code installer writes a fail-open v1/v2 plugin that spawns `musememory harvest --source opencode --session <id> --json` when a session succeeds, fails, is interrupted, or goes idle. The CLI reads OpenCode's SQLite database read-only and resolves the store from the session's project directory.
+Installers merge only musememory-owned entries, preserve your existing hooks and unknown settings keys, are idempotent, and support `--dry-run`. `--settings <path>` targets any other command-hook JSON config. Cline's installer writes executable scripts for its nine lifecycle events (`TaskStart`, `TaskResume`, `TaskCancel`, `TaskComplete`, `PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `Notification`, `PreCompact`) that call `musememory hooks run --event <Event> --harness cline`; uninstall removes only managed scripts and refuses to overwrite user hooks. The OpenCode/T3 Code installer writes a fail-open v1/v2 plugin that spawns `musememory harvest --source opencode --session <id> --json` when a session succeeds, fails, is interrupted, or goes idle. The CLI reads OpenCode's SQLite database read-only and resolves the store from the session's project directory.
 
-On-demand and incremental harvesting is available for transcripts and OpenCode sessions:
+On-demand and incremental harvesting is available for transcripts, OpenCode sessions, Cursor SQLite/JSONL, Gemini whole-file JSON, Cline task history, Codex metadata, and Copilot/Pi sessions:
 
 ```bash
 musememory harvest --dir . --file ./session.jsonl --json
 musememory harvest --dir . --source opencode --session ses_abc --json
-musememory harvest --dir . --source opencode --dry-run
+musememory harvest --dir . --source cursor --json
+musememory harvest --dir . --source gemini --dry-run
 ```
 
-`harvest` parses JSONL and plain-text transcripts, records file hash+mtime (and OpenCode session) watermarks in `.memory/harvested-transcripts.json`, skips unchanged inputs on reruns, and keeps `--force` idempotent through content-hash dedup.
+`harvest` parses whole-file JSON/JSON arrays, JSONL, and plain-text transcripts (plus read-only OpenCode/Cursor SQLite), records file hash+mtime (and session) watermarks in `.memory/harvested-transcripts.json`, skips unchanged inputs on reruns, keeps `--force` idempotent through content-hash dedup, and writes unified session summaries to `.memory/sessions.json`.
 
 For IDEs, bots, or custom agents that can call a command but have no hook pack, use the canonical project/session ingestion API:
 
@@ -183,7 +192,7 @@ printf '%s\n' '{"cwd":"'"$PWD"'","session_id":"abc","harness":"my-bot","agent":"
   | musememory ingest --json
 ```
 
-`ingest` accepts `--payload` or `--file` too, tags candidates with harness/agent provenance, records the session id, deduplicates content across harnesses, and stores a per-session watermark in `.memory/ingested-sessions.json`. Aider, Cline, Copilot CLI, Pi, and terminal-only agents have no native hook installer in this release and are covered by transcript harvesting, `ingest` wiring from their extension/bot, or an explicit `--settings` JSON hook config when the host supports command hooks.
+`ingest` accepts `--payload` or `--file` too, tags candidates with harness/agent provenance, records the session id, deduplicates content across harnesses, and writes the unified `.memory/sessions.json` ledger (inspect with `musememory sessions list --dir . --json`). Adapters for VS Code/Cursor/JetBrains extensions, bots, webhooks, custom CLIs, and ADE runners can follow the dependency-free snippets in [`ingest-adapter-contract.md`](./ingest-adapter-contract.md). Aider, Goose, Hermes, and Reasonix receive merge-only MCP wiring; Aider also has transcript harvest. Copilot/Pi sessions are harvested from their session paths/metadata. Hosts with no hooks, extensions, or logs must call `ingest`/MCP or run `harvest` manually or from their own scheduler; no daemon or service file is installed — see [zero-daemon edge cases](./harness-capability-matrix.md#zero-daemon-edge-cases).
 
 ## Recall behavior
 
@@ -191,6 +200,7 @@ printf '%s\n' '{"cwd":"'"$PWD"'","session_id":"abc","harness":"my-bot","agent":"
 - If no kept FTS hit remains, recall falls back to case-insensitive substring matching. A partial word such as `migr` matches `migration`.
 - Multi-word queries also fall back when every term appears somewhere in the title or content.
 - Structured output reports `mode: "fts"` or `mode: "substring"`.
+- `memory_context(action="search"|"recall"|"ranked")` accepts optional `session_id` and `harness` filters; filters apply in SQL to FTS5, substring, and vector paths, and unfiltered vector fallback is skipped while filtered.
 - Tombstoned rows stay hidden in both paths.
 - Capturing a duplicate title is allowed. The response includes `sameTitleAs` and a hint naming the older active memory in the same project so the agent can supersede or correct it.
 

@@ -607,10 +607,13 @@ test "ingest: canonical project/session API records provenance, ledger, and cros
                     let tags = ac_memory_tags(project.clone())
                     assert tags.contains("harness:cline")
                     assert tags.contains("agent:claude-4")
-                    let ledger_path = std.path.join(mem_dir, "ingested-sessions.json")
+                    let ledger_path = std.path.join(mem_dir, "sessions.json")
                     let ledger1 = std.sys.Fs.read_text(ledger_path.clone())?
                     assert ledger1.contains("session:ses_ing")
                     assert ledger1.contains("\"harness\":\"cline\"")
+                    assert ledger1.contains("\"lastEvent\"")
+                    assert ledger1.contains("\"units\":1")
+                    assert ledger1.contains("\"captured\":1")
 
                     // Same session+content is skipped by the session ledger.
                     let (c2, o2) = run_ingest_command(iargs)

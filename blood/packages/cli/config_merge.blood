@@ -1,0 +1,168 @@
+namespace muse.cli
+
+/// Marker comment that lets merge-only YAML/TOML wiring remove or replace only
+/// musememory-owned blocks while preserving every user line verbatim.
+pub const CONFIG_MARKER: str = "# musememory-managed"
+
+pub fn cm_lines(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in text.lines() {
+        out.push(line.clone())
+    }
+    out
+}
+
+pub fn cm_leading_spaces(line: str) -> u64 {
+    let i: u64 = 0
+    while i < line.len() && line.byte(i) == ' ' {
+        i += 1
+    }
+    i
+}
+
+/// Removes a YAML managed block: the marker, its entry header, and all
+/// indented children until the next sibling/top-level line.
+pub fn yaml_remove_managed(text: str) -> (str, bool) {
+    let lines = cm_lines(text)
+    let out: Vec<str> = []
+    let removed = false
+    let i: u64 = 0
+    while i < lines.len() {
+        if lines[i].trim() == CONFIG_MARKER {
+            removed = true
+            let marker_indent = cm_leading_spaces(lines[i])
+            i += 1
+            if i < lines.len() && !lines[i].trim().is_empty() && cm_leading_spaces(lines[i]) >= marker_indent {
+                let entry_indent = cm_leading_spaces(lines[i])
+                i += 1
+                while i < lines.len() {
+                    let t = lines[i].trim()
+                    if t.is_empty() { break }
+                    if cm_leading_spaces(lines[i]) <= entry_indent { break }
+                    i += 1
+                }
+            }
+            if i < lines.len() && lines[i].trim().is_empty() { i += 1 }
+            continue
+        }
+        out.push(lines[i].clone())
+        i += 1
+    }
+    (std.text.join(out, "\n"), removed)
+}
+
+/// Merge-only YAML insertion under a top-level mapping/list key. The `block`
+/// contains indented child lines (including the marker comment). Existing
+/// content is preserved; an inline empty `{}`/`[]` value is expanded in place.
+pub fn yaml_merge_under_key(text: str, top_key: str, block: str) -> Option<str> {
+    if text.contains(block) { return .Some(text.clone()) }
+    let base_res = if text.contains(CONFIG_MARKER) {
+        yaml_remove_managed(text)
+    } else {
+        (text.clone(), false)
+    }
+    let base = base_res.0
+    let lines = cm_lines(base)
+    let block_lines = cm_lines(block)
+    let key_prefix = "${top_key}:"
+    let found = false
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < lines.len() {
+        if !found && cm_leading_spaces(lines[i]) == 0 && lines[i].trim().starts_with(key_prefix) {
+            found = true
+            let line = lines[i].clone()
+            let colon = match try line.find(":") {
+                .Ok(p) => p,
+                .Err(_) => line.len(),
+            }
+            let rest_raw = if colon < line.len() { line[colon + 1..line.len()].trim().clone() } else { "" }
+            let rest = if rest_raw.starts_with("#") { "" } else { rest_raw.trim() }
+            if rest == "{}" || rest == "[]" {
+                out.push("${top_key}:".clone())
+            } else if !rest.is_empty() {
+                return .None
+            } else {
+                out.push(line)
+            }
+            i += 1
+            // Copy the existing block body, inserting ours just before the next
+            // top-level key. Comments at column 0 stay with the next section.
+            let body_start = i
+            let body_end = i
+            while body_end < lines.len() {
+                let t = lines[body_end].trim()
+                if !t.is_empty() && cm_leading_spaces(lines[body_end]) == 0 {
+                    break
+                }
+                body_end += 1
+            }
+            let b = body_start
+            while b < body_end {
+                out.push(lines[b].clone())
+                b += 1
+            }
+            for bi in 0..block_lines.len() {
+                out.push(block_lines[bi].clone())
+            }
+            i = body_end
+            continue
+        }
+        out.push(lines[i].clone())
+        i += 1
+    }
+    if !found {
+        if !out.is_empty() && !out[out.len() - 1].trim().is_empty() {
+            out.push("")
+        }
+        out.push("${top_key}:".clone())
+        for bl in block_lines {
+            out.push(bl.clone())
+        }
+    }
+    .Some(std.text.join(out, "\n"))
+}
+
+/// Removes a managed TOML `[[plugins]]` block (marker + header + key/value
+/// lines) without touching other sections.
+pub fn toml_remove_managed(text: str) -> (str, bool) {
+    let lines = cm_lines(text)
+    let out: Vec<str> = []
+    let removed = false
+    let i: u64 = 0
+    while i < lines.len() {
+        if lines[i].trim() == CONFIG_MARKER {
+            removed = true
+            i += 1
+            if i < lines.len() && lines[i].trim().starts_with("[") {
+                i += 1
+                while i < lines.len() {
+                    let t = lines[i].trim()
+                    if t.is_empty() || t.starts_with("[") || t.starts_with("#") { break }
+                    i += 1
+                }
+            }
+            if i < lines.len() && lines[i].trim().is_empty() { i += 1 }
+            continue
+        }
+        out.push(lines[i].clone())
+        i += 1
+    }
+    (std.text.join(out, "\n"), removed)
+}
+
+/// Merge-only TOML managed-block upsert.
+pub fn toml_merge_block(text: str, block: str) -> Option<str> {
+    if text.contains(block) { return .Some(text.clone()) }
+    let base_res = if text.contains(CONFIG_MARKER) {
+        toml_remove_managed(text)
+    } else {
+        (text.clone(), false)
+    }
+    let base = base_res.0.trim_end()
+    if base.is_empty() {
+        .Some(block.clone())
+    } else {
+        .Some("${base}\n\n${block}".clone())
+    }
+}

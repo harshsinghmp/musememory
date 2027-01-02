@@ -38,21 +38,60 @@ Pasting rules into every prompt does not scale. A cloud memory service adds an a
 
 No Node, Bun, npm, or repo clone required. Release binaries link the system OpenSSL 3 `libcrypto` library (plus standard system libraries such as `libc`, `libm`, `libz`, and `libzstd` on Linux):
 
+**Direct download (run from anywhere; installs `musememory` + `memory` symlink into `~/.local/bin`):**
+
 ```bash
-curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh \
+  -o /tmp/musememory-install.sh
+sh /tmp/musememory-install.sh
 musememory doctor
 ```
 
+**Or clone and run from the clone:**
+
+```bash
+git clone https://github.com/harshsinghmp/musememory.git
+cd musememory
+sh blood/install.sh --dry-run   # inspect target paths, asset/checksum URLs
+sh blood/install.sh
+```
+
+Plain install only places the binary and symlink (explicit opt-in is required for agent config wiring): `--auto-wire` wires detected harnesses for `${PWD}`, `--wire <csv>` wires selected ones, `MUSEMEMORY_AUTO_WIRE=1` is the env equivalent, `--dir <bin-dir>` selects the install directory, `--version <tag>` pins a release, and `--dry-run` writes nothing. Full guide: [docs/install.md](./docs/install.md).
+
 > **Released:** native binaries for Linux and macOS, Pure Blood SSG site, `playground.wasm`, `SHA256SUMS`, SBOMs, and keyless Cosign bundles are live on [GitHub Releases](https://github.com/harshsinghmp/musememory/releases/latest).
 
-Wire your coding agent with the generated MCP snippet:
+Wire your coding agent with the generated MCP snippet, or let `connect --auto` detect installed harnesses and merge-wire MCP + supported hooks:
 
 ```bash
 musememory connect --list
 musememory connect claude-code --profile core
+musememory init --dir .
+musememory connect --auto --with-hooks --dir .
+musememory connect --auto --status --dir . --json
 ```
 
-`connect` supports the majority of coding agents and prints the exact config entry. It does not require an account, API key, or background service.
+`connect` supports the majority of coding agents and prints the exact config entry. `connect --auto` only targets tools that exist (existing config dir/file or executable on `PATH`), preserves user settings, and reports `wired` / `unwired` without starting a daemon. Use `--only <csv>` to wire selected harnesses/tools/CLIs/bots/IDEs/ADEs, `--uninstall` or `--disconnect [--with-hooks]` to remove only musememory-owned entries, and [`docs/install.md`](./docs/install.md) for the complete flow. Capture channels are listed in [`docs/harness-capability-matrix.md`](./docs/harness-capability-matrix.md).
+
+## Give it to your agent
+
+Paste this into it. The binary, the store, the hooks and MCP all get set up.
+
+```text
+Set up musememory for me, the local-first memory engine for coding agents. Run:
+curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh -o /tmp/musememory-install.sh && sh /tmp/musememory-install.sh
+That installs the musememory command and the memory symlink into ~/.local/bin. Then run `musememory init --dir .` to create the project store, and `musememory connect --auto --with-hooks --dir .` to wire MCP and hooks into every harness you detect. To pick tools, add `--only claude-code,cursor,codex,opencode` (or any comma-separated ids you use). Check what is wired with `musememory connect --auto --status --json`, inspect captured sessions with `musememory sessions list --json`, and read docs/agent-reference.md before you start. Tell me what is connected and how to capture from my IDE, bot, or CLI if it has no hooks.
+```
+
+Or do it yourself, a line at a time (run the install line from anywhere; run the rest from your project root):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh -o /tmp/musememory-install.sh && sh /tmp/musememory-install.sh
+musememory init --dir .
+musememory connect --auto --with-hooks --dir .
+musememory connect --auto --status --dir . --json
+```
+
+Works with Claude Code, Cursor, Codex, Gemini CLI, OpenCode/T3 Code, Cline, Aider, Goose, Hermes, Reasonix, Pi, Copilot, Windsurf, Antigravity, Continue, OpenHands, Open Interpreter, Crush, Qwen Code, generic JSON agents, and any IDE/bot/CLI that can call `musememory ingest`. [How agents use it](./docs/agent-reference.md) · [Harness capability matrix](./docs/harness-capability-matrix.md).
 
 ### Legacy fallback (TypeScript/Bun)
 
@@ -157,7 +196,7 @@ For agents, the important calls are:
 - **Partial-word fallback:** when FTS5 finds no kept hit, `search`, `recall`, and `ranked` fall back to case-insensitive substring matching (single or multi-word). Tombstoned rows stay hidden in both paths.
 - **Separate flow and identity:** `CURRENT.md` holds project constraints and handoffs; `USER.md` holds personal preferences and style.
 - **Cited L0 hot cache:** pin small durable facts with validated `refs`, optional TTL, and explicit invalidation. `memory_context(action="session")` injects active constraints and hot facts at turn 1; `memory://hot` exposes them as a fenced resource, and Studio includes a Hot Cache tab.
-- **Automatic capture and MCP wiring:** `musememory connect --auto --with-hooks` detects installed harnesses, merge-wires MCP server configs, and installs fail-open hooks/OpenCode plugin where supported; `musememory ingest`, `hooks run`, and `harvest` capture session-scoped candidates into the one project store with harness/agent provenance, Vibeguard blocking, and cross-harness content-hash dedup.
+- **Automatic capture and MCP wiring:** `musememory connect --auto --with-hooks` detects installed harnesses by config dir/file or executable on `PATH`, merge-wires JSON/YAML/TOML MCP configs (including Aider, Goose, Hermes, Reasonix), and installs fail-open JSON hooks, Cline executable scripts, or the OpenCode plugin where supported; `--status`, `--uninstall`/`--disconnect [--with-hooks]`, `--only <csv>`, and `--init` cover lifecycle. `musememory init` creates the project store idempotently; `musememory ingest`, `hooks run`, and `harvest` share one `.memory/sessions.json` ledger and capture session-scoped candidates with harness/agent provenance, Vibeguard blocking, and cross-harness content-hash dedup. `musememory sessions [list|show]` summarizes captured sessions, and `memory_context(action="search"|"recall"|"ranked")` accepts `session_id` and `harness` filters.
 - **Explicit lifecycle:** `candidate`, `confirmed`, `superseded`, `stale`, `conflicted`, `rejected`, and `archived` (tombstone). The cognition package includes a bi-temporal validity helper; it is not exposed as a current MCP/CLI query flag.
 - **Knowledge tools:** compiled wiki index (`wiki/index.md`), entity and provenance tables, ADRs and playbooks stored as typed memories, and snapshot exports.
 - **Upgrade path:** the Pure Blood binary migrates legacy stores with `musememory upgrade` (backup, parity gate, rollback). The legacy importer belongs to the TypeScript/Bun package, not the native binary.
@@ -165,7 +204,7 @@ For agents, the important calls are:
 
 ### Context compaction
 
-`memory_state_read(action="compaction_check")` reports whether `CURRENT.md` has crossed the compaction threshold (16,384 bytes) and returns `{currentBytes, shouldCompact}`. It is a check, not an automatic hook. Pure Blood ships opt-in fail-open capture through `musememory hooks install|run`, `musememory ingest`, `musememory harvest`, and `musememory connect --auto --with-hooks` (see [the agent reference](./docs/agent-reference.md)); those capture durable session-scoped candidates and never create a store or block a session. They do not intercept host compaction, so after a host compacts or restarts a session, call `memory_context(action="session")` again to reload active constraints and cited hot facts.
+`memory_state_read(action="compaction_check")` reports whether `CURRENT.md` has crossed the compaction threshold (16,384 bytes) and returns `{currentBytes, shouldCompact}`. It is a check, not an automatic hook. Pure Blood ships opt-in fail-open capture through `musememory hooks install|run`, `musememory ingest`, `musememory harvest`, and `musememory connect --auto --with-hooks` (see [the agent reference](./docs/agent-reference.md)); those capture durable session-scoped candidates and never create a store or block a session. They do not intercept host compaction, so after a host compacts or restarts a session, call `memory_context(action="session")` again to reload active constraints and cited hot facts. Hosts with no hooks, extensions, or logs must call `ingest`/MCP or run `harvest` manually or from their own scheduler; no daemon or service file is installed. See [zero-daemon edge cases](./docs/harness-capability-matrix.md#zero-daemon-edge-cases).
 
 ---
 
@@ -235,6 +274,9 @@ The repository `Dockerfile` currently wraps the legacy TypeScript bundle. For th
 
 | Guide | What it covers |
 | :--- | :--- |
+| [Install & setup](./docs/install.md) | Direct curl and clone installs, `--auto-wire`/`--wire`, selected harness setup, init/status/uninstall |
+| [Harness capability matrix](./docs/harness-capability-matrix.md) | Exact MCP/hook/plugin/harvest/ingest coverage per harness + zero-daemon edge cases |
+| [Ingest adapter contract](./docs/ingest-adapter-contract.md) | Canonical payload and dependency-free snippets for extensions, bots, webhooks, CLIs, ADE runners |
 | [User guide](./docs/user-guide.md) | Session grounding, `CURRENT.md` coordination, hot facts, and post-fix capture |
 | [Core concepts](./docs/concepts.md) | Storage layout, lifecycle states, retrieval, trust gates, and hot cache |
 | [Team getting started](./docs/team-getting-started.md) | Single-host Studio/MCP HTTP, bearer auth, and POSIX ACLs |

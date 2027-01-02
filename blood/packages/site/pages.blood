@@ -30,10 +30,27 @@ pub fn render_index_page(claims: SiteClaims) -> str fails { html.Error } {
         <section class="hero">
           <h1>your coding agent <mark>forgets</mark>. <br />give it a <mark>local-first</mark> memory.</h1>
           <p>Every new chat starts blank. You repeat the same architecture rules, the agent undoes yesterday's fix, and context compaction wipes out the constraints you just explained. musememory is a persistent memory engine written in Blood that gives coding agents a local store they can read and write over MCP, with cited hot facts and no background daemon.</p>
-          <p class="hero-agent"><b>Tell your agent</b><span>Install musememory with <a href="#install">the command below</a> and read <a href="https://github.com/harshsinghmp/musememory/blob/main/docs/agent-reference.md">the agent reference</a>.</span></p>
-          <p class="hero-links"><a class="hero-start" href="#install">Install musememory</a><a href="#how">How it works</a><a href="#benchmarks">Benchmarks</a><a href="#questions">Questions</a><a href="$repo">GitHub</a></p>
+          <p class="hero-agent"><b>Tell your agent</b><span>Install musememory with <a href="#give-it-to-your-agent">the prompt below</a> or <a href="#install">the command</a> and read <a href="https://github.com/harshsinghmp/musememory/blob/main/docs/agent-reference.md">the agent reference</a>.</span></p>
+          <p class="hero-links"><a class="hero-start" href="#give-it-to-your-agent">Give it to your agent</a><a href="#how">How it works</a><a href="#benchmarks">Benchmarks</a><a href="#questions">Questions</a><a href="$repo">GitHub</a></p>
           <p class="hero-note">Native binary with no Node or Bun runtime. Cited hot facts, secret scanning, no background daemons, MIT licensed.</p>
           <p class="hero-note">Pre-release software: Blood is early pre-alpha. Keep a backup before migrating. Release binaries link the system OpenSSL 3 <code>libcrypto</code> library; run <code>musememory doctor --json</code> to inspect schema, ACL, and crypto status.</p>
+        </section>
+
+        <section class="give" id="give-it-to-your-agent" aria-labelledby="give-title">
+          <h2 id="give-title">Give it to your agent</h2>
+          <p class="give-sub">Paste this into it. The binary, the store, the hooks and MCP all get set up.</p>
+          <div class="give-prompt">
+            <p>Set up musememory for me, the local-first memory engine for coding agents. Run: curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh -o /tmp/musememory-install.sh &amp;&amp; sh /tmp/musememory-install.sh. That installs the musememory command and the memory symlink into ~/.local/bin. Then run <code>musememory init --dir .</code> to create the project store, and <code>musememory connect --auto --with-hooks --dir .</code> to wire MCP and hooks into every harness you detect. To pick tools, add <code>--only claude-code,cursor,codex,opencode</code> (or any comma-separated ids you use). Check what is wired with <code>musememory connect --auto --status --json</code>, inspect captured sessions with <code>musememory sessions list --json</code>, and read docs/agent-reference.md before you start. Tell me what is connected and how to capture from my IDE, bot, or CLI if it has no hooks.</p>
+            <button class="copy-btn" type="button" data-copy="Set up musememory for me, the local-first memory engine for coding agents. Run: curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh -o /tmp/musememory-install.sh &amp;&amp; sh /tmp/musememory-install.sh. That installs the musememory command and the memory symlink into ~/.local/bin. Then run musememory init --dir . to create the project store, and musememory connect --auto --with-hooks --dir . to wire MCP and hooks into every harness you detect. To pick tools, add --only claude-code,cursor,codex,opencode (or any comma-separated ids you use). Check what is wired with musememory connect --auto --status --json, inspect captured sessions with musememory sessions list --json, and read docs/agent-reference.md before you start. Tell me what is connected and how to capture from my IDE, bot, or CLI if it has no hooks.">Copy</button>
+          </div>
+          <p class="give-sub">Or do it yourself, a line at a time.</p>
+          <div class="give-cmds">
+            <div class="give-cmd"><code>curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh -o /tmp/musememory-install.sh &amp;&amp; sh /tmp/musememory-install.sh</code><button class="copy-btn" type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh -o /tmp/musememory-install.sh &amp;&amp; sh /tmp/musememory-install.sh">Copy</button></div>
+            <div class="give-cmd"><code>musememory init --dir .</code><button class="copy-btn" type="button" data-copy="musememory init --dir .">Copy</button></div>
+            <div class="give-cmd"><code>musememory connect --auto --with-hooks --dir .</code><button class="copy-btn" type="button" data-copy="musememory connect --auto --with-hooks --dir .">Copy</button></div>
+            <div class="give-cmd"><code>musememory connect --auto --status --dir . --json</code><button class="copy-btn" type="button" data-copy="musememory connect --auto --status --dir . --json">Copy</button></div>
+          </div>
+          <p class="give-works">Works with Claude Code, Cursor, Codex, Gemini CLI, OpenCode/T3 Code, Cline, Aider, Goose, Hermes, Reasonix, Pi, Copilot, Windsurf, Antigravity, Continue, OpenHands, Open Interpreter, Crush, Qwen Code, and any IDE/bot/CLI that can call <code>musememory ingest</code>. <a href="$repo/blob/main/docs/harness-capability-matrix.md">How agents use it</a></p>
         </section>
 
         <div class="demo" id="demo">
@@ -260,6 +277,7 @@ pub fn render_llms_txt(claims: SiteClaims) -> str {
     - Storage: local SQLite memory store with Markdown state files
     - Background daemons: none
     - Migration: musememory upgrade migrates a legacy store with backup, parity check, and rollback
+    - Agent setup: curl install -> musememory init --dir . -> musememory connect --auto --with-hooks --dir . (or --only <csv>) -> musememory connect --auto --status --dir . --json
 
     ## Routes
     - $base/ (single-page site: guide, benchmarks, installer, questions)
@@ -280,6 +298,12 @@ pub fn render_llms_full_txt(claims: SiteClaims) -> str {
     for id in site_agent_ids() {
         out.push_str("- $id\n")
     }
+    out.push_str("\n## Give It to Your Agent\n")
+    out.push_str("Paste this into your agent: Set up musememory with curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh -o /tmp/musememory-install.sh && sh /tmp/musememory-install.sh, then run musememory init --dir ., musememory connect --auto --with-hooks --dir . (or --only <csv>), and musememory connect --auto --status --dir . --json. Read docs/agent-reference.md and use musememory ingest when your host has no hooks.\n")
+    out.push_str("- Direct commands: curl install -> musememory init --dir . -> musememory connect --auto --with-hooks --dir . -> musememory connect --auto --status --dir . --json\n")
+    out.push_str("- Harness coverage: MCP JSON/YAML/TOML wiring, native JSON hooks, Cline executable hooks, OpenCode plugin, transcript/SQLite harvest, and the universal ingest adapter contract.\n")
+    out.push_str("- Uninstall: musememory connect --auto --uninstall --dir . (add --with-hooks to remove managed hooks/plugin; user config is preserved).\n")
+    out.push_str("- Zero-daemon edge cases: hosts without hooks/extensions/logs call ingest or MCP, or run harvest manually/scheduled; no daemon or service is installed.\n")
     out.push_str("\n## Hot Cache Contract\n")
     out.push_str("- cache_set requires refs that name a live memory ID or an explicit external anchor (doc:, file:, url:, session:, anchor:).\n")
     out.push_str("- memory://hot returns active L0 facts as fenced JSON; Studio exposes the same list in its Hot Cache tab.\n")

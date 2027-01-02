@@ -25,8 +25,10 @@ Shipped and verified:
 
 ## Unreleased on `main`
 
-- Universal auto-capture without `AGENTS.md`: fail-open `musememory hooks run`, ADR-006 merge-only `hooks install|uninstall|status` for generic `.agents/hooks.json` plus explicit Claude/Codex/Gemini/Cursor/OpenCode targets, an OpenCode/T3 plugin bridge that harvests SQLite sessions, and incremental `musememory harvest` for transcript files and OpenCode sessions with a hash+mtime ledger. No daemon, no model calls, no store creation, Vibeguard secret blocking, and content-hash dedup.
-- Canonical session ingestion and automatic MCP wiring: `musememory ingest` (project + session + harness/agent metadata, cross-harness dedup, `.memory/ingested-sessions.json` ledger), `musememory connect --auto [--with-hooks]` (detect installed harnesses; merge-wire MCP + hooks without overwriting user config), and `install.sh --auto-wire`. MCP exposes tools; automatic turn capture comes from hooks/plugin/ingest/harvest.
+- Universal auto-capture without `AGENTS.md`: fail-open `musememory hooks run`, ADR-006 merge-only `hooks install|uninstall|status` for generic `.agents/hooks.json`, explicit Claude/Codex/Gemini/Cursor targets, Cline executable hook scripts for its nine lifecycle events, and an OpenCode/T3 plugin bridge that harvests SQLite sessions. `musememory harvest` covers whole-file JSON/JSON arrays, JSONL, plain text, OpenCode/Cursor SQLite, Cline task history, Codex metadata, and Copilot/Pi session ids with hash+mtime idempotency. No daemon, no model calls, no store creation, Vibeguard secret blocking, and content-hash dedup.
+- Unified session ledger and retrieval filters: shared `.memory/sessions.json` written by `ingest`, `hooks run`, and `harvest`; `musememory sessions [list|show]`; `memory_context(action="search"|"recall"|"ranked")` accepts `session_id` and `harness` filters with SQL filtering on FTS5/substring/vector and no unfiltered vector fallback.
+- Canonical session ingestion and automatic MCP wiring: `musememory ingest` adapter contract for extensions/bots/webhooks/CLIs/ADE runners; `musememory init [--dir] [--json]`; `musememory connect --auto [--with-hooks] [--only <csv>] [--init] [--status] [--uninstall|--disconnect]` detects config dirs/files and executables on `PATH`, merge-wires JSON plus Aider/Goose/Hermes YAML and Reasonix TOML, installs hooks/Cline scripts/OpenCode plugin, and reports detected/wired/unwired harnesses in `doctor`. `blood/install.sh --auto-wire` / `--wire <csv>` / `MUSEMEMORY_AUTO_WIRE=1` are explicit opt-ins. See [`install.md`](./install.md), [`harness-capability-matrix.md`](./harness-capability-matrix.md), and [`ingest-adapter-contract.md`](./ingest-adapter-contract.md).
+- README and Pure Blood site “Give it to your agent” card with copyable prompt, direct commands, and harness matrix link.
 
 ## Next
 
@@ -45,7 +47,7 @@ Before removal:
 
 - Track Blood post-1.0 package registry, audited TLS/crypto status, and native Windows runner.
 - Keep the crypto backend on audited OpenSSL 3 `libcrypto` until upstream crypto is audited.
-- Add browser checks if the site gains interactive islands. Today it is a static single page with CSS-only tabs.
+- Add browser checks if the site gains interactive islands. Today it is a static single page with CSS-only tabs and a small copy-button script for the agent setup card.
 - Continue cross-UID POSIX ACL soak tests on current Blood releases; the most recent recorded cross-UID soak was on Blood `0.0.26`.
 
 ## Non-goals

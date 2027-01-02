@@ -1,0 +1,181 @@
+namespace muse.cli
+
+@derive(Eq, Show)
+pub struct InitOutcome {
+    pub ok: bool
+    pub status: str
+    pub dir: str
+    pub store: str
+    pub db: str
+    pub current: str
+    pub created_store: bool,
+    pub created_db: bool,
+    pub created_current: bool,
+    pub message: str,
+}
+
+priv fn init_abs(path: str) -> str needs { std.sys.Fs } {
+    match try std.sys.Fs.resolve(path) {
+        .Ok(p) => p,
+        .Err(_) => path.clone(),
+    }
+}
+
+priv fn init_path_is_dir(path: str) -> bool needs { std.sys.Fs } {
+    match try std.sys.Fs.stat(path) {
+        .Ok(st) => st.kind is .Dir,
+        .Err(_) => false,
+    }
+}
+
+priv fn init_path_exists(path: str) -> bool needs { std.sys.Fs } {
+    match try std.sys.Fs.exists(path) {
+        .Ok(b) => b,
+        .Err(_) => false,
+    }
+}
+
+pub fn init_outcome_json(o: InitOutcome) -> str {
+    "{\"status\":${std.json.encode(o.status)},\"dir\":${std.json.encode(o.dir)},\"store\":${std.json.encode(o.store)},\"db\":${std.json.encode(o.db)},\"current\":${std.json.encode(o.current)},\"createdStore\":${o.created_store},\"createdDb\":${o.created_db},\"createdCurrent\":${o.created_current},\"message\":${std.json.encode(o.message)}}"
+}
+
+pub fn init_outcome_text(o: InitOutcome) -> str {
+    "init: status=${o.status} dir=${o.dir} store=${o.store} db=${o.db} createdStore=${o.created_store} createdDb=${o.created_db} createdCurrent=${o.created_current}${if o.message.is_empty() { "" } else { " (${o.message})" }}"
+}
+
+/// Initializes a project store idempotently: creates the store directory, the
+/// Blood SQLite schema, and `CURRENT.md` only when each is missing. Existing
+/// files are never overwritten.
+pub fn init_project_at(start_dir: str) -> InitOutcome needs { std.sys.Fs } {
+    let start_raw = if start_dir.trim().is_empty() { "." } else { start_dir.trim() }
+    let start = init_abs(start_raw.clone())
+    let base = match try std.path.file_name(start.clone()) {
+        .Ok(n) => n,
+        .Err(_) => "",
+    }
+    let mem_dir = if is_store_dir_name(base.clone()) && init_path_is_dir(start.clone()) {
+        start.clone()
+    } else {
+        let chosen = std.path.join(start, ".memory")
+        for name in STORE_DIR_NAMES {
+            let candidate = std.path.join(start, name)
+            if init_path_is_dir(candidate) {
+                chosen = candidate
+                break
+            }
+        }
+        chosen
+    }
+    let root = if is_store_dir_name(base) {
+        match try std.path.parent(start.clone()) {
+            .Ok(p) => p,
+            .Err(_) => start.clone(),
+        }
+    } else {
+        start.clone()
+    }
+    let db_path = std.path.join(mem_dir.clone(), "memory.blood.db")
+    let current_path = std.path.join(mem_dir.clone(), "CURRENT.md")
+    let created_store = !init_path_is_dir(mem_dir.clone())
+    let created_db = !init_path_exists(db_path.clone())
+    let created_current = !init_path_exists(current_path.clone())
+
+    if created_store {
+        match try muse.security.ensure_shared_dir(mem_dir.clone()) {
+            .Ok(_) => {}
+            .Err(e) => {
+                return InitOutcome {
+                    ok: false,
+                    status: "error",
+                    dir: root,
+                    store: mem_dir,
+                    db: db_path,
+                    current: current_path,
+                    created_store: false,
+                    created_db: false,
+                    created_current: false,
+                    message: "could not create store directory: $e",
+                }
+            }
+        }
+    }
+    let db = muse.storage.open_native_rw_db(db_path.clone()) catch {
+        std.sys.IoError { .. } => return InitOutcome {
+            ok: false,
+            status: "error",
+            dir: root,
+            store: mem_dir,
+            db: db_path,
+            current: current_path,
+            created_store,
+            created_db: false,
+            created_current: false,
+            message: "could not initialize Blood schema (I/O error)",
+        },
+        be => return InitOutcome {
+            ok: false,
+            status: "error",
+            dir: root,
+            store: mem_dir,
+            db: db_path,
+            current: current_path,
+            created_store,
+            created_db: false,
+            created_current: false,
+            message: "could not initialize Blood schema: ${bsqlite.error_text(be)}",
+        },
+    }
+    db.close()
+    if created_current {
+        let seed = "# Active Context\n\n## Constraints\n\n## Open Loops\n\n## Handoff\n"
+        match try muse.security.write_shared_text(current_path.clone(), seed) {
+            .Ok(_) => {}
+            .Err(e) => {
+                return InitOutcome {
+                    ok: false,
+                    status: "error",
+                    dir: root,
+                    store: mem_dir,
+                    db: db_path,
+                    current: current_path,
+                    created_store,
+                    created_db,
+                    created_current: false,
+                    message: "could not write CURRENT.md: $e",
+                }
+            }
+        }
+    }
+    let changed = created_store || created_db || created_current
+    InitOutcome {
+        ok: true,
+        status: if changed { "initialized" } else { "unchanged" },
+        dir: root,
+        store: mem_dir,
+        db: db_path,
+        current: current_path,
+        created_store,
+        created_db,
+        created_current,
+        message: "",
+    }
+}
+
+/// CLI entry for `musememory init [--dir <path>] [--json]`.
+pub fn run_init_command(args: [str]) -> (u8, str) needs { std.sys.Fs, std.sys.Env } {
+    let as_json = hook_has_flag(args, "--json")
+    let dir_arg: Option<str> = match hook_flag(args, "--dir") {
+        .Some(v) => .Some(v),
+        .None => hook_flag(args, "--project"),
+    }
+    let start = match dir_arg {
+        .Some(d) => d,
+        .None => match try std.os.env("PWD") {
+            .Ok(v) => v,
+            .Err(_) => ".",
+        },
+    }
+    let outcome = init_project_at(start)
+    let out = if as_json { init_outcome_json(outcome.clone()) } else { init_outcome_text(outcome.clone()) }
+    (if outcome.ok { 0 } else { 1 }, out)
+}

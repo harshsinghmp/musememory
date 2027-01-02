@@ -197,11 +197,41 @@ pub fn upsert_embedding(mut db: bsqlite.Database, id: str, vec: [f64])
 }
 
 /// Brute-force pure-Blood cosine KNN search over `memory_embeddings`.
-pub fn search_embeddings_knn(mut db: bsqlite.Database, query_vec: [f64], limit: u64) -> Vec<(str, f64)>
+pub fn search_embeddings_knn_filtered(
+    mut db: bsqlite.Database,
+    query_vec: [f64],
+    limit: u64,
+    session_id: str,
+    harness: str,
+) -> Vec<(str, f64)>
     needs { std.sys.Fs }
     fails { bsqlite.Error }
 {
-    let rows = db.query("SELECT id, vector FROM memory_embeddings")?
+    let sql = """
+        SELECT e.id, e.vector
+        FROM memory_embeddings e
+        JOIN memories m ON m.id = e.id
+        WHERE m.deleted_at IS NULL
+        """
+    let params: Vec<bsqlite.OwnedVal> = []
+    let next: u64 = 1
+    let sid = session_id.trim()
+    if !sid.is_empty() {
+        sql.push("  AND m.session_id = ?$next\n")
+        params.push(bsqlite.OwnedVal.text(sid))
+        next += 1
+    }
+    let harness_tag = store_harness_tag(harness)
+    if !harness_tag.is_empty() {
+        sql.push("  AND instr(',' || m.tags || ',', ',' || ?$next || ',') > 0\n")
+        params.push(bsqlite.OwnedVal.text("harness:$harness_tag"))
+        next += 1
+    }
+    let rows = if params.is_empty() {
+        db.query("SELECT id, vector FROM memory_embeddings")?
+    } else {
+        db.query_params(sql, params)?
+    }
     let scored: Vec<(str, f64)> = []
     for i in 0..rows.len() {
         let id = row_str(rows, i, 0)
@@ -234,6 +264,13 @@ pub fn search_embeddings_knn(mut db: bsqlite.Database, query_vec: [f64], limit: 
     let top: Vec<(str, f64)> = []
     for i in 0..cap { top.push(scored[i].clone()) }
     top
+}
+
+pub fn search_embeddings_knn(mut db: bsqlite.Database, query_vec: [f64], limit: u64) -> Vec<(str, f64)>
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    search_embeddings_knn_filtered(mut db, query_vec, limit, "", "")?
 }
 
 /// Fixes `knowledge_statements` insertion (passes NOT NULL `memory_id` & `masked_excerpt`, lets SQLite assign INTEGER `id`).

@@ -236,8 +236,8 @@ pub fn build_catalog(profile: muse.core.Profile, mode: DescriptionMode) -> mcp.C
 
 /// Per-action parameter hints returned by `memory_verify(action="describe", ...)`.
 priv fn sub_action_schema_json(tool_name: str, sub_action: str) -> str {
-    if tool_name == "memory_context" && (sub_action == "search" || sub_action == "recall") {
-        "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\"},\"project\":{\"type\":\"string\"}},\"required\":[\"query\"]}"
+    if tool_name == "memory_context" && (sub_action == "search" || sub_action == "recall" || sub_action == "ranked") {
+        "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\"},\"project\":{\"type\":\"string\"},\"session_id\":{\"type\":\"string\"},\"harness\":{\"type\":\"string\"}},\"required\":[\"query\"]}"
     } else if tool_name == "memory_context" && sub_action == "read" {
         "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"]}"
     } else if tool_name == "memory_context" && sub_action == "query" {

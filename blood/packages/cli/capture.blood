@@ -547,12 +547,113 @@ pub fn collect_transcript_texts(value: view std.json.Value) -> Vec<str> {
     out
 }
 
-/// Parses a JSONL transcript (Claude Code, Codex, Gemini, OpenCode export,
-/// generic JSONL) or a plain text transcript into a single text stream.
+/// Recursively finds the first non-empty string field named in `keys`.
+pub fn json_value_find_string(value: view std.json.Value, keys: [str], depth: u64) -> Option<str> {
+    if depth > 8 { return .None }
+    if value.is_object() {
+        for key in keys {
+            if value.get_view(key) is .Some(child) {
+                if child.as_str() is .Some(s) {
+                    if !s.trim().is_empty() { return .Some(s) }
+                }
+            }
+        }
+        for key in keys {
+            if value.get_view(key) is .Some(child) {
+                if child.is_object() || child.is_array() {
+                    if json_value_find_string(child, keys, depth + 1) is .Some(s) {
+                        return .Some(s)
+                    }
+                }
+            }
+        }
+    } else if value.is_array() {
+        let i: u64 = 0
+        while i < value.len() {
+            if value.at_view(i) is .Some(item) {
+                if json_value_find_string(item, keys, depth + 1) is .Some(s) {
+                    return .Some(s)
+                }
+            }
+            i += 1
+        }
+    }
+    .None
+}
+
+/// Extracts a metadata string (for example `session_id` or `cwd`) from a
+/// whole-file JSON/JSON array or JSONL transcript without requiring a schema.
+pub fn transcript_metadata_string(raw: str, keys: [str]) -> str {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() { return "" }
+    if trimmed.starts_with("{") || trimmed.starts_with("[") {
+        match try std.json.Value.parse(trimmed) {
+            .Ok(v) => {
+                if json_value_find_string(v, keys, 0) is .Some(s) {
+                    return truncate_utf8(s.trim(), 256)
+                }
+            }
+            .Err(_) => {}
+        }
+    }
+    let checked: u64 = 0
+    for line in trimmed.lines() {
+        if checked >= 80 { break }
+        let line_trimmed = line.trim()
+        if line_trimmed.is_empty() { continue }
+        if line_trimmed.starts_with("{") || line_trimmed.starts_with("[") {
+            checked += 1
+            match try std.json.Value.parse(line_trimmed) {
+                .Ok(v) => {
+                    if json_value_find_string(v, keys, 0) is .Some(s) {
+                        return truncate_utf8(s.trim(), 256)
+                    }
+                }
+                .Err(_) => {}
+            }
+        }
+    }
+    ""
+}
+
+pub fn transcript_session_id(raw: str) -> str {
+    transcript_metadata_string(
+        raw,
+        ["session_id", "sessionId", "conversation_id", "conversationId", "thread_id", "threadId"],
+    )
+}
+
+pub fn transcript_project_dir(raw: str) -> str {
+    transcript_metadata_string(
+        raw,
+        ["cwd", "project_dir", "projectDir", "workspace_root", "workspaceRoot", "directory"],
+    )
+}
+
+/// Parses a whole-file JSON/JSON array, JSONL transcript (Claude Code, Codex,
+/// Gemini, Cursor, Cline, Copilot, Pi, OpenCode export, generic JSONL), or a
+/// plain text transcript into a single text stream.
 pub fn transcript_raw_to_text(raw: str) -> str {
     if raw.trim().is_empty() { return "" }
     let blocks: Vec<str> = []
     let total: u64 = 0
+    let trimmed_all = raw.trim()
+    if trimmed_all.starts_with("{") || trimmed_all.starts_with("[") {
+        match try std.json.Value.parse(trimmed_all) {
+            .Ok(v) => {
+                let texts = collect_transcript_texts(v)
+                for t in texts {
+                    if total >= 400_000 { break }
+                    total += t.len()
+                    blocks.push(t.clone())
+                }
+                if !blocks.is_empty() {
+                    return std.text.join(blocks, "\n\n")
+                }
+            }
+            .Err(_) => {}
+        }
+    }
     for line in raw.lines() {
         let trimmed = line.trim()
         if trimmed.is_empty() { continue }

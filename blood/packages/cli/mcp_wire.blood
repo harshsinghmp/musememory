@@ -95,6 +95,78 @@ priv fn wire_write_text(path: str, text: str) -> bool needs { std.sys.Fs } {
     }
 }
 
+priv fn wire_write_yaml_text(path: str, text: str) -> bool needs { std.sys.Fs } {
+    let with_nl = if text.ends_with("\n") { text.clone() } else { "${text}\n".clone() }
+    wire_write_text(path, with_nl)
+}
+
+/// Detects an installed executable in `PATH` without spawning a process.
+pub fn wire_binary_in_path(name: str) -> bool needs { std.sys.Env, std.sys.Fs } {
+    if name.trim().is_empty() { return false }
+    let path_env = match wire_env("PATH") {
+        .Some(v) => v,
+        .None => return false,
+    }
+    for dir in path_env.split(":") {
+        let d = dir.trim()
+        if d.is_empty() { continue }
+        if wire_file_exists(std.path.join(d, name)) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn wire_binary_any(names: [str]) -> bool needs { std.sys.Env, std.sys.Fs } {
+    for n in names {
+        if wire_binary_in_path(n) { return true }
+    }
+    false
+}
+
+priv fn wire_canonical_harness(raw: str) -> str {
+    let mut_k = std.text.ascii_lower_str(raw.trim())
+    let k = if mut_k.starts_with("hooks:") { mut_k[6..mut_k.len()].clone() } else { mut_k }
+    if k == "claude" { "claude-code" }
+    else if k == "gemini" { "gemini-cli" }
+    else if k == "codex-cli" { "codex" }
+    else if k == "t3" || k == "t3-code" || k == "opencode-plugin" { "opencode" }
+    else if k == "oh-my-pi" || k == "ohmy pi" { "pi" }
+    else if k == "openinterpreter" || k == "interpreter" { "open-interpreter" }
+    else if k == "qwen" { "qwen-code" }
+    else if k == "kilo" { "kilo-code" }
+    else if k == "roo" { "roo-code" }
+    else if k == "claw" { "claw-code" }
+    else if k == "claude-code-cli" { "claude-code" }
+    else if k == "github-copilot-cli" { "github-copilot" }
+    else if k == "openhands-ai" { "openhands" }
+    else if k == "goose-cli" { "goose" }
+    else { k }
+}
+
+pub fn wire_selected_harnesses(csv: Option<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    match csv {
+        .Some(raw) => {
+            for part in raw.split(",") {
+                let t = part.trim()
+                if !t.is_empty() { out.push(wire_canonical_harness(t)) }
+            }
+        }
+        .None => {}
+    }
+    out
+}
+
+pub fn wire_harness_selected(harness: str, selected: [str]) -> bool {
+    if selected.is_empty() { return true }
+    let canonical = wire_canonical_harness(harness)
+    for s in selected {
+        if wire_canonical_harness(s) == canonical { return true }
+    }
+    false
+}
+
 /// Detects installed harnesses by their existing config files/directories.
 /// Project-local configs are preferred when present for that project.
 pub fn detect_mcp_targets(project_dir: str) -> Vec<McpTarget> needs { std.sys.Fs, std.sys.Env } {
@@ -108,7 +180,8 @@ pub fn detect_mcp_targets(project_dir: str) -> Vec<McpTarget> needs { std.sys.Fs
     // Claude Code (legacy ~/.claude.json MCP map; only when Claude is present).
     let claude_json = std.path.join(home, ".claude.json")
     let claude_dir = std.path.join(home, ".claude")
-    if wire_file_exists(claude_json) || wire_dir_exists(claude_dir) {
+    let claude_installed = wire_file_exists(claude_json) || wire_dir_exists(claude_dir) || wire_binary_in_path("claude")
+    if claude_installed {
         out.push(McpTarget { harness: "claude-code", path: claude_json, format: "standard", hook_harness: "claude" })
     }
 
@@ -122,7 +195,7 @@ pub fn detect_mcp_targets(project_dir: str) -> Vec<McpTarget> needs { std.sys.Fs
             format: "standard",
             hook_harness: "cursor",
         })
-    } else if wire_dir_exists(home_cursor) {
+    } else if wire_dir_exists(home_cursor) || wire_binary_in_path("cursor") {
         out.push(McpTarget {
             harness: "cursor",
             path: std.path.join(home_cursor, "mcp.json"),
@@ -133,7 +206,7 @@ pub fn detect_mcp_targets(project_dir: str) -> Vec<McpTarget> needs { std.sys.Fs
 
     // Codex CLI.
     let codex_dir = std.path.join(home, ".codex")
-    if wire_dir_exists(codex_dir) {
+    if wire_dir_exists(codex_dir) || wire_binary_in_path("codex") {
         out.push(McpTarget {
             harness: "codex",
             path: wire_pick([std.path.join(codex_dir, "mcp.json"), std.path.join(codex_dir, "config.json")]),
@@ -152,7 +225,7 @@ pub fn detect_mcp_targets(project_dir: str) -> Vec<McpTarget> needs { std.sys.Fs
             format: "standard",
             hook_harness: "gemini",
         })
-    } else if wire_dir_exists(gemini_dir) {
+    } else if wire_dir_exists(gemini_dir) || wire_binary_in_path("gemini") {
         out.push(McpTarget {
             harness: "gemini-cli",
             path: wire_pick([std.path.join(gemini_dir, "gemini_mcp.json"), std.path.join(gemini_dir, "settings.json")]),
@@ -171,7 +244,7 @@ pub fn detect_mcp_targets(project_dir: str) -> Vec<McpTarget> needs { std.sys.Fs
             format: "opencode",
             hook_harness: "opencode",
         })
-    } else if wire_dir_exists(home_opencode) {
+    } else if wire_dir_exists(home_opencode) || wire_binary_in_path("opencode") {
         out.push(McpTarget {
             harness: "opencode",
             path: std.path.join(home_opencode, "opencode.json"),
@@ -183,25 +256,33 @@ pub fn detect_mcp_targets(project_dir: str) -> Vec<McpTarget> needs { std.sys.Fs
     // Cline.
     let cline_dir = std.path.join(home, ".cline")
     let project_clinerules = std.path.join(project, ".clinerules")
+    let documents_cline = std.path.join(std.path.join(home, "Documents"), "Cline")
     if wire_dir_exists(cline_dir) {
         out.push(McpTarget {
             harness: "cline",
             path: std.path.join(cline_dir, "mcp_settings.json"),
             format: "standard",
-            hook_harness: "",
+            hook_harness: "cline",
         })
     } else if wire_dir_exists(project_clinerules) {
         out.push(McpTarget {
             harness: "cline",
             path: std.path.join(project_clinerules, "mcp_settings.json"),
             format: "standard",
-            hook_harness: "",
+            hook_harness: "cline",
+        })
+    } else if wire_dir_exists(documents_cline) {
+        out.push(McpTarget {
+            harness: "cline",
+            path: std.path.join(documents_cline, "mcp_settings.json"),
+            format: "standard",
+            hook_harness: "cline",
         })
     }
 
     // Windsurf.
     let windsurf_dir = std.path.join(std.path.join(home, ".codeium"), "windsurf")
-    if wire_dir_exists(windsurf_dir) {
+    if wire_dir_exists(windsurf_dir) || wire_binary_in_path("windsurf") {
         out.push(McpTarget {
             harness: "windsurf",
             path: std.path.join(windsurf_dir, "mcp_config.json"),
@@ -212,7 +293,7 @@ pub fn detect_mcp_targets(project_dir: str) -> Vec<McpTarget> needs { std.sys.Fs
 
     // Antigravity.
     let antigravity_dir = std.path.join(std.path.join(home, ".gemini"), "antigravity-cli")
-    if wire_dir_exists(antigravity_dir) {
+    if wire_dir_exists(antigravity_dir) || wire_binary_in_path("antigravity") {
         out.push(McpTarget {
             harness: "antigravity",
             path: std.path.join(antigravity_dir, "mcp_config.json"),
@@ -223,7 +304,7 @@ pub fn detect_mcp_targets(project_dir: str) -> Vec<McpTarget> needs { std.sys.Fs
 
     // Pi / OH-MY-PI.
     let pi_dir = std.path.join(home, ".pi")
-    if wire_dir_exists(pi_dir) {
+    if wire_dir_exists(pi_dir) || wire_binary_in_path("pi") {
         out.push(McpTarget {
             harness: "pi",
             path: wire_pick([std.path.join(pi_dir, "mcp.json"), std.path.join(pi_dir, "config.json")]),
@@ -234,7 +315,7 @@ pub fn detect_mcp_targets(project_dir: str) -> Vec<McpTarget> needs { std.sys.Fs
 
     // Continue (customMcpServers array).
     let continue_dir = std.path.join(home, ".continue")
-    if wire_dir_exists(continue_dir) {
+    if wire_dir_exists(continue_dir) || wire_binary_in_path("continue") {
         out.push(McpTarget {
             harness: "continue",
             path: std.path.join(continue_dir, "config.json"),
@@ -245,7 +326,7 @@ pub fn detect_mcp_targets(project_dir: str) -> Vec<McpTarget> needs { std.sys.Fs
 
     // OpenHands.
     let openhands_dir = std.path.join(home, ".openhands")
-    if wire_dir_exists(openhands_dir) {
+    if wire_dir_exists(openhands_dir) || wire_binary_in_path("openhands") {
         out.push(McpTarget {
             harness: "openhands",
             path: wire_pick([std.path.join(openhands_dir, "config.json"), std.path.join(openhands_dir, "mcp.json")]),
@@ -256,7 +337,7 @@ pub fn detect_mcp_targets(project_dir: str) -> Vec<McpTarget> needs { std.sys.Fs
 
     // Open Interpreter.
     let oi_dir = std.path.join(home, ".open-interpreter")
-    if wire_dir_exists(oi_dir) {
+    if wire_dir_exists(oi_dir) || wire_binary_any(["open-interpreter", "interpreter"]) {
         out.push(McpTarget {
             harness: "open-interpreter",
             path: std.path.join(oi_dir, "config.json"),
@@ -267,7 +348,7 @@ pub fn detect_mcp_targets(project_dir: str) -> Vec<McpTarget> needs { std.sys.Fs
 
     // Crush.
     let crush_dir = std.path.join(std.path.join(home, ".config"), "crush")
-    if wire_dir_exists(crush_dir) {
+    if wire_dir_exists(crush_dir) || wire_binary_in_path("crush") {
         out.push(McpTarget {
             harness: "crush",
             path: std.path.join(crush_dir, "crush.json"),
@@ -286,7 +367,7 @@ pub fn detect_mcp_targets(project_dir: str) -> Vec<McpTarget> needs { std.sys.Fs
             format: "standard",
             hook_harness: "",
         })
-    } else if wire_dir_exists(qwen_cfg) {
+    } else if wire_dir_exists(qwen_cfg) || wire_binary_any(["qwen", "qwen-code"]) {
         out.push(McpTarget {
             harness: "qwen-code",
             path: std.path.join(qwen_cfg, "mcp.json"),
@@ -306,9 +387,45 @@ pub fn detect_mcp_targets(project_dir: str) -> Vec<McpTarget> needs { std.sys.Fs
     for spec in generic_specs {
         let path = std.path.join(home, spec.1)
         let dir = wire_parent(path)
-        if wire_dir_exists(dir) {
+        let short_bin = spec.0.replace("-code", "")
+        if wire_dir_exists(dir) || wire_binary_any([spec.0.clone(), short_bin]) {
             out.push(McpTarget { harness: spec.0.clone(), path, format: spec.2.clone(), hook_harness: "" })
         }
+    }
+
+    // Aider (.aider.conf.yml project wins; else home; else installed binary).
+    let project_aider = std.path.join(project, ".aider.conf.yml")
+    let home_aider = std.path.join(home, ".aider.conf.yml")
+    if wire_file_exists(project_aider) {
+        out.push(McpTarget { harness: "aider", path: project_aider, format: "aider", hook_harness: "" })
+    } else if wire_file_exists(home_aider) || wire_binary_in_path("aider") {
+        out.push(McpTarget { harness: "aider", path: home_aider, format: "aider", hook_harness: "" })
+    }
+
+    // Goose (extensions YAML map).
+    let goose_cfg = std.path.join(std.path.join(home, ".config"), "goose")
+    let goose_alt = std.path.join(home, ".goose")
+    if wire_dir_exists(goose_cfg) || wire_file_exists(std.path.join(goose_cfg, "config.yaml")) {
+        out.push(McpTarget { harness: "goose", path: std.path.join(goose_cfg, "config.yaml"), format: "goose", hook_harness: "" })
+    } else if wire_dir_exists(goose_alt) || wire_file_exists(std.path.join(goose_alt, "config.yaml")) || wire_binary_in_path("goose") {
+        out.push(McpTarget { harness: "goose", path: std.path.join(goose_alt, "config.yaml"), format: "goose", hook_harness: "" })
+    }
+
+    // Hermes (mcp_servers YAML map).
+    let hermes_dir = std.path.join(home, ".hermes")
+    let hermes_cfg = std.path.join(hermes_dir, "config.yaml")
+    if wire_file_exists(hermes_cfg) || wire_dir_exists(hermes_dir) || wire_binary_in_path("hermes") {
+        out.push(McpTarget { harness: "hermes", path: hermes_cfg, format: "hermes", hook_harness: "" })
+    }
+
+    // Reasonix ([[plugins]] TOML entries; project reasonix.toml wins).
+    let project_reasonix = std.path.join(project, "reasonix.toml")
+    let reasonix_dir = std.path.join(home, ".reasonix")
+    let reasonix_cfg = std.path.join(reasonix_dir, "config.toml")
+    if wire_file_exists(project_reasonix) {
+        out.push(McpTarget { harness: "reasonix", path: project_reasonix, format: "reasonix", hook_harness: "" })
+    } else if wire_file_exists(reasonix_cfg) || wire_dir_exists(reasonix_dir) || wire_binary_in_path("reasonix") {
+        out.push(McpTarget { harness: "reasonix", path: reasonix_cfg, format: "reasonix", hook_harness: "" })
     }
     out
 }
@@ -327,10 +444,78 @@ fn wire_choose_key(obj_text: str) -> str {
     "musememory"
 }
 
+priv fn wire_is_structured(format: str) -> bool {
+    format == "aider" || format == "goose" || format == "hermes" || format == "reasonix"
+}
+
+priv fn wire_aider_block() -> str {
+    "  # musememory-managed\n  - name: musememory\n    command: memory\n    args:\n      - mcp"
+}
+
+priv fn wire_goose_block() -> str {
+    "  # musememory-managed\n  musememory:\n    name: musememory\n    cmd: memory\n    args:\n      - mcp\n    enabled: true\n    type: stdio"
+}
+
+priv fn wire_hermes_block(profile: str) -> str {
+    "  # musememory-managed\n  musememory:\n    command: memory\n    args:\n      - mcp\n    env:\n      MUSE_MCP_PROFILE: ${profile}"
+}
+
+priv fn wire_reasonix_block(profile: str) -> str {
+    "# musememory-managed\n[[plugins]]\nname = \"musememory\"\ncommand = \"memory\"\nargs = [\"mcp\"]\nenv = { MUSE_MCP_PROFILE = \"${profile}\" }"
+}
+
+priv fn wire_structured_merge(target: McpTarget, old_text: str, profile: str) -> Option<str> {
+    if target.format == "aider" {
+        yaml_merge_under_key(old_text, "mcp-servers", wire_aider_block())
+    } else if target.format == "goose" {
+        yaml_merge_under_key(old_text, "extensions", wire_goose_block())
+    } else if target.format == "hermes" {
+        yaml_merge_under_key(old_text, "mcp_servers", wire_hermes_block(profile))
+    } else if target.format == "reasonix" {
+        toml_merge_block(old_text, wire_reasonix_block(profile))
+    } else {
+        .None
+    }
+}
+
+priv fn wire_structured_remove(target: McpTarget, old_text: str) -> (str, bool) {
+    if target.format == "reasonix" {
+        toml_remove_managed(old_text)
+    } else {
+        yaml_remove_managed(old_text)
+    }
+}
+
+priv fn wire_structured_target(target: McpTarget, profile: str, dry_run: bool) -> (bool, str, str) needs { std.sys.Fs } {
+    let (rstatus, old_text) = wire_read_status(target.path)
+    if rstatus == 2 {
+        return (false, "error", "could not read existing config at ${target.path}")
+    }
+    let merged = wire_structured_merge(target, old_text.clone(), profile)
+    let new_text = match merged {
+        .Some(v) => v,
+        .None => return (false, "error", "existing config at ${target.path} has a conflicting top-level key; refusing to overwrite"),
+    }
+    let changed = new_text.trim() != old_text.trim()
+    if !dry_run && changed {
+        if !wire_write_yaml_text(target.path.clone(), new_text.clone()) {
+            return (false, "error", "failed to write config at ${target.path}")
+        }
+    }
+    if changed {
+        (true, "wired", "wired MCP server in ${target.path}")
+    } else {
+        (true, "unchanged", "MCP server already wired in ${target.path}")
+    }
+}
+
 /// Wires the MCP server entry into one detected config, preserving every other
 /// key and server. Returns `(ok, status, message)` where status is
 /// wired/unchanged/error.
 pub fn wire_mcp_target(target: McpTarget, profile: str, dry_run: bool) -> (bool, str, str) needs { std.sys.Fs } {
+    if wire_is_structured(target.format.clone()) {
+        return wire_structured_target(target, profile, dry_run)
+    }
     let (rstatus, old_text) = wire_read_status(target.path)
     if rstatus == 2 {
         return (false, "error", "could not read existing config at ${target.path}")
@@ -401,7 +586,7 @@ pub fn wire_mcp_target(target: McpTarget, profile: str, dry_run: bool) -> (bool,
     }
 }
 
-priv fn wire_json_report(list: Vec<WireReport>) -> str {
+pub fn wire_json_report(list: Vec<WireReport>) -> str {
     let items: Vec<str> = []
     for r in list {
         items.push("{\"harness\":${std.json.encode(r.harness)},\"path\":${std.json.encode(r.path)},\"status\":${std.json.encode(r.status)},\"message\":${std.json.encode(r.message)}}")
@@ -409,13 +594,288 @@ priv fn wire_json_report(list: Vec<WireReport>) -> str {
     "[${std.text.join(items, ",")}]"
 }
 
+fn wire_json_has_ours(target: McpTarget, text: str) -> bool {
+    if target.format == "opencode" {
+        let mcp_raw = match json_raw_get(text, "mcp") {
+            .Some(v) => v,
+            .None => return false,
+        }
+        for key in ["musememory", "memory"] {
+            if json_raw_get(mcp_raw, key) is .Some(v) {
+                if key == "musememory" || v.contains("\"memory\"") { return true }
+            }
+        }
+        return false
+    }
+    if target.format == "continue" {
+        let servers_raw = match json_raw_get(text, "customMcpServers") {
+            .Some(v) => v,
+            .None => return false,
+        }
+        match json_raw_array_entries(servers_raw) {
+            .Some(elems) => {
+                for e in elems {
+                    if e.contains("\"musememory\"") || e.contains("\"name\":\"memory\"") { return true }
+                }
+            }
+            .None => {}
+        }
+        return false
+    }
+    let servers_raw = match json_raw_get(text, "mcpServers") {
+        .Some(v) => v,
+        .None => return false,
+    }
+    if json_raw_get(servers_raw.clone(), "musememory") is .Some(_) { return true }
+    if json_raw_get(servers_raw, "memory") is .Some(v) {
+        if v.contains("\"command\":\"memory\"") || v.contains("\"mcp\"") { return true }
+    }
+    false
+}
+
+/// Reports `(status, message)` for one detected target without mutating it.
+pub fn mcp_target_status(target: McpTarget) -> (str, str) needs { std.sys.Fs } {
+    let (rstatus, text) = wire_read_status(target.path.clone())
+    if wire_is_structured(target.format.clone()) {
+        if rstatus == 0 { return ("unwired", "config not present") }
+        if rstatus == 2 { return ("error", "could not read config at ${target.path}") }
+        if text.contains(CONFIG_MARKER) { return ("wired", "managed MCP entry present in ${target.path}") }
+        return ("unwired", "no managed MCP entry in ${target.path}")
+    }
+    if rstatus == 0 { return ("unwired", "config not present") }
+    if rstatus == 2 { return ("error", "could not read config at ${target.path}") }
+    if text.trim().is_empty() { return ("unwired", "config empty") }
+    if json_raw_field_entries(text.clone()) is .None {
+        return ("error", "config at ${target.path} is not a JSON object")
+    }
+    if wire_json_has_ours(target, text) {
+        ("wired", "MCP server present in ${target.path}")
+    } else {
+        ("unwired", "MCP server not wired in ${target.path}")
+    }
+}
+
+priv fn wire_remove_top_if_empty(text: str, key: str, obj_text: str) -> Option<str> {
+    let empty = match json_raw_field_entries(obj_text) {
+        .Some(entries) => entries.is_empty(),
+        .None => false,
+    }
+    if empty {
+        match json_raw_remove(text, key) {
+            .Some(v) => .Some(v.0),
+            .None => .None,
+        }
+    } else {
+        json_raw_put(text, key, obj_text)
+    }
+}
+
+/// Removes only musememory-owned MCP entries from one target, preserving other
+/// servers and user keys. Returns `(ok, status, message)`.
+pub fn unwire_mcp_target(target: McpTarget, dry_run: bool) -> (bool, str, str) needs { std.sys.Fs } {
+    let (rstatus, old_text) = wire_read_status(target.path.clone())
+    if rstatus == 0 {
+        return (true, "unchanged", "config not present at ${target.path}")
+    }
+    if rstatus == 2 {
+        return (false, "error", "could not read existing config at ${target.path}")
+    }
+    if old_text.trim().is_empty() {
+        return (true, "unchanged", "no MCP entry to remove in ${target.path}")
+    }
+    if wire_is_structured(target.format.clone()) {
+        let (new_text, removed) = wire_structured_remove(target, old_text.clone())
+        if !removed {
+            return (true, "unchanged", "no managed MCP entry in ${target.path}")
+        }
+        if !dry_run {
+            if !wire_write_yaml_text(target.path.clone(), new_text) {
+                return (false, "error", "failed to write config at ${target.path}")
+            }
+        }
+        return (true, "unwired", "removed managed MCP entry from ${target.path}")
+    }
+    if json_raw_field_entries(old_text.clone()) is .None {
+        return (false, "error", "existing config at ${target.path} is not a JSON object; refusing to modify")
+    }
+    let removed: u64 = 0
+    let new_text: str = if target.format == "opencode" {
+        let mcp_raw = match json_raw_get(old_text.clone(), "mcp") {
+            .Some(v) => v,
+            .None => return (true, "unchanged", "no MCP entry to remove in ${target.path}"),
+        }
+        if json_raw_field_entries(mcp_raw.clone()) is .None {
+            return (false, "error", "config at ${target.path} has a non-object 'mcp' value; refusing to modify")
+        }
+        if json_raw_get(mcp_raw.clone(), "musememory") is .Some(_) {
+            mcp_raw = match json_raw_remove(mcp_raw, "musememory") {
+                .Some(v) => v.0,
+                .None => return (false, "error", "failed to update OpenCode config"),
+            }
+            removed += 1
+        }
+        if json_raw_get(mcp_raw.clone(), "memory") is .Some(v) {
+            if v.contains("\"memory\"") || v.contains("\"mcp\"") {
+                mcp_raw = match json_raw_remove(mcp_raw, "memory") {
+                    .Some(v) => v.0,
+                    .None => return (false, "error", "failed to update OpenCode config"),
+                }
+                removed += 1
+            }
+        }
+        if removed == 0 {
+            return (true, "unchanged", "no managed MCP entry in ${target.path}")
+        }
+        match wire_remove_top_if_empty(old_text.clone(), "mcp", mcp_raw) {
+            .Some(v) => v,
+            .None => return (false, "error", "failed to update OpenCode config"),
+        }
+    } else if target.format == "continue" {
+        let servers_raw = match json_raw_get(old_text.clone(), "customMcpServers") {
+            .Some(v) => v,
+            .None => return (true, "unchanged", "no MCP entry to remove in ${target.path}"),
+        }
+        if json_raw_array_entries(servers_raw.clone()) is .None {
+            return (false, "error", "config at ${target.path} has a non-array 'customMcpServers' value; refusing to modify")
+        }
+        let mut_servers = servers_raw
+        let r1 = match json_raw_array_remove(mut_servers.clone(), "\"name\":\"memory\"") {
+            .Some(v) => v,
+            .None => return (false, "error", "failed to update Continue config"),
+        }
+        mut_servers = r1.0
+        removed += r1.1
+        let r2 = match json_raw_array_remove(mut_servers.clone(), "\"musememory\"") {
+            .Some(v) => v,
+            .None => return (false, "error", "failed to update Continue config"),
+        }
+        mut_servers = r2.0
+        removed += r2.1
+        if removed == 0 {
+            return (true, "unchanged", "no managed MCP entry in ${target.path}")
+        }
+        let new_servers = mut_servers
+        if new_servers == "[]" {
+            match json_raw_remove(old_text.clone(), "customMcpServers") {
+                .Some(v) => v.0,
+                .None => return (false, "error", "failed to update Continue config"),
+            }
+        } else {
+            match json_raw_put(old_text.clone(), "customMcpServers", new_servers) {
+                .Some(v) => v,
+                .None => return (false, "error", "failed to update Continue config"),
+            }
+        }
+    } else {
+        let servers_raw = match json_raw_get(old_text.clone(), "mcpServers") {
+            .Some(v) => v,
+            .None => return (true, "unchanged", "no MCP entry to remove in ${target.path}"),
+        }
+        if json_raw_field_entries(servers_raw.clone()) is .None {
+            return (false, "error", "config at ${target.path} has a non-object 'mcpServers' value; refusing to modify")
+        }
+        let mut_servers = servers_raw
+        if json_raw_get(mut_servers.clone(), "musememory") is .Some(_) {
+            mut_servers = match json_raw_remove(mut_servers, "musememory") {
+                .Some(v) => v.0,
+                .None => return (false, "error", "failed to update MCP config"),
+            }
+            removed += 1
+        }
+        if json_raw_get(mut_servers.clone(), "memory") is .Some(v) {
+            if v.contains("\"command\":\"memory\"") || v.contains("\"mcp\"") {
+                mut_servers = match json_raw_remove(mut_servers, "memory") {
+                    .Some(v) => v.0,
+                    .None => return (false, "error", "failed to update MCP config"),
+                }
+                removed += 1
+            }
+        }
+        if removed == 0 {
+            return (true, "unchanged", "no managed MCP entry in ${target.path}")
+        }
+        let new_servers = mut_servers
+        match wire_remove_top_if_empty(old_text.clone(), "mcpServers", new_servers) {
+            .Some(v) => v,
+            .None => return (false, "error", "failed to update MCP config"),
+        }
+    }
+    let changed = new_text.trim() != old_text.trim()
+    if !dry_run && changed {
+        if !wire_write_text(target.path.clone(), new_text) {
+            return (false, "error", "failed to write config at ${target.path}")
+        }
+    }
+    if changed {
+        (true, "unwired", "removed managed MCP entry from ${target.path}")
+    } else {
+        (true, "unchanged", "no managed MCP entry in ${target.path}")
+    }
+}
+
+priv fn hook_status_for(project: str, hook: str) -> WireReport needs { std.sys.Fs, std.sys.Env } {
+    let target = match resolve_hook_target(.None, .Some(hook.clone()), .Some(project.clone())) {
+        .Ok { target } => target,
+        .Err { message } => {
+            return WireReport {
+                harness: "hooks:$hook".clone(),
+                path: "",
+                status: "unwired",
+                message,
+            }
+        }
+    }
+    let path = target.path.clone()
+    let text = hook_target_status(target)
+    let wired = text.contains("installed=true")
+    WireReport {
+        harness: "hooks:$hook".clone(),
+        path,
+        status: if wired { "wired" } else { "unwired" },
+        message: text,
+    }
+}
+
+/// Non-mutating detected/wired/unwired report used by `connect --auto --status`
+/// and `musememory doctor`.
+pub fn connect_status_reports(project_dir: str, include_hooks: bool) -> Vec<WireReport> needs { std.sys.Fs, std.sys.Env } {
+    let project = wire_abs(project_dir)
+    let out: Vec<WireReport> = []
+    let seen: Vec<str> = []
+    for t in detect_mcp_targets(project.clone()) {
+        let harness = t.harness.clone()
+        let path = t.path.clone()
+        let hook = t.hook_harness.clone()
+        let status = mcp_target_status(t)
+        out.push(WireReport {
+            harness,
+            path,
+            status: status.0,
+            message: status.1,
+        })
+        if include_hooks && !hook.is_empty() {
+            let already = false
+            for s in seen { if s == hook { already = true } }
+            if !already {
+                seen.push(hook.clone())
+                out.push(hook_status_for(project, hook))
+            }
+        }
+    }
+    out
+}
+
 /// CLI implementation for `musememory connect --auto [--with-hooks]`.
 pub fn run_connect_auto(args: [str], profile: muse.core.Profile) -> (u8, str)
-    needs { std.sys.Fs, std.sys.Env }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process }
 {
     let as_json = hook_has_flag(args, "--json")
     let dry_run = hook_has_flag(args, "--dry-run")
     let with_hooks = hook_has_flag(args, "--with-hooks")
+    let uninstall = hook_has_flag(args, "--uninstall") || hook_has_flag(args, "--disconnect")
+    let status_mode = hook_has_flag(args, "--status")
+    let init_flag = hook_has_flag(args, "--init")
+    let selected = wire_selected_harnesses(hook_flag(args, "--only"))
     let dir_arg: Option<str> = match hook_flag(args, "--dir") {
         .Some(v) => .Some(v),
         .None => hook_flag(args, "--project"),
@@ -429,74 +889,168 @@ pub fn run_connect_auto(args: [str], profile: muse.core.Profile) -> (u8, str)
         .Some(h) => h,
         .None => "",
     }
-    let targets = detect_mcp_targets(project)
     let reports: Vec<WireReport> = []
     let errors: u64 = 0
-    for t in targets {
-        let harness = t.harness.clone()
-        let path = t.path.clone()
-        let res = wire_mcp_target(t, muse.core.Profile.as_str(profile), dry_run)
-        if !res.0 { errors += 1 }
+    if init_flag && !status_mode && !uninstall {
+        let outcome = init_project_at(project.clone())
+        if !outcome.ok { errors += 1 }
         reports.push(WireReport {
-            harness,
-            path,
-            status: res.1,
-            message: res.2,
+            harness: "init",
+            path: outcome.store.clone(),
+            status: outcome.status.clone(),
+            message: init_outcome_text(outcome),
         })
     }
-    if with_hooks {
-        let seen: Vec<str> = []
-        for t in detect_mcp_targets(project) {
-            let hook = t.hook_harness
-            if hook.is_empty() { continue }
-            let already = false
-            for s in seen { if s == hook { already = true } }
-            if already { continue }
-            seen.push(hook.clone())
-            let target = match resolve_hook_target(.None, .Some(hook.clone()), .Some(project.clone())) {
-                .Ok { target } => target,
-                .Err { message } => {
-                    errors += 1
-                    reports.push(WireReport { harness: "hooks:$hook".clone(), path: "", status: "error", message })
-                    continue
-                }
+    if status_mode {
+        let status_reports = connect_status_reports(project, true)
+        for r in status_reports {
+            if wire_harness_selected(r.harness.clone(), selected) {
+                reports.push(r.clone())
             }
-            let target_path = target.path.clone()
-            let res = install_hook_entries(target, dry_run)
+        }
+    } else if uninstall {
+        for t in detect_mcp_targets(project) {
+            if !wire_harness_selected(t.harness.clone(), selected) { continue }
+            let harness = t.harness.clone()
+            let path = t.path.clone()
+            let res = unwire_mcp_target(t, dry_run)
+            if !res.0 { errors += 1 }
+            reports.push(WireReport { harness, path, status: res.1, message: res.2 })
+        }
+        if with_hooks {
+            let seen: Vec<str> = []
+            for t in detect_mcp_targets(project) {
+                if !wire_harness_selected(t.harness.clone(), selected) { continue }
+                let hook = t.hook_harness.clone()
+                if hook.is_empty() { continue }
+                let already = false
+                for s in seen { if s == hook { already = true } }
+                if already { continue }
+                seen.push(hook.clone())
+                let target = match resolve_hook_target(.None, .Some(hook.clone()), .Some(project.clone())) {
+                    .Ok { target } => target,
+                    .Err { message } => {
+                        errors += 1
+                        reports.push(WireReport { harness: "hooks:$hook".clone(), path: "", status: "error", message })
+                        continue
+                    }
+                }
+                let target_path = target.path.clone()
+                let res = uninstall_hook_entries(target, dry_run)
+                if !res.0 { errors += 1 }
+                let status = if !res.0 {
+                    "error"
+                } else if res.1.contains("removed=0") {
+                    "unchanged"
+                } else {
+                    "unwired"
+                }
+                reports.push(WireReport {
+                    harness: "hooks:$hook".clone(),
+                    path: target_path,
+                    status,
+                    message: res.1,
+                })
+            }
+            let agents_dir = std.path.join(project, ".agents")
+            if wire_dir_exists(agents_dir) && wire_harness_selected("agents", selected) {
+                let target = HookTarget {
+                    kind: "json",
+                    path: std.path.join(agents_dir, "hooks.json"),
+                    harness: "agents",
+                    nested: false,
+                }
+                let target_path = target.path.clone()
+                let res = uninstall_hook_entries(target, dry_run)
+                if !res.0 { errors += 1 }
+                let status = if !res.0 {
+                    "error"
+                } else if res.1.contains("removed=0") {
+                    "unchanged"
+                } else {
+                    "unwired"
+                }
+                reports.push(WireReport {
+                    harness: "hooks:agents",
+                    path: target_path,
+                    status,
+                    message: res.1,
+                })
+            }
+        }
+    } else {
+        let profile_str = muse.core.Profile.as_str(profile)
+        for t in detect_mcp_targets(project) {
+            if !wire_harness_selected(t.harness.clone(), selected) { continue }
+            let harness = t.harness.clone()
+            let path = t.path.clone()
+            let res = wire_mcp_target(t, profile_str, dry_run)
             if !res.0 { errors += 1 }
             reports.push(WireReport {
-                harness: "hooks:$hook".clone(),
-                path: target_path,
-                status: if res.0 { "wired" } else { "error" },
-                message: res.1,
+                harness,
+                path,
+                status: res.1,
+                message: res.2,
             })
         }
-        // Generic project .agents/hooks.json when that layout already exists.
-        let agents_dir = std.path.join(project, ".agents")
-        if wire_dir_exists(agents_dir) {
-            let target = HookTarget {
-                kind: "json",
-                path: std.path.join(agents_dir, "hooks.json"),
-                harness: "agents",
-                nested: false,
+        if with_hooks {
+            let seen: Vec<str> = []
+            for t in detect_mcp_targets(project) {
+                if !wire_harness_selected(t.harness.clone(), selected) { continue }
+                let hook = t.hook_harness.clone()
+                if hook.is_empty() { continue }
+                let already = false
+                for s in seen { if s == hook { already = true } }
+                if already { continue }
+                seen.push(hook.clone())
+                let target = match resolve_hook_target(.None, .Some(hook.clone()), .Some(project.clone())) {
+                    .Ok { target } => target,
+                    .Err { message } => {
+                        errors += 1
+                        reports.push(WireReport { harness: "hooks:$hook".clone(), path: "", status: "error", message })
+                        continue
+                    }
+                }
+                let target_path = target.path.clone()
+                let res = install_hook_entries(target, dry_run)
+                if !res.0 { errors += 1 }
+                reports.push(WireReport {
+                    harness: "hooks:$hook".clone(),
+                    path: target_path,
+                    status: if res.0 { "wired" } else { "error" },
+                    message: res.1,
+                })
             }
-            let target_path = target.path.clone()
-            let res = install_hook_entries(target, dry_run)
-            if !res.0 { errors += 1 }
-            reports.push(WireReport {
-                harness: "hooks:agents",
-                path: target_path,
-                status: if res.0 { "wired" } else { "error" },
-                message: res.1,
-            })
+            // Generic project .agents/hooks.json when that layout already exists.
+            let agents_dir = std.path.join(project, ".agents")
+            if wire_dir_exists(agents_dir) && wire_harness_selected("agents", selected) {
+                let target = HookTarget {
+                    kind: "json",
+                    path: std.path.join(agents_dir, "hooks.json"),
+                    harness: "agents",
+                    nested: false,
+                }
+                let target_path = target.path.clone()
+                let res = install_hook_entries(target, dry_run)
+                if !res.0 { errors += 1 }
+                reports.push(WireReport {
+                    harness: "hooks:agents",
+                    path: target_path,
+                    status: if res.0 { "wired" } else { "error" },
+                    message: res.1,
+                })
+            }
         }
     }
     if as_json {
-        let out = "{\"project\":${std.json.encode(project)},\"home\":${std.json.encode(home)},\"dryRun\":$dry_run,\"reports\":${wire_json_report(reports)}}"
+        let only_json: Vec<str> = []
+        for s in selected.clone() { only_json.push(std.json.encode(s)) }
+        let out = "{\"project\":${std.json.encode(project)},\"home\":${std.json.encode(home)},\"dryRun\":$dry_run,\"withHooks\":$with_hooks,\"statusMode\":$status_mode,\"uninstall\":$uninstall,\"only\":[${std.text.join(only_json, ",")}],\"reports\":${wire_json_report(reports)}}"
         return (if errors == 0 { 0 } else { 1 }, out)
     }
     let lines: Vec<str> = []
-    lines.push("connect --auto: project=$project detected=${reports.len()} dryRun=$dry_run")
+    let tag = if status_mode { " (status)" } else if uninstall { " (uninstall)" } else { "" }
+    lines.push("connect --auto$tag: project=$project detected=${reports.len()} dryRun=$dry_run")
     for r in reports {
         lines.push("  [${r.harness}] ${r.status}: ${r.message}")
     }
