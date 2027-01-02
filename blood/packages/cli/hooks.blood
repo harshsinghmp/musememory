@@ -438,35 +438,35 @@ pub fn install_hook_entries(
         return (false, "ERROR: could not read existing settings at '${target.path}'")
     }
     let text = if old_text.trim().is_empty() { "{}" } else { old_text.clone() }
-    let hooks_raw = match json_raw_get(text, "hooks") {
+    let hooks_raw = match muse.setup.json_raw_get(text, "hooks") {
         .Some(raw) => raw,
         .None => "{}",
     }
     // Validate that an existing hooks member is an object before merging.
-    if json_raw_field_entries(hooks_raw) is .None {
+    if muse.setup.json_raw_field_entries(hooks_raw) is .None {
         return (false, "ERROR: '${target.path}' has a non-object 'hooks' value; refusing to overwrite")
     }
     let added: u64 = 0
     let updated: u64 = 0
     for event in HOOK_EVENTS {
         let entry = hook_entry_json(target, event)
-        let current = match json_raw_get(hooks_raw, event) {
+        let current = match muse.setup.json_raw_get(hooks_raw, event) {
             .Some(v) => v,
             .None => "[]",
         }
-        let merged = match json_raw_array_upsert(current, entry, HOOK_MARKER) {
+        let merged = match muse.setup.json_raw_array_upsert(current, entry, HOOK_MARKER) {
             .Some(pair) => pair,
             .None => return (false, "ERROR: '${target.path}' has a non-array hook list for event '$event'; refusing to overwrite")
         }
         let new_array = merged.0
         let was_update = merged.1
         if was_update { updated += 1 } else { added += 1 }
-        hooks_raw = match json_raw_put(hooks_raw, event, new_array) {
+        hooks_raw = match muse.setup.json_raw_put(hooks_raw, event, new_array) {
             .Some(v) => v,
             .None => return (false, "ERROR: failed to merge hooks for '${target.path}'")
         }
     }
-    let new_text = match json_raw_put(text, "hooks", hooks_raw) {
+    let new_text = match muse.setup.json_raw_put(text, "hooks", hooks_raw) {
         .Some(v) => v,
         .None => return (false, "ERROR: '${target.path}' must contain a JSON object")
     }
@@ -532,20 +532,20 @@ pub fn uninstall_hook_entries(
     if old_text.trim().is_empty() {
         return (true, "hooks uninstall: target=${target.path} removed=0")
     }
-    let hooks_raw = match json_raw_get(old_text, "hooks") {
+    let hooks_raw = match muse.setup.json_raw_get(old_text, "hooks") {
         .Some(raw) => raw,
         .None => return (true, "hooks uninstall: target=${target.path} removed=0"),
     }
-    if json_raw_field_entries(hooks_raw) is .None {
+    if muse.setup.json_raw_field_entries(hooks_raw) is .None {
         return (false, "ERROR: '${target.path}' has a non-object 'hooks' value; refusing to modify")
     }
     let removed_total: u64 = 0
     for event in HOOK_EVENTS {
-        let current = match json_raw_get(hooks_raw, event) {
+        let current = match muse.setup.json_raw_get(hooks_raw, event) {
             .Some(v) => v,
             .None => continue,
         }
-        let res = match json_raw_array_remove(current, HOOK_MARKER) {
+        let res = match muse.setup.json_raw_array_remove(current, HOOK_MARKER) {
             .Some(v) => v,
             .None => return (false, "ERROR: '${target.path}' has a non-array hook list for event '$event'")
         }
@@ -554,28 +554,28 @@ pub fn uninstall_hook_entries(
         if removed == 0 { continue }
         removed_total += removed
         if new_array == "[]" {
-            hooks_raw = match json_raw_remove(hooks_raw, event) {
+            hooks_raw = match muse.setup.json_raw_remove(hooks_raw, event) {
                 .Some(v) => v.0,
                 .None => return (false, "ERROR: failed to update hooks in '${target.path}'")
             }
         } else {
-            hooks_raw = match json_raw_put(hooks_raw, event, new_array) {
+            hooks_raw = match muse.setup.json_raw_put(hooks_raw, event, new_array) {
                 .Some(v) => v,
                 .None => return (false, "ERROR: failed to update hooks in '${target.path}'")
             }
         }
     }
-    let hooks_empty = match json_raw_field_entries(hooks_raw) {
+    let hooks_empty = match muse.setup.json_raw_field_entries(hooks_raw) {
         .Some(entries) => entries.is_empty(),
         .None => false,
     }
     let new_text = if hooks_empty {
-        match json_raw_remove(old_text, "hooks") {
+        match muse.setup.json_raw_remove(old_text, "hooks") {
             .Some(v) => v.0,
             .None => return (false, "ERROR: '${target.path}' must contain a JSON object")
         }
     } else {
-        match json_raw_put(old_text, "hooks", hooks_raw) {
+        match muse.setup.json_raw_put(old_text, "hooks", hooks_raw) {
             .Some(v) => v,
             .None => return (false, "ERROR: '${target.path}' must contain a JSON object")
         }
@@ -611,17 +611,17 @@ pub fn hook_target_status(target: HookTarget) -> str needs { std.sys.Fs } {
         let installed = text.contains(OPENCODE_PLUGIN_MARKER)
         return "hooks status: target=${target.path} harness=opencode installed=$installed"
     }
-    let hooks_raw = match json_raw_get(text, "hooks") {
+    let hooks_raw = match muse.setup.json_raw_get(text, "hooks") {
         .Some(raw) => raw,
         .None => return "hooks status: target=${target.path} harness=${target.harness} installed=false events=0",
     }
-    let entries = match json_raw_field_entries(hooks_raw) {
+    let entries = match muse.setup.json_raw_field_entries(hooks_raw) {
         .Some(v) => v,
         .None => return "hooks status: target=${target.path} harness=${target.harness} error=invalid_hooks_object",
     }
     let count: u64 = 0
     for pair in entries {
-        match json_raw_array_entries(pair.1) {
+        match muse.setup.json_raw_array_entries(pair.1) {
             .Some(elems) => {
                 for e in elems {
                     if e.contains(HOOK_MARKER) { count += 1 }
@@ -710,7 +710,7 @@ pub fn run_hook_cli(args: [str]) -> str
         p
     } else {
         match try std.sys.Stdio.read_all_bytes(2_097_152) {
-            .Ok(bytes) => match raw_bytes_text(bytes.view_of()) {
+            .Ok(bytes) => match muse.setup.raw_bytes_text(bytes.view_of()) {
                 .Some(s) => s,
                 .None => "",
             },
@@ -774,7 +774,7 @@ pub fn run_hook_cli(args: [str]) -> str
     if transcript_path is .Some(tp) {
         match try std.sys.Fs.read_regular_bounded(tp, 2_097_152) {
             .Ok(bytes) => {
-                if raw_bytes_text(bytes.view_of()) is .Some(raw) {
+                if muse.setup.raw_bytes_text(bytes.view_of()) is .Some(raw) {
                     let txt = transcript_raw_to_text(raw)
                     if !txt.trim().is_empty() { blocks.push(txt) }
                 }
@@ -792,13 +792,13 @@ pub fn run_hook_cli(args: [str]) -> str
         }
     }
     let session_str = session.clone() ?? ""
-    let ledger_key = session_key_for(session_str.clone(), harness.clone(), agent.clone(), "stream:${harness}".clone())
+    let ledger_key = muse.setup.session_key_for(session_str.clone(), harness.clone(), agent.clone(), "stream:${harness}".clone())
     let source = "hook:${event}"
     let units = if text.trim().is_empty() { [] } else { extract_memory_units_extra(text, source, extra_tags) }
     let unit_count = units.len()
     if units.is_empty() {
         let summary = CaptureSummary { captured: 0, duplicates: 0, blocked: 0, skipped: 1, errors: 0 }
-        if !session_ledger_record(
+        if !muse.setup.session_ledger_record(
             loc.mem_dir,
             ledger_key,
             text_hash,
@@ -816,7 +816,7 @@ pub fn run_hook_cli(args: [str]) -> str
         return hook_json_result(event, "ok", loc.root, true, 0, summary)
     }
     let summary = capture_memory_units(loc.mem_dir, loc.root, units, session)
-    if !session_ledger_record(
+    if !muse.setup.session_ledger_record(
         loc.mem_dir,
         ledger_key,
         text_hash,

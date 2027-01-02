@@ -200,7 +200,7 @@ For agents, the important calls are:
 - **Explicit lifecycle:** `candidate`, `confirmed`, `superseded`, `stale`, `conflicted`, `rejected`, and `archived` (tombstone). The cognition package includes a bi-temporal validity helper; it is not exposed as a current MCP/CLI query flag.
 - **Knowledge tools:** compiled wiki index (`wiki/index.md`), entity and provenance tables, ADRs and playbooks stored as typed memories, and snapshot exports.
 - **Upgrade path:** the Pure Blood binary migrates legacy stores with `musememory upgrade` (backup, parity gate, rollback). The legacy importer belongs to the TypeScript/Bun package, not the native binary.
-- **Local Studio dashboard:** run `musememory studio` for a local web console over health, search, capture, constraints, ADRs, provenance, hot cache, and exports.
+- **Local Studio dashboard:** run `musememory studio` for a local web console over health, search (with session/harness filters), capture, the shared Sessions ledger, detected/wired Harnesses status, a Setup/“Give it to your agent” card, constraints, ADRs, provenance, hot cache, and exports.
 
 ### Context compaction
 

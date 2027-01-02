@@ -37,6 +37,8 @@ musememory --version
 
 Expect `engine: "blood"`, `schemaVersion: 1001`, `dbPath` ending in `memory.blood.db`, and `cryptoAudit: "audited (OpenSSL 3 libcrypto via FFI)"`. Release binaries have no Node/Bun/npm runtime and link the system OpenSSL 3 `libcrypto` library.
 
+Studio also provides read-only **Sessions** (shared ledger), **Harnesses** (detected/wired status), and **Setup** (copyable agent prompt + zero-daemon guidance) views plus session/harness filters in Memories search. These views never mutate harness configs; team members should use explicit CLI commands for wiring/unwiring.
+
 ### Run Studio with bearer auth
 
 Loopback is the default bind for local use:

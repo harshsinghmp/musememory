@@ -29,6 +29,7 @@ Shipped and verified:
 - Unified session ledger and retrieval filters: shared `.memory/sessions.json` written by `ingest`, `hooks run`, and `harvest`; `musememory sessions [list|show]`; `memory_context(action="search"|"recall"|"ranked")` accepts `session_id` and `harness` filters with SQL filtering on FTS5/substring/vector and no unfiltered vector fallback.
 - Canonical session ingestion and automatic MCP wiring: `musememory ingest` adapter contract for extensions/bots/webhooks/CLIs/ADE runners; `musememory init [--dir] [--json]`; `musememory connect --auto [--with-hooks] [--only <csv>] [--init] [--status] [--uninstall|--disconnect]` detects config dirs/files and executables on `PATH`, merge-wires JSON plus Aider/Goose/Hermes YAML and Reasonix TOML, installs hooks/Cline scripts/OpenCode plugin, and reports detected/wired/unwired harnesses in `doctor`. `blood/install.sh --auto-wire` / `--wire <csv>` / `MUSEMEMORY_AUTO_WIRE=1` are explicit opt-ins. See [`install.md`](./install.md), [`harness-capability-matrix.md`](./harness-capability-matrix.md), and [`ingest-adapter-contract.md`](./ingest-adapter-contract.md).
 - README and Pure Blood site “Give it to your agent” card with copyable prompt, direct commands, and harness matrix link.
+- Studio SOW refresh: shared setup/session contracts in `muse.setup`, read-only `/api/sessions`, `/api/harnesses`, `/api/setup/status`, session/harness search filters, and Studio tabs for Sessions, Harnesses, and Setup with copyable agent setup steps and zero-daemon guidance.
 
 ## Next
 

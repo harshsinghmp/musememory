@@ -210,9 +210,15 @@ printf '%s\n' '{"cwd":"'"$PWD"'","session_id":"abc","harness":"my-bot","agent":"
 musememory studio --dir . --port 7777
 ```
 
-Studio binds loopback by default. Use `--token` or `MUSE_BEARER_TOKEN` when exposing it beyond loopback, and pass `--allowed-origins` for browser clients that send an `Origin` header. The dashboard includes health cards, search, capture, constraints, ADRs, provenance, profiles, exports, and the Hot Cache tab backed by `GET /api/hot-cache`.
+Studio binds loopback by default. Use `--token` or `MUSE_BEARER_TOKEN` when exposing it beyond loopback, and pass `--allowed-origins` for browser clients that send an `Origin` header. The dashboard shares the dark Blood stylesheet tokens and includes:
 
-Studio keeps the warm-teal `site_stylesheet()` component system. The public site built by `musememory site build` uses the separate dark blood single-page stylesheet.
+- **Memories:** health summary, BM25 search, session/harness filters, capture drawer, lifecycle actions, exports.
+- **Sessions:** read-only summaries from the shared `.memory/sessions.json` ledger (`sessionId`, harness, agent, last event, units, captured, duplicates, blocked) with session/harness filtering.
+- **Harnesses:** detected MCP configs plus native hooks/plugin status (`wired` / `unwired` / `error`) with exact paths. Read-only; no configs are created or modified here.
+- **Setup:** store initialization state, session/harness counts, copyable “Give it to your agent” prompt, step-by-step `init` / `connect --auto --with-hooks` / `--only` / `--status` / `--uninstall` commands, and the zero-daemon / capture-channel guidance.
+- **Constraints & Handoff, ADRs, Provenance, Hot Cache, Profiles:** existing detailed views (Hot Cache backed by `GET /api/hot-cache`).
+
+Studio exposes read-only JSON endpoints for these views: `GET /api/sessions?session=<id>&harness=<id>&limit=<n>`, `GET /api/harnesses`, and `GET /api/setup/status`. Memory search accepts `session_id` and `harness` filters via `GET /api/memories?q=...&session_id=...&harness=...` or `POST /api/search`. The public site built by `musememory site build` uses the separate static single-page stylesheet.
 
 ## Upgrading from the TypeScript version
 

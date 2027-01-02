@@ -37,7 +37,7 @@ What Studio exposes:
 | `GET /api/events` | Server-Sent Events stream for Studio refresh |
 | `POST /mcp` | Streamable HTTP MCP endpoint with bearer auth and Origin checks |
 
-Studio keeps the warm-teal `site_stylesheet()` component system, CSP defaults, keyboard-accessible controls, theme toggle, and a refresh button. It is not the public website.
+Studio shares the dark Blood `site_stylesheet()` tokens plus CSP defaults, keyboard-accessible controls, theme toggle, and a refresh button. Its Memories view filters by `session_id`/`harness`; Sessions, Harnesses, and Setup tabs expose the shared session ledger, detected/wired harness status, and copyable agent setup steps read-only. It is not the public website.
 
 ## 3. Health and diagnostics
 

@@ -5,6 +5,7 @@ Package {
     caps: [.Clock, .Fs, .Stdio, .Random, .Env, .Process, .Net, .Scheduler]
     deps: [
         Dep { name: "muse.core", source: .Path { path: "../core" }, caps: [] }
+        Dep { name: "muse.setup", source: .Path { path: "../setup" }, caps: [.Clock, .Fs, .Env, .Random, .Process] }
         Dep { name: "muse.security", source: .Path { path: "../security" }, caps: [.Fs, .Random, .Process, .Env], allow_ffi: true }
         Dep { name: "muse.storage", source: .Path { path: "../storage" }, caps: [.Clock, .Fs, .Stdio, .Random, .Env, .Process], allow_ffi: true }
         Dep { name: "muse.mcp", source: .Path { path: "../mcp" }, caps: [.Clock, .Fs, .Stdio, .Random, .Env, .Process], allow_ffi: true }

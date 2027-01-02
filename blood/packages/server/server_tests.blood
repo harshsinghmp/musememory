@@ -13,7 +13,7 @@ priv fn make_test_cfg(root: str) -> ServerConfig {
     }
 }
 
-priv fn run_server_routes_test(root: str) needs { std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys } {
+priv fn run_server_routes_test(root: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, muse.security.OpenSslSys } {
     let cfg = make_test_cfg(root)
 
     // 1. Security guards: Origin deny-by-default & DNS rebinding Host allowlist
@@ -80,10 +80,113 @@ priv fn run_server_routes_test(root: str) needs { std.sys.Fs, std.sys.Clock, mus
 
 test "server: Studio /api/*, SSE, Streamable HTTP /mcp, and security guards" {
     provide { std.sys.Host } {
-        provide { muse.security.OpenSslSys } {
-            let tmp = std.r#test.TempDir.with_prefix("muse-p3b-srv-")?
-            run_server_routes_test(tmp.path())
-            tmp.close()?
+        provide { std.sys.Env.Test } {
+            provide { muse.security.OpenSslSys } {
+                let tmp = std.r#test.TempDir.with_prefix("muse-p3b-srv-")?
+                run_server_routes_test(tmp.path())
+                tmp.close()?
+            }
+        }
+    }
+}
+
+priv fn run_studio_sow_test(root: str, home: str)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, muse.security.OpenSslSys }
+    fails { std.sys.IoError, std.Malformed }
+{
+    let cfg = make_test_cfg(root)
+    let ctx = muse.mcp.ServerContext { project_dir: root.clone(), profile: .Full, description_mode: .Full }
+    let mem_dir = std.path.join(root.clone(), ".memory")
+    muse.security.ensure_shared_dir(mem_dir.clone())?
+
+    // Shared session ledger rows from ingest/hooks/harvest channels.
+    let _ = muse.setup.session_ledger_record(mem_dir.clone(), "session:ses_alpha", "hash_a", "cline", "bot-a", "ses_alpha", "turn", 2, 1, 1, 0)
+    let _ = muse.setup.session_ledger_record(mem_dir.clone(), "session:ses_beta", "hash_b", "cursor", "bot-b", "ses_beta", "event", 1, 1, 0, 0)
+    let before_ledger = std.sys.Fs.read_text(std.path.join(mem_dir.clone(), "sessions.json"))?
+
+    // Two captured memories with harness + session provenance.
+    let c1 = muse.mcp.dispatch_tool_call(ctx, "memory_capture", "{\"action\":\"entry\",\"title\":\"Alpha decision\",\"content\":\"Decision: alpha studio filter memory\",\"session_id\":\"ses_alpha\",\"tags\":\"harness:cline\"}")
+    assert !c1.is_error()
+    let c2 = muse.mcp.dispatch_tool_call(ctx, "memory_capture", "{\"action\":\"entry\",\"title\":\"Beta decision\",\"content\":\"Decision: beta studio filter memory\",\"session_id\":\"ses_beta\",\"tags\":\"harness:cursor\"}")
+    assert !c2.is_error()
+
+    // Sessions API + filtering, read-only.
+    let sess_all = route_request(cfg, "GET", "/api/sessions", .None, .Some("127.0.0.1:7777"), .None, "")
+    assert sess_all.status == 200 && sess_all.body.contains("ses_alpha") && sess_all.body.contains("ses_beta") && sess_all.body.contains("\"total\":2")
+    let sess_alpha = route_request(cfg, "GET", "/api/sessions?session=ses_alpha", .None, .Some("127.0.0.1:7777"), .None, "")
+    assert sess_alpha.status == 200 && sess_alpha.body.contains("ses_alpha") && !sess_alpha.body.contains("ses_beta")
+    let sess_cursor = route_request(cfg, "GET", "/api/sessions?harness=cursor", .None, .Some("127.0.0.1:7777"), .None, "")
+    assert sess_cursor.status == 200 && sess_cursor.body.contains("ses_beta") && !sess_cursor.body.contains("ses_alpha")
+    let sess_none = route_request(cfg, "GET", "/api/sessions?session=ses_beta&harness=cline", .None, .Some("127.0.0.1:7777"), .None, "")
+    assert sess_none.status == 200 && sess_none.body.contains("\"count\":0")
+    assert std.sys.Fs.read_text(std.path.join(mem_dir.clone(), "sessions.json"))? == before_ledger
+
+    // Harnesses API reports detected MCP + hook status without mutating configs.
+    let settings_path = std.path.join(std.path.join(home.clone(), ".claude"), "settings.json")
+    let before_settings = std.sys.Fs.read_text(settings_path.clone())?
+    let harnesses = route_request(cfg, "GET", "/api/harnesses", .None, .Some("127.0.0.1:7777"), .None, "")
+    assert harnesses.status == 200
+    assert harnesses.body.contains("claude-code")
+    assert harnesses.body.contains("hooks:claude")
+    assert harnesses.body.contains("\"wired\"")
+    assert std.sys.Fs.read_text(settings_path.clone())? == before_settings
+    assert !((try std.sys.Fs.exists(std.path.join(home.clone(), ".cursor"))) is .Ok(true))
+
+    // Setup status API exposes store/session/harness state + copyable command contract.
+    let setup = route_request(cfg, "GET", "/api/setup/status", .None, .Some("127.0.0.1:7777"), .None, "")
+    assert setup.status == 200
+    assert setup.body.contains("\"status\":\"initialized\"")
+    assert setup.body.contains("\"storeInitialized\":true")
+    assert setup.body.contains("\"sessionCount\":2")
+    assert setup.body.contains("\"zeroDaemon\":true")
+    assert setup.body.contains("\"connect\":\"musememory connect --auto --with-hooks --dir .\"")
+
+    // Memory search filters apply through Studio GET query params and POST /api/search.
+    let get_alpha = route_request(cfg, "GET", "/api/memories?q=Decision&session_id=ses_alpha", .None, .Some("127.0.0.1:7777"), .None, "")
+    assert get_alpha.status == 200 && get_alpha.body.contains("Alpha decision") && !get_alpha.body.contains("Beta decision")
+    let get_cursor = route_request(cfg, "GET", "/api/memories?q=Decision&harness=cursor", .None, .Some("127.0.0.1:7777"), .None, "")
+    assert get_cursor.status == 200 && get_cursor.body.contains("Beta decision") && !get_cursor.body.contains("Alpha decision")
+    let post_beta = route_request(cfg, "POST", "/api/search", .None, .Some("127.0.0.1:7777"), .None, "{\"query\":\"Decision\",\"session_id\":\"ses_beta\",\"harness\":\"cursor\"}")
+    assert post_beta.status == 200 && post_beta.body.contains("Beta decision") && !post_beta.body.contains("Alpha decision")
+
+    // Dashboard + stylesheet expose the new SOW tabs, filters, setup card, and copy affordances.
+    let ui = route_request(cfg, "GET", "/", .None, .Some("127.0.0.1:7777"), .None, "")
+    assert ui.status == 200
+    assert ui.body.contains("Sessions")
+    assert ui.body.contains("Harnesses")
+    assert ui.body.contains("Setup")
+    assert ui.body.contains("Give it to your agent")
+    assert ui.body.contains("data-copy-target")
+    assert ui.body.contains("filter-session")
+    assert ui.body.contains("No background service")
+    let css = route_request(cfg, "GET", "/studio.css", .None, .Some("127.0.0.1:7777"), .None, "")
+    assert css.status == 200 && css.body.contains(".setup-card") && css.body.contains(".status-pill--wired") && css.body.contains("@media print")
+}
+
+test "server: Studio SOW sessions, harnesses, setup, filters, and copyable UI" {
+    provide { std.sys.Host } {
+        provide { std.sys.Env.Test } {
+            provide { muse.security.OpenSslSys } {
+                let tmp = std.r#test.TempDir.with_prefix("muse-studio-sow-")?
+                let err = try {
+                    let home = std.path.join(tmp.path(), "home")
+                    let project = std.path.join(tmp.path(), "project")
+                    muse.security.ensure_shared_dir(std.path.join(home.clone(), ".claude"))?
+                    muse.security.ensure_shared_dir(project.clone())?
+                    muse.security.write_shared_text(std.path.join(std.path.join(home.clone(), ".claude"), "settings.json"), "{\"hooks\":{\"Stop\":[{\"type\":\"command\",\"command\":\"musememory hooks run --event Stop\"}]}}")?
+                    std.sys.Env.Test.set("HOME", home.clone())
+                    run_studio_sow_test(project, home)?
+                    ""
+                } catch {
+                    std.sys.IoError { path, kind } => "io error at $path: $kind"
+                    std.Malformed { .. } => "malformed utf8"
+                }
+                tmp.close()?
+                if !err.is_empty() {
+                    std.sys.Stdio.eprintln("studio sow test failed: $err")
+                    assert false
+                }
+            }
         }
     }
 }

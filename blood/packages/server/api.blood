@@ -127,7 +127,7 @@ pub fn route_request(
     host: Option<str>,
     auth_header: Option<str>,
     body: str,
-) -> ApiReply needs { std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys } {
+) -> ApiReply needs { std.sys.Fs, std.sys.Env, std.sys.Clock, muse.security.OpenSslSys } {
     // 1. Origin deny-by-default (#511)
     let orig_dec = muse.mcp.validate_origin(origin, cfg.allowed_origins)
     if !orig_dec.allowed {
@@ -191,6 +191,30 @@ pub fn route_request(
         return json_reply(if is_err { 400 } else { 200 }, allow_orig, json)
     }
 
+    if method == "GET" && path == "/api/sessions" {
+        let mem_dir = muse.mcp.memory_dir_for(cfg.project_dir.clone())
+        let session_filter = query_param(query, "session") ?? ""
+        let harness_filter = query_param(query, "harness") ?? ""
+        let limit_raw = query_param(query, "limit") ?? "100"
+        let parsed_limit = std.num.parse_u64(limit_raw.trim()) catch {
+            std.Overflow => 100,
+            std.Malformed { .. } => 100,
+        }
+        let limit = if parsed_limit == 0 || parsed_limit > 500 { 100 } else { parsed_limit }
+        let json = muse.setup.session_list_json(mem_dir, session_filter, harness_filter, limit)
+        return json_reply(200, allow_orig, json)
+    }
+
+    if method == "GET" && path == "/api/harnesses" {
+        let json = muse.setup.harness_status_json(cfg.project_dir.clone(), true)
+        return json_reply(200, allow_orig, json)
+    }
+
+    if method == "GET" && path == "/api/setup/status" {
+        let json = setup_status_json(cfg)
+        return json_reply(200, allow_orig, json)
+    }
+
     if method == "GET" && path == "/api/profiles" {
         let (_, json) = call_mcp_json(cfg, "memory_verify", "{\"action\":\"profiles\"}")
         return json_reply(200, allow_orig, json)
@@ -236,7 +260,10 @@ pub fn route_request(
     if method == "GET" && path == "/api/memories" {
         let q = query_param(query, "q") ?? ""
         if !q.is_empty() {
-            let (is_err, json) = call_mcp_json(cfg, "memory_context", "{\"action\":\"search\",\"query\":${std.json.encode(q)}}")
+            let sid = query_param(query, "session_id") ?? ""
+            let harness = query_param(query, "harness") ?? ""
+            let args_json = search_args_for(q, sid, harness)
+            let (is_err, json) = call_mcp_json(cfg, "memory_context", args_json)
             return json_reply(if is_err { 400 } else { 200 }, allow_orig, json)
         }
         let (_, json) = call_mcp_json(cfg, "memory_context", "{\"action\":\"lifecycle_status\"}")
@@ -412,6 +439,46 @@ pub fn route_request(
     }
 
     json_reply(404, allow_orig, "{\"error\":\"not_found\",\"path\":${std.json.encode(path)}}")
+}
+
+priv fn search_args_for(q: str, session_id: str, harness: str) -> str {
+    let args = "{\"action\":\"search\",\"query\":${std.json.encode(q)}"
+    let with_session = if session_id.trim().is_empty() {
+        args
+    } else {
+        "${args},\"session_id\":${std.json.encode(session_id.trim())}"
+    }
+    let with_harness = if harness.trim().is_empty() {
+        with_session
+    } else {
+        "${with_session},\"harness\":${std.json.encode(harness.trim())}"
+    }
+    "${with_harness}}"
+}
+
+priv fn setup_status_json(cfg: ServerConfig) -> str needs { std.sys.Fs, std.sys.Env } {
+    let mem_dir = muse.mcp.memory_dir_for(cfg.project_dir.clone())
+    let db_path = std.path.join(mem_dir.clone(), "memory.blood.db")
+    let current_path = std.path.join(mem_dir.clone(), "CURRENT.md")
+    let store_exists = match try std.sys.Fs.stat(mem_dir.clone()) {
+        .Ok(st) => st.kind is .Dir,
+        .Err(_) => false,
+    }
+    let db_exists = match try std.sys.Fs.exists(db_path.clone()) {
+        .Ok(b) => b,
+        .Err(_) => false,
+    }
+    let current_exists = match try std.sys.Fs.exists(current_path.clone()) {
+        .Ok(b) => b,
+        .Err(_) => false,
+    }
+    let sessions = muse.setup.session_entries_filtered(mem_dir.clone(), "", "")
+    let rows = muse.setup.harness_status_rows(cfg.project_dir.clone(), true)
+    let harness_count = rows.len()
+    let harness_json = muse.setup.harness_rows_json(rows)
+    let profile = muse.core.Profile.as_str(cfg.profile)
+    let status = if db_exists { "initialized" } else { "uninitialized" }
+    "{\"status\":\"$status\",\"profile\":${std.json.encode(profile)},\"projectDir\":${std.json.encode(cfg.project_dir)},\"storeDir\":${std.json.encode(mem_dir)},\"storeInitialized\":$db_exists,\"storeDirExists\":$store_exists,\"dbPath\":${std.json.encode(db_path)},\"currentPath\":${std.json.encode(current_path)},\"currentExists\":$current_exists,\"sessionCount\":${sessions.len()},\"harnesses\":$harness_json,\"harnessCount\":$harness_count,\"zeroDaemon\":true,\"commands\":{\"init\":\"musememory init --dir .\",\"connect\":\"musememory connect --auto --with-hooks --dir .\",\"only\":\"musememory connect --auto --with-hooks --only claude-code,cursor,codex,opencode --dir .\",\"status\":\"musememory connect --auto --status --dir . --json\",\"uninstall\":\"musememory connect --auto --uninstall --dir .\",\"sessions\":\"musememory sessions list --dir . --json\",\"ingest\":\"musememory ingest --json\",\"harvest\":\"musememory harvest --dir . --source auto --json\"}}"
 }
 
 priv fn opt_json_str(raw: str, key: str) -> Option<str> {

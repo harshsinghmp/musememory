@@ -66,7 +66,7 @@ test "cross-impl crypto vectors match node:crypto byte-for-byte"
 /// Consolidated E2E parity test: storage extras (originals, KNN, OKF v0.2, claims NOT NULL fix,
 /// anchors), zero-stub MCP actions, resources/* & prompts/*, and all 5 consolidated Studio routes.
 priv fn run_full_parity_e2e(tmp: str)
-    needs { std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, muse.security.OpenSslSys }
     fails { std.sys.IoError, bsqlite.Error, std.Malformed, mcp.Error }
 {
     let cfg = ServerConfig { project_dir: tmp.clone(), profile: .Full }
@@ -168,11 +168,13 @@ priv fn run_full_parity_e2e(tmp: str)
 
 test "consolidated full parity e2e (storage, mcp, resources, prompts, studio routes)" {
     provide { std.sys.Host } {
-        provide { muse.security.OpenSslSys } {
-            let tmp = std.r#test.TempDir.with_prefix("muse-parity-")?
-            let ok: Option<u64> = try { run_full_parity_e2e(tmp.path())?; 1 }
-            tmp.close()?
-            assert ok is .Some(1)
+        provide { std.sys.Env.Test } {
+            provide { muse.security.OpenSslSys } {
+                let tmp = std.r#test.TempDir.with_prefix("muse-parity-")?
+                let ok: Option<u64> = try { run_full_parity_e2e(tmp.path())?; 1 }
+                tmp.close()?
+                assert ok is .Some(1)
+            }
         }
     }
 }

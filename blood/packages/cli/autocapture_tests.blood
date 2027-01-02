@@ -58,27 +58,27 @@ test "auto-capture: deterministic unit extraction strips injected context and ma
 test "auto-capture: JSON raw merge preserves user keys and is idempotent" {
     let original = "{\"theme\":\"dark\",\"hooks\":{\"Stop\":[{\"type\":\"command\",\"command\":\"echo user\"}]}}"
     let entry = "{\"type\":\"command\",\"command\":\"musememory hooks run --event Stop\",\"timeout\":10}"
-    let hooks = json_raw_get(original, "hooks") ?? "{}"
-    let stop = json_raw_get(hooks, "Stop") ?? "[]"
-    let merged = json_raw_array_upsert(stop, entry, HOOK_MARKER)
+    let hooks = muse.setup.json_raw_get(original, "hooks") ?? "{}"
+    let stop = muse.setup.json_raw_get(hooks, "Stop") ?? "[]"
+    let merged = muse.setup.json_raw_array_upsert(stop, entry, HOOK_MARKER)
     if merged is .Some(pair) {
         assert pair.1 == false
-        let new_hooks = json_raw_put(hooks, "Stop", pair.0.clone()) ?? "{}"
-        let new_doc = json_raw_put(original, "hooks", new_hooks.clone()) ?? "{}"
+        let new_hooks = muse.setup.json_raw_put(hooks, "Stop", pair.0.clone()) ?? "{}"
+        let new_doc = muse.setup.json_raw_put(original, "hooks", new_hooks.clone()) ?? "{}"
         assert new_doc.contains("\"theme\":\"dark\"")
         assert new_doc.contains("echo user")
         assert new_doc.contains(HOOK_MARKER)
         let _parsed = std.json.Value.parse(new_doc)?
         // Second upsert updates in place and keeps one owned entry.
-        let stop2 = json_raw_get(new_hooks, "Stop") ?? "[]"
-        let merged2 = json_raw_array_upsert(stop2, entry, HOOK_MARKER)
+        let stop2 = muse.setup.json_raw_get(new_hooks, "Stop") ?? "[]"
+        let merged2 = muse.setup.json_raw_array_upsert(stop2, entry, HOOK_MARKER)
         if merged2 is .Some(pair2) {
             assert pair2.1 == true
             assert pair2.0 == pair.0
         } else {
             assert false
         }
-        let removed = json_raw_array_remove(pair.0, HOOK_MARKER)
+        let removed = muse.setup.json_raw_array_remove(pair.0, HOOK_MARKER)
         if removed is .Some(r) {
             assert r.1 == 1
             assert r.0.contains("echo user")

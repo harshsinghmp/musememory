@@ -186,7 +186,40 @@ pub fn studio_stylesheet() -> str {
       box-shadow: var(--shadow-md);
     }
 
+    /* Studio SOW: filters, sessions, harnesses, setup */
+    .filter-field { flex: 1 1 9rem; min-width: 0; display: grid; gap: 0.25rem; }
+    .filter-field .field__label { color: var(--text-tertiary); }
+    .section-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-sm); margin-bottom: var(--space-md); }
+    .section-head h2 { margin: 0 0 0.25rem; font-size: var(--text-xl); }
+    .section-head p { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); max-width: 56ch; }
+    .metric-inline { display: flex; flex-wrap: wrap; gap: var(--space-2xs); margin-top: var(--space-xs); }
+    .metric-chip { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.15rem 0.5rem; border: 1px solid var(--border-subtle); border-radius: var(--radius-full); background: var(--surface-panel); color: var(--text-secondary); font-family: var(--font-mono); font-size: 0.72rem; }
+    .metric-chip b { color: var(--text-primary); font-weight: 700; }
+    .status-summary { display: flex; flex-wrap: wrap; gap: var(--space-2xs); margin-bottom: var(--space-sm); }
+    .path-mono { display: block; margin-top: 0.2rem; color: var(--text-tertiary); font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
+    .setup-banner { padding: var(--space-sm) var(--space-md); margin-bottom: var(--space-md); border: 1px solid var(--border-subtle); border-left: 3px solid var(--accent-primary-strong); border-radius: var(--radius-sm); background: var(--surface-panel); color: var(--text-secondary); font-size: var(--text-sm); }
+    .setup-banner b { color: var(--text-primary); }
+    .setup-card { padding: var(--space-md); margin-bottom: var(--space-md); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface-panel); }
+    .setup-card h3 { margin: 0 0 0.35rem; font-size: var(--text-lg); }
+    .setup-card p { margin: 0 0 var(--space-sm); color: var(--text-secondary); font-size: var(--text-sm); }
+    .setup-prompt { display: flex; align-items: flex-start; gap: var(--space-sm); padding: var(--space-sm); margin: var(--space-sm) 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-inset); }
+    .setup-prompt p { margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .command-list { display: grid; gap: var(--space-xs); }
+    .command-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); padding: var(--space-xs) var(--space-sm); border: 1px solid var(--border-subtle); border-radius: var(--radius-xs); background: var(--surface-inset); }
+    .command-row code { min-width: 0; background: none; color: var(--text-primary); font-size: var(--text-xs); line-height: 1.55; overflow-wrap: anywhere; }
+    .copy-btn { flex: none; min-height: 2.25rem; padding: 0.35rem 0.85rem; border: 1px solid var(--accent-primary-strong); border-radius: var(--radius-full); background: var(--accent-primary-strong); color: #ffffff; font-family: var(--font-mono); font-size: 0.75rem; font-weight: 700; cursor: pointer; }
+    .copy-btn:hover { background: var(--accent-primary); border-color: var(--accent-primary); }
+    .copy-btn:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+    .status-pill--wired { color: var(--accent-success); border-color: var(--accent-success); background: var(--accent-success-soft); }
+    .status-pill--unwired { color: var(--accent-warning); border-color: var(--accent-warning); background: var(--accent-warning-soft); }
+    .status-pill--error { color: var(--accent-danger); border-color: var(--accent-danger); background: var(--accent-danger-soft); }
+    .mobile-only-break { display: none; }
+
     @media (max-width: 640px) {
+      .filter-field { flex: 1 1 100%; }
+      .setup-prompt, .command-row { flex-direction: column; align-items: flex-start; }
+      .section-head { flex-direction: column; }
+      .copy-btn { min-height: 2.75rem; }
       .studio-header__actions { width: 100%; }
       .studio-header__actions .btn { flex: 1 1 auto; }
       .memory-row__actions { width: 100%; }
@@ -266,6 +299,9 @@ pub fn render_studio_dashboard_html(cfg: ServerConfig) -> str {
 
         <nav class="tab-bar no-print" aria-label="Studio views" role="tablist">
           <button class="tab-bar__btn tab-bar__btn--active" type="button" role="tab" aria-selected="true" data-tab="memories">Memories</button>
+          <button class="tab-bar__btn" type="button" role="tab" aria-selected="false" data-tab="sessions">Sessions</button>
+          <button class="tab-bar__btn" type="button" role="tab" aria-selected="false" data-tab="harnesses">Harnesses</button>
+          <button class="tab-bar__btn" type="button" role="tab" aria-selected="false" data-tab="setup">Setup</button>
           <button class="tab-bar__btn" type="button" role="tab" aria-selected="false" data-tab="current">Constraints &amp; Handoff</button>
           <button class="tab-bar__btn" type="button" role="tab" aria-selected="false" data-tab="adrs">ADRs</button>
           <button class="tab-bar__btn" type="button" role="tab" aria-selected="false" data-tab="provenance">Provenance</button>
@@ -276,8 +312,16 @@ pub fn render_studio_dashboard_html(cfg: ServerConfig) -> str {
         <section id="view-memories" role="tabpanel" aria-label="Memories explorer">
           <div class="filter-bar no-print">
             <div class="filter-bar__search">
-              <label class="skip-link" for="search-input">Search memories</label>
+              <label class="field__label" for="search-input">Search memories</label>
               <input class="field__input" id="search-input" type="search" placeholder="Search memories (BM25 full-text)…" />
+            </div>
+            <div class="filter-field">
+              <label class="field__label" for="filter-session">Session id</label>
+              <input class="field__input" id="filter-session" type="search" placeholder="ses_…" />
+            </div>
+            <div class="filter-field">
+              <label class="field__label" for="filter-harness">Harness</label>
+              <input class="field__input" id="filter-harness" type="search" placeholder="claude-code" />
             </div>
             <div class="filter-bar__group">
               <button class="btn btn--sm" type="button" id="btn-search">Search</button>
@@ -289,6 +333,85 @@ pub fn render_studio_dashboard_html(cfg: ServerConfig) -> str {
           <div class="data-panel" id="memory-panel" aria-live="polite">
             <div class="memory-row"><div class="memory-row__main"><div class="skeleton-line skeleton-line--title"></div><div class="skeleton-line skeleton-line--meta"></div></div></div>
             <div class="memory-row"><div class="memory-row__main"><div class="skeleton-line skeleton-line--title"></div><div class="skeleton-line skeleton-line--meta"></div></div></div>
+          </div>
+        </section>
+
+        <section id="view-sessions" role="tabpanel" aria-label="Sessions ledger" hidden>
+          <div class="data-panel" aria-live="polite">
+            <div class="section-head">
+              <div>
+                <h2>Sessions</h2>
+                <p>Shared ledger written by ingest, hooks run, and harvest. Newest first; read-only.</p>
+              </div>
+              <div class="metric-inline"><span class="metric-chip">recorded <b id="sessions-count">—</b></span></div>
+            </div>
+            <div class="filter-bar no-print">
+              <div class="filter-field">
+                <label class="field__label" for="sessions-session-filter">Session id</label>
+                <input class="field__input" id="sessions-session-filter" type="search" placeholder="ses_…" />
+              </div>
+              <div class="filter-field">
+                <label class="field__label" for="sessions-harness-filter">Harness</label>
+                <input class="field__input" id="sessions-harness-filter" type="search" placeholder="claude-code" />
+              </div>
+              <div class="filter-bar__group" style="align-self:end">
+                <button class="btn btn--sm" type="button" id="btn-sessions-filter">Filter sessions</button>
+              </div>
+            </div>
+            <div id="sessions-panel" aria-live="polite"></div>
+          </div>
+        </section>
+
+        <section id="view-harnesses" role="tabpanel" aria-label="Harness wiring status" hidden>
+          <div class="data-panel" aria-live="polite">
+            <div class="section-head">
+              <div>
+                <h2>Harnesses</h2>
+                <p>Detected MCP configs plus native hooks and plugin status. Read-only; verify exact state with <code>musememory connect --auto --status --dir . --json</code>.</p>
+              </div>
+              <div class="status-summary" id="harnesses-summary"></div>
+            </div>
+            <div id="harnesses-panel"></div>
+          </div>
+        </section>
+
+        <section id="view-setup" role="tabpanel" aria-label="Agent setup" hidden>
+          <div class="data-panel">
+            <div class="section-head">
+              <div>
+                <h2>Setup</h2>
+                <p>Current store and harness state plus copyable setup steps. No daemon is installed.</p>
+              </div>
+              <div class="metric-inline" id="setup-summary"></div>
+            </div>
+            <div class="setup-banner" id="setup-banner">Checking store status…</div>
+
+            <div class="setup-card">
+              <h2 style="margin:0 0 0.35rem;font-size:var(--text-xl)">Give it to your agent</h2>
+              <p>Paste this into it. The binary, the store, the hooks and MCP all get set up.</p>
+              <div class="setup-prompt">
+                <p id="agent-prompt-text">Set up musememory for me, the local-first memory engine for coding agents. Run: curl -fsSL https://raw.githubusercontent.com/harshsinghmp/musememory/main/blood/install.sh -o /tmp/musememory-install.sh &amp;&amp; sh /tmp/musememory-install.sh. That installs the musememory command and the memory symlink into ~/.local/bin. Then run musememory init --dir . to create the project store, and musememory connect --auto --with-hooks --dir . to wire MCP and hooks into every harness you detect. To pick tools, add --only claude-code,cursor,codex,opencode. Check what is wired with musememory connect --auto --status --dir . --json, inspect captured sessions with musememory sessions list --dir . --json, and read docs/agent-reference.md before you start. Tell me what is connected and how to capture from my IDE, bot, or CLI if it has no hooks.</p>
+                <button class="copy-btn" type="button" data-copy-target="agent-prompt-text">Copy</button>
+              </div>
+              <p>Or do it yourself, a line at a time. Run these from your project root.</p>
+              <div class="command-list">
+                <div class="command-row"><code id="cmd-init">musememory init --dir .</code><button class="copy-btn" type="button" data-copy-target="cmd-init">Copy</button></div>
+                <div class="command-row"><code id="cmd-connect">musememory connect --auto --with-hooks --dir .</code><button class="copy-btn" type="button" data-copy-target="cmd-connect">Copy</button></div>
+                <div class="command-row"><code id="cmd-only">musememory connect --auto --with-hooks --only claude-code,cursor,codex,opencode --dir .</code><button class="copy-btn" type="button" data-copy-target="cmd-only">Copy</button></div>
+                <div class="command-row"><code id="cmd-status">musememory connect --auto --status --dir . --json</code><button class="copy-btn" type="button" data-copy-target="cmd-status">Copy</button></div>
+                <div class="command-row"><code id="cmd-uninstall">musememory connect --auto --uninstall --dir .</code><button class="copy-btn" type="button" data-copy-target="cmd-uninstall">Copy</button></div>
+                <div class="command-row"><code id="cmd-sessions">musememory sessions list --dir . --json</code><button class="copy-btn" type="button" data-copy-target="cmd-sessions">Copy</button></div>
+                <div class="command-row"><code id="cmd-ingest">musememory ingest --json</code><button class="copy-btn" type="button" data-copy-target="cmd-ingest">Copy</button></div>
+                <div class="command-row"><code id="cmd-harvest">musememory harvest --dir . --source auto --json</code><button class="copy-btn" type="button" data-copy-target="cmd-harvest">Copy</button></div>
+              </div>
+              <p style="margin:var(--space-sm) 0 0;color:var(--text-tertiary);font-size:var(--text-xs)">Works with Claude Code, Cursor, Codex, Gemini CLI, OpenCode/T3 Code, Cline, Aider, Goose, Hermes, Reasonix, Pi, Copilot, Windsurf, Antigravity, Continue, OpenHands, Open Interpreter, Crush, Qwen Code, and any IDE/bot/CLI that can call <code>musememory ingest</code>.</p>
+            </div>
+
+            <div class="setup-card">
+              <h3>Capture channels and zero-daemon boundary</h3>
+              <p>MCP is request/response. Automatic capture comes from lifecycle hooks, Cline executable scripts, the OpenCode plugin, <code>musememory ingest</code>, or transcript/SQLite <code>harvest</code>. No background service, cron job, or cloud dependency is installed.</p>
+              <p style="margin-bottom:0">Hosts with no hooks, extensions, or readable logs must call <code>ingest</code>/MCP or run <code>harvest</code> manually or from their own scheduler. Removing setup is merge-safe: <code>musememory connect --auto --uninstall --dir .</code> (add <code>--with-hooks</code> for managed hooks/plugin) preserves user config and never deletes <code>.memory/</code>.</p>
+            </div>
           </div>
         </section>
 
@@ -324,19 +447,28 @@ pub fn render_studio_dashboard_html(cfg: ServerConfig) -> str {
 
       <script>(function(){
         var byId=function(id){return document.getElementById(id);};
-        var errBanner=byId('error-banner'),errText=byId('error-text'),panel=byId('memory-panel'),secPanel=byId('view-secondary'),memView=byId('view-memories'),toast=byId('toast'),drawer=byId('capture-drawer'),ssePill=byId('sse-pill');
+        var errBanner=byId('error-banner'),errText=byId('error-text'),panel=byId('memory-panel'),secPanel=byId('view-secondary'),memView=byId('view-memories'),sessionsView=byId('view-sessions'),harnessesView=byId('view-harnesses'),setupView=byId('view-setup'),toast=byId('toast'),drawer=byId('capture-drawer'),ssePill=byId('sse-pill');
+        var activeTab='memories';
         var lastQuery='';
+        var skeletonHtml='<div class="memory-row"><div class="memory-row__main"><div class="skeleton-line skeleton-line--title"></div><div class="skeleton-line skeleton-line--meta"></div></div></div><div class="memory-row"><div class="memory-row__main"><div class="skeleton-line skeleton-line--title"></div><div class="skeleton-line skeleton-line--meta"></div></div></div>';
         function showToast(msg){toast.textContent=msg;toast.hidden=false;setTimeout(function(){toast.hidden=true;},3000);}
         function showError(msg){errText.textContent=msg;errBanner.hidden=false;}
         function clearError(){errBanner.hidden=true;}
         function api(path,opts){return fetch(path,opts).then(function(r){return r.json().then(function(d){if(!r.ok)throw new Error(d.error||d.message||('HTTP '+r.status));return d;});});}
-        function setLoading(){panel.innerHTML='<div class="memory-row"><div class="memory-row__main"><div class="skeleton-line skeleton-line--title"></div><div class="skeleton-line skeleton-line--meta"></div></div></div><div class="memory-row"><div class="memory-row__main"><div class="skeleton-line skeleton-line--title"></div><div class="skeleton-line skeleton-line--meta"></div></div></div>';}
-        function escapeHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+        function setLoading(node){node.innerHTML=skeletonHtml;}
+        function escapeHtml(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+        function downloadCopy(text,btn){
+          function done(ok){var old=btn.textContent;btn.textContent=ok?'Copied':'Copy failed';window.setTimeout(function(){btn.textContent=old;},1600);}
+          function fallback(){
+            try{var area=document.createElement('textarea');area.value=text;area.setAttribute('readonly','');area.style.position='fixed';area.style.opacity='0';document.body.appendChild(area);area.select();var ok=document.execCommand('copy');document.body.removeChild(area);return ok;}catch(e){return false;}
+          }
+          if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(function(){done(true);},function(){done(fallback());});}else{done(fallback());}
+        }
         function renderHits(hits,query){
           if(!hits||hits.length===0){
             if(query){
-              panel.innerHTML='<div class="state-box"><h3 class="state-box__title">No matches for "'+escapeHtml(query)+'"</h3><p class="state-box__body">Try broader terms or clear the search filter.</p><button class="btn" type="button" id="btn-clear-q">Clear search</button></div>';
-              byId('btn-clear-q').onclick=function(){byId('search-input').value='';lastQuery='';loadOverview();};
+              panel.innerHTML='<div class="state-box"><h3 class="state-box__title">No matches for "'+escapeHtml(query)+'"</h3><p class="state-box__body">Try broader terms, clear a session/harness filter, or verify the filter matches captured provenance.</p><button class="btn" type="button" id="btn-clear-q">Clear search and filters</button></div>';
+              byId('btn-clear-q').onclick=function(){byId('search-input').value='';byId('filter-session').value='';byId('filter-harness').value='';lastQuery='';loadOverview();};
             }else{
               panel.innerHTML='<div class="state-box"><h3 class="state-box__title">Your store is empty</h3><p class="state-box__body">Capture a verified decision, pitfall, or constraint to start building project memory.</p><button class="btn btn--primary" type="button" id="btn-empty-cap">+ Capture first memory</button></div>';
               byId('btn-empty-cap').onclick=openDrawer;
@@ -355,13 +487,13 @@ pub fn render_studio_dashboard_html(cfg: ServerConfig) -> str {
           });
         }
         function loadOverview(){
-          clearError();setLoading();
+          clearError();setLoading(panel);
           Promise.all([api('/api/health'),api('/api/stats')]).then(function(res){
             var h=res[0],s=res[1];
             byId('kpi-memories').textContent=String(h.memoryCount||0);
             byId('kpi-memories-sub').textContent=h.healthy?'Healthy store':'No DB initialized yet';
-            byId('kpi-schema').textContent='v1 ('+(h.schemaVersion||'$schema')+')';
-            byId('kpi-crypto').textContent=String(h.cryptoAudit||'audited (OpenSSL 3 libcrypto via FFI)');
+            byId('kpi-schema').textContent='v1 ('+(h.schemaVersion||'schema unknown')+')';
+            byId('kpi-crypto').textContent=String(h.cryptoAudit||'checking');
             if(lastQuery){runSearch(lastQuery);return;}
             var bySt=s.byStatus||{};
             var keys=Object.keys(bySt);
@@ -371,33 +503,115 @@ pub fn render_studio_dashboard_html(cfg: ServerConfig) -> str {
         }
         function runSearch(q){
           lastQuery=q.trim();
-          if(!lastQuery){loadOverview();return;}
-          clearError();setLoading();
-          api('/api/memories?q='+encodeURIComponent(lastQuery)).then(function(d){renderHits(d.hits||[],lastQuery);}).catch(function(e){showError('Search error: '+e.message);});
+          var sid=byId('filter-session').value.trim();
+          var harness=byId('filter-harness').value.trim();
+          if(!lastQuery&&!sid&&!harness){loadOverview();return;}
+          if(!lastQuery){showError('Enter a search query to combine with session or harness filters.');return;}
+          clearError();setLoading(panel);
+          var url='/api/memories?q='+encodeURIComponent(lastQuery);
+          if(sid)url+='&session_id='+encodeURIComponent(sid);
+          if(harness)url+='&harness='+encodeURIComponent(harness);
+          api(url).then(function(d){renderHits(d.hits||[],lastQuery);}).catch(function(e){showError('Search error: '+e.message);});
         }
-        function loadTab(name){
-          Array.prototype.forEach.call(document.querySelectorAll('.tab-bar__btn'),function(b){var active=b.getAttribute('data-tab')===name;b.classList.toggle('tab-bar__btn--active',active);b.setAttribute('aria-selected',active?'true':'false');});
-          if(name==='memories'){memView.hidden=false;secPanel.hidden=true;loadOverview();return;}
-          memView.hidden=true;secPanel.hidden=false;
-          secPanel.innerHTML='<div class="skeleton-line skeleton-line--title"></div><div class="skeleton-line skeleton-line--meta"></div>';
+        function sessionRow(e){
+          var sid=e.sessionId||e.key||'unknown session';
+          return '<article class="memory-row"><div class="memory-row__main"><h3 class="memory-row__title">'+escapeHtml(sid)+'</h3><p class="memory-row__meta">harness '+escapeHtml(e.harness||'generic')+' · agent '+escapeHtml(e.agent||'none')+' · event '+escapeHtml(e.lastEvent||'session')+' · '+escapeHtml(e.updatedAt||'')+'</p><div class="metric-inline"><span class="metric-chip">units <b>'+Number(e.units||0)+'</b></span><span class="metric-chip">captured <b>'+Number(e.captured||0)+'</b></span><span class="metric-chip">duplicates <b>'+Number(e.duplicates||0)+'</b></span><span class="metric-chip">blocked <b>'+Number(e.blocked||0)+'</b></span></div><span class="path-mono">'+escapeHtml(e.key||'')+'</span></div></article>';
+        }
+        function loadSessions(){
+          clearError();
+          var node=byId('sessions-panel');setLoading(node);
+          var sid=byId('sessions-session-filter').value.trim();
+          var harness=byId('sessions-harness-filter').value.trim();
+          var url='/api/sessions?limit=100';
+          if(sid)url+='&session='+encodeURIComponent(sid);
+          if(harness)url+='&harness='+encodeURIComponent(harness);
+          api(url).then(function(d){
+            var rows=d.sessions||[];
+            byId('sessions-count').textContent=String(d.total!==undefined?d.total:rows.length);
+            if(rows.length===0){
+              node.innerHTML='<div class="state-box"><h3 class="state-box__title">No sessions recorded yet</h3><p class="state-box__body">Capture through <code>musememory ingest</code>, installed hooks, or <code>musememory harvest</code>, then return here. The ledger lives at <code>.memory/sessions.json</code>.</p></div>';
+              return;
+            }
+            node.innerHTML=rows.map(sessionRow).join('');
+          }).catch(function(e){node.innerHTML='<div class="error-banner"><span>'+escapeHtml('Could not load sessions: '+e.message)+'</span></div>';});
+        }
+        function harnessRow(h){
+          var st=String(h.status||'unwired');
+          var cls=st==='wired'?'status-pill--wired':(st==='error'?'status-pill--error':'status-pill--unwired');
+          return '<article class="memory-row"><div class="memory-row__main"><h3 class="memory-row__title">'+escapeHtml(h.harness||'harness')+' <span class="pill '+cls+'">'+escapeHtml(st)+'</span></h3><p class="memory-row__meta">'+escapeHtml(h.role||'mcp')+' · '+escapeHtml(h.message||'')+'</p><span class="path-mono">'+escapeHtml(h.path||'')+'</span></div></article>';
+        }
+        function loadHarnesses(){
+          clearError();
+          var node=byId('harnesses-panel');setLoading(node);
+          api('/api/harnesses').then(function(d){
+            var rows=d.harnesses||[];
+            byId('harnesses-summary').innerHTML='<span class="metric-chip">detected <b>'+Number(d.count||0)+'</b></span><span class="metric-chip">wired <b>'+Number(d.wired||0)+'</b></span><span class="metric-chip">unwired <b>'+Number(d.unwired||0)+'</b></span><span class="metric-chip">errors <b>'+Number(d.errors||0)+'</b></span>';
+            if(rows.length===0){
+              node.innerHTML='<div class="state-box"><h3 class="state-box__title">No installed harnesses detected</h3><p class="state-box__body">Install a supported harness or expose its config/executable, then run <code>musememory connect --auto --with-hooks --dir .</code>. No directories or configs are created for absent tools.</p></div>';
+              return;
+            }
+            node.innerHTML=rows.map(harnessRow).join('');
+          }).catch(function(e){node.innerHTML='<div class="error-banner"><span>'+escapeHtml('Could not load harness status: '+e.message)+'</span></div>';});
+        }
+        function loadSetup(){
+          clearError();
+          var summary=byId('setup-summary'),banner=byId('setup-banner');
+          summary.innerHTML='<span class="metric-chip">checking <b>…</b></span>';
+          api('/api/setup/status').then(function(d){
+            var st=String(d.status||'uninitialized');
+            summary.innerHTML='<span class="metric-chip">store <b>'+escapeHtml(st)+'</b></span><span class="metric-chip">sessions <b>'+Number(d.sessionCount||0)+'</b></span><span class="metric-chip">harnesses <b>'+Number(d.harnessCount||0)+'</b></span><span class="metric-chip">profile <b>'+escapeHtml(d.profile||'')+'</b></span>';
+            var msg=d.storeInitialized
+              ?'<b>Store initialized.</b> '+escapeHtml(d.dbPath||'')+' · '+escapeHtml(d.projectDir||'')+' · zero-daemon read-only status.'
+              :'<b>Store not initialized yet.</b> Run <code>musememory init --dir .</code> in your project root before wiring or capturing.';
+            banner.innerHTML=msg;
+          }).catch(function(e){
+            summary.innerHTML='<span class="metric-chip">store <b>error</b></span>';
+            banner.innerHTML='<span>'+escapeHtml('Could not load setup status: '+e.message)+'</span>';
+          });
+        }
+        function loadSecondary(name){
+          setLoading(secPanel);
           var map={current:'/api/current',adrs:'/api/adrs',provenance:'/api/provenance','hot-cache':'/api/hot-cache',profiles:'/api/profiles'};
           api(map[name]||'/api/health').then(function(d){
             secPanel.innerHTML='<pre class="code-block"><code>'+escapeHtml(JSON.stringify(d,null,2))+'</code></pre>';
           }).catch(function(e){secPanel.innerHTML='<div class="error-banner"><span>'+escapeHtml(e.message)+'</span></div>';});
         }
+        function hideAllViews(){
+          memView.hidden=true;sessionsView.hidden=true;harnessesView.hidden=true;setupView.hidden=true;secPanel.hidden=true;
+        }
+        function loadTab(name){
+          activeTab=name;
+          Array.prototype.forEach.call(document.querySelectorAll('.tab-bar__btn'),function(b){var active=b.getAttribute('data-tab')===name;b.classList.toggle('tab-bar__btn--active',active);b.setAttribute('aria-selected',active?'true':'false');});
+          hideAllViews();
+          if(name==='memories'){memView.hidden=false;loadOverview();return;}
+          if(name==='sessions'){sessionsView.hidden=false;loadSessions();return;}
+          if(name==='harnesses'){harnessesView.hidden=false;loadHarnesses();return;}
+          if(name==='setup'){setupView.hidden=false;loadSetup();return;}
+          secPanel.hidden=false;loadSecondary(name);
+        }
+        function refreshActive(){
+          if(activeTab==='memories'){loadOverview();return;}
+          loadTab(activeTab);
+        }
         function openDrawer(){byId('cap-error').hidden=true;drawer.hidden=false;byId('cap-title').focus();}
         function closeDrawer(){drawer.hidden=true;byId('btn-open-capture').focus();}
         byId('btn-open-capture').onclick=openDrawer;
         byId('btn-close-capture').onclick=closeDrawer;
-        byId('btn-refresh').onclick=loadOverview;
-        byId('btn-retry').onclick=loadOverview;
+        byId('btn-refresh').onclick=refreshActive;
+        byId('btn-retry').onclick=refreshActive;
         byId('btn-search').onclick=function(){runSearch(byId('search-input').value);};
         byId('search-input').addEventListener('keydown',function(e){if(e.key==='Enter')runSearch(byId('search-input').value);});
+        byId('filter-session').addEventListener('keydown',function(e){if(e.key==='Enter')runSearch(byId('search-input').value);});
+        byId('filter-harness').addEventListener('keydown',function(e){if(e.key==='Enter')runSearch(byId('search-input').value);});
+        byId('btn-sessions-filter').onclick=loadSessions;
+        byId('sessions-session-filter').addEventListener('keydown',function(e){if(e.key==='Enter')loadSessions();});
+        byId('sessions-harness-filter').addEventListener('keydown',function(e){if(e.key==='Enter')loadSessions();});
         byId('btn-export-json').onclick=function(){api('/api/export?format=json').then(function(d){showToast('JSON export ready: '+JSON.stringify(d));}).catch(function(e){showError(e.message);});};
         byId('btn-export-mp').onclick=function(){api('/api/export?format=msgpack').then(function(d){showToast('MessagePack export: '+(d.records||0)+' records, '+(d.bytes||0)+' B');}).catch(function(e){showError(e.message);});};
         byId('btn-theme').onclick=function(){var n=document.documentElement.getAttribute('data-theme')==='light'?'dark':'light';document.documentElement.setAttribute('data-theme',n);try{localStorage.setItem('muse-theme',n);}catch(e){}};
         document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!drawer.hidden)closeDrawer();});
         Array.prototype.forEach.call(document.querySelectorAll('.tab-bar__btn'),function(b){b.onclick=function(){loadTab(b.getAttribute('data-tab'));};});
+        Array.prototype.forEach.call(document.querySelectorAll('[data-copy-target]'),function(b){b.onclick=function(){var target=byId(b.getAttribute('data-copy-target'));if(!target)return;downloadCopy(target.textContent||'',b);};});
         byId('capture-form').onsubmit=function(e){
           e.preventDefault();
           var btn=byId('btn-submit-capture');btn.disabled=true;byId('cap-error').hidden=true;

@@ -1,4 +1,4 @@
-namespace muse.cli
+namespace muse.setup
 
 // Raw JSON merge helpers built on std.json.Cursor. They preserve every member
 // they do not own verbatim (including unknown harness keys) and never need a

@@ -2,7 +2,8 @@
 
 > **Single source of truth** for the Pure Blood **`v4.1.1`** release (`v4.0.0` landed via PR #668, #670, #671, #672; `v4.0.1` patch via PR #679–#683; `v4.1.0` shipped PR #684; `v4.1.1` hotfix adds PR #686 hardening).
 > Upgraded from **`v3.7.1`** → **`v4.0.0`**; **`v4.1.0`** added the cited L0 hot cache, partial-word recall, duplicate-title hint, and single-page dark blood website on Blood `0.0.30`. **`v4.1.1`** hardens hot-cache citations, adds multi-word substring fallback, adds `memory://hot` and Studio Hot Cache, retires the legacy Astro workspace, aligns brand/SEO previews, and fixes the release site pipeline.
-> Last verified: **2027-01-01** on **`linux-x64`** with **Blood `0.0.30 (#b47e811c)`** + OpenSSL 3 `libcrypto` (`crypto_shim.c`) *(previous `v4.0.0` release verified 2026-12-30 across `linux-x64`, `linux-arm64`, and `darwin-arm64` on Blood `0.0.26 (#9278c48e)`)*.
+> Last verified: **2027-01-02** on **`linux-x64`** with **Blood `0.0.30 (#b47e811c)`** + OpenSSL 3 `libcrypto` (`crypto_shim.c`) *(previous `v4.0.0` release verified 2026-12-30 across `linux-x64`, `linux-arm64`, and `darwin-arm64` on Blood `0.0.26 (#9278c48e)`)*.
+> Studio SOW refresh verified: Blood `check`, `lint` (0 warnings), `test` **57/57**, Studio browser QA **17/17** (tabs, filters, copy, responsive 1440/390/320, axe 0 critical/serious, clean console), site QA 21/21.
 
 ---
 
@@ -28,6 +29,7 @@ blood/
 ├── README.md                    # This file (sole Blood port document)
 ├── packages/
 │   ├── core/        (caps: [])  # 7-state types, 12 ToolSpecs, v1 schema (user_version=1001), parity structs
+│   ├── setup/                   # Shared session ledger, harness detection/status, JSON/YAML/TOML merge contracts
 │   ├── security/                # Vibeguard (8 rules, ReDoS-free), prompt fencing, ACL-safe 0o775/0o666, crypto
 │   ├── storage/                 # bsqlite WAL + FTS5, MessagePack hot records/export, backup, v11 importer
 │   ├── retrieval/   (caps: [])  # T-504 sanitize, 256-dim trigram + i8 cosine KNN, T-616 abstention, T-617, RRF
@@ -66,7 +68,8 @@ Automatic capture is opt-in, fail-open, zero-daemon, and independent of `AGENTS.
 - `musememory ingest` is the canonical project/session contract for custom IDEs, bots, webhooks, and CLIs: JSON stdin/`--payload`/`--file`, optional `session_id`/`harness`/`agent`/`event`, `harness:`/`agent:` tag provenance, shared `.memory/sessions.json` ledger, and cross-harness content-hash dedup into the same project store.
 - `musememory connect --auto [--with-hooks] [--only <csv>] [--init] [--status] [--uninstall|--disconnect]` detects installed harnesses by config dir/file or executable on `PATH`, and merge-writes MCP entries for JSON profiles, Aider/Goose/Hermes YAML, and Reasonix TOML. It preserves user content, supports selected wiring, idempotent project init, non-mutating status, and merge-safe unwiring; `doctor` reports detected/wired/unwired harnesses. `blood/install.sh --auto-wire` / `--wire <csv>` / `MUSEMEMORY_AUTO_WIRE=1` are explicit opt-ins; full steps live in [`docs/install.md`](../docs/install.md).
 - MCP wiring is a tool surface, not a conversation observer: automatic capture runs through hooks/plugin/`ingest`/`harvest`; MCP-connected agents can call `memory_capture` directly. Hosts with no hooks/extensions/logs call `ingest`/MCP or run `harvest` manually/scheduled; zero-daemon edge cases and opt-in scheduling guidance are in the capability matrix.
-- Covered by Blood tests (56 passing): unit extraction/injected-context stripping, raw JSON merge preserving user config, YAML/TOML merge/unwire, store resolution home guard, fail-open/secret blocking/content-hash dedup, ADR-006 install/uninstall idempotence, Cline executable hooks, shared session ledger, sessions CLI, retrieval filters, whole-file JSON/SQLite/Cursor/Cline/Codex/Copilot/Pi harvest adapters, OpenCode SQLite fixture, generated plugin spawning `harvest`, canonical `ingest`, binary/PATH detection, and `connect --auto` lifecycle (`--only`, `--init`, `--status`, `--uninstall`).
+- Studio SOW refresh: shared `muse.setup` contracts (`session_ledger`, `harness` status, JSON/config merge helpers), read-only Studio APIs (`/api/sessions`, `/api/harnesses`, `/api/setup/status`), session/harness memory filters, and Studio **Sessions / Harnesses / Setup** tabs with copyable “Give it to your agent” setup steps, zero-daemon guidance, responsive states, and tests.
+- Covered by Blood tests (57 passing): unit extraction/injected-context stripping, raw JSON merge preserving user config, YAML/TOML merge/unwire, store resolution home guard, fail-open/secret blocking/content-hash dedup, ADR-006 install/uninstall idempotence, Cline executable hooks, shared session ledger, sessions CLI, retrieval filters, whole-file JSON/SQLite/Cursor/Cline/Codex/Copilot/Pi harvest adapters, OpenCode SQLite fixture, generated plugin spawning `harvest`, canonical `ingest`, binary/PATH detection, and `connect --auto` lifecycle (`--only`, `--init`, `--status`, `--uninstall`).
 
 **Verified Blood `0.0.30` quirks already handled in code:**
 1. **POSIX ACL mask collapse:** `std.sys.Fs.make_dir_all` preserves `mask::rwx`, but `std.sys.write_text` creates `0600` (`mask::---`) and `bsqlite.Database.open_rw` creates `0644` (`mask::r--`). **Fix:** pre-create DB and `-wal`/`-shm` sidecars via `open_mode_os(..., 0o666)` and write atomically via `AtomicFile.create(path, 0o666)` — **zero `chmod`, zero `chown`**.

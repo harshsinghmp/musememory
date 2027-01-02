@@ -1,4 +1,4 @@
-namespace muse.cli
+namespace muse.setup
 
 /// Marker comment that lets merge-only YAML/TOML wiring remove or replace only
 /// musememory-owned blocks while preserving every user line verbatim.

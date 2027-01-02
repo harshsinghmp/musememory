@@ -20,7 +20,7 @@ pub fn site_stylesheet() -> str {
       font-style: normal;
       font-weight: 100 900;
       font-display: swap;
-      src: url("/musememory/fonts/public-sans-var.woff2") format("woff2");
+      src: local("Public Sans"), local("Public Sans Regular"), local("Liberation Sans"), local("Arial");
     }
     @font-face {
       font-family: "Public Sans-Fallback";
@@ -38,21 +38,21 @@ pub fn site_stylesheet() -> str {
       font-style: normal;
       font-weight: 400;
       font-display: swap;
-      src: url("/musememory/fonts/stix-two-text-400.woff2") format("woff2");
+      src: local("STIX Two Text"), local("Georgia"), local("Times New Roman");
     }
     @font-face {
       font-family: "Space Mono";
       font-style: normal;
       font-weight: 400;
       font-display: swap;
-      src: url("/musememory/fonts/space-mono-400.woff2") format("woff2");
+      src: local("Space Mono"), local("IBM Plex Mono"), local("Menlo"), local("Consolas");
     }
     @font-face {
       font-family: "Space Mono";
       font-style: normal;
       font-weight: 700;
       font-display: swap;
-      src: url("/musememory/fonts/space-mono-700.woff2") format("woff2");
+      src: local("Space Mono Bold"), local("Space Mono"), local("IBM Plex Mono Bold"), local("Menlo");
     }
 
     :root {
