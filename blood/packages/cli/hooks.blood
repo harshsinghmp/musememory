@@ -611,6 +611,17 @@ pub fn run_hook_cli(args: [str]) -> str
     let pview: view std.json.Value = parsed
     let event = payload_event_name(pview, explicit_event)
     let session = payload_session(pview, explicit_session)
+    let harness_raw = match hook_flag(args, "--harness") {
+        .Some(v) => v,
+        .None => payload_first_str(pview, ["harness", "harness_id", "harnessId", "source", "client", "integration", "ide"]) ?? "hook",
+    }
+    let harness = tag_value(harness_raw)
+    let agent_raw = match hook_flag(args, "--agent") {
+        .Some(v) => v,
+        .None => payload_first_str(pview, ["agent", "agent_id", "agentId", "provider", "provider_id", "model"]) ?? "",
+    }
+    let agent = if agent_raw.trim().is_empty() { "" } else { tag_value(agent_raw) }
+    let extra_tags = if agent.is_empty() { "harness:$harness".clone() } else { "harness:$harness,agent:$agent".clone() }
 
     let start_dir = match payload_workdir(pview, explicit_dir) {
         .Some(d) => d,
@@ -646,7 +657,7 @@ pub fn run_hook_cli(args: [str]) -> str
     }
     let text = if blocks.is_empty() { "" } else { std.text.join(blocks, "\n\n") }
     let source = "hook:${event}"
-    let units = if text.trim().is_empty() { [] } else { extract_memory_units(text, source) }
+    let units = if text.trim().is_empty() { [] } else { extract_memory_units_extra(text, source, extra_tags) }
     let unit_count = units.len()
     if units.is_empty() {
         let summary = CaptureSummary { captured: 0, duplicates: 0, blocked: 0, skipped: 1, errors: 0 }

@@ -157,6 +157,7 @@ For agents, the important calls are:
 - **Partial-word fallback:** when FTS5 finds no kept hit, `search`, `recall`, and `ranked` fall back to case-insensitive substring matching (single or multi-word). Tombstoned rows stay hidden in both paths.
 - **Separate flow and identity:** `CURRENT.md` holds project constraints and handoffs; `USER.md` holds personal preferences and style.
 - **Cited L0 hot cache:** pin small durable facts with validated `refs`, optional TTL, and explicit invalidation. `memory_context(action="session")` injects active constraints and hot facts at turn 1; `memory://hot` exposes them as a fenced resource, and Studio includes a Hot Cache tab.
+- **Automatic capture and MCP wiring:** `musememory connect --auto --with-hooks` detects installed harnesses, merge-wires MCP server configs, and installs fail-open hooks/OpenCode plugin where supported; `musememory ingest`, `hooks run`, and `harvest` capture session-scoped candidates into the one project store with harness/agent provenance, Vibeguard blocking, and cross-harness content-hash dedup.
 - **Explicit lifecycle:** `candidate`, `confirmed`, `superseded`, `stale`, `conflicted`, `rejected`, and `archived` (tombstone). The cognition package includes a bi-temporal validity helper; it is not exposed as a current MCP/CLI query flag.
 - **Knowledge tools:** compiled wiki index (`wiki/index.md`), entity and provenance tables, ADRs and playbooks stored as typed memories, and snapshot exports.
 - **Upgrade path:** the Pure Blood binary migrates legacy stores with `musememory upgrade` (backup, parity gate, rollback). The legacy importer belongs to the TypeScript/Bun package, not the native binary.
@@ -164,7 +165,7 @@ For agents, the important calls are:
 
 ### Context compaction
 
-`memory_state_read(action="compaction_check")` reports whether `CURRENT.md` has crossed the compaction threshold (16,384 bytes) and returns `{currentBytes, shouldCompact}`. It is a check, not an automatic hook. Pure Blood ships opt-in fail-open capture through `musememory hooks install|run` and `musememory harvest` (see [the agent reference](./docs/agent-reference.md)); those capture durable candidates and never create a store or block a session. They do not intercept host compaction, so after a host compacts or restarts a session, call `memory_context(action="session")` again to reload active constraints and cited hot facts.
+`memory_state_read(action="compaction_check")` reports whether `CURRENT.md` has crossed the compaction threshold (16,384 bytes) and returns `{currentBytes, shouldCompact}`. It is a check, not an automatic hook. Pure Blood ships opt-in fail-open capture through `musememory hooks install|run`, `musememory ingest`, `musememory harvest`, and `musememory connect --auto --with-hooks` (see [the agent reference](./docs/agent-reference.md)); those capture durable session-scoped candidates and never create a store or block a session. They do not intercept host compaction, so after a host compacts or restarts a session, call `memory_context(action="session")` again to reload active constraints and cited hot facts.
 
 ---
 

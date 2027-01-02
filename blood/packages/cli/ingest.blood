@@ -1,0 +1,335 @@
+namespace muse.cli
+
+/// Result of `musememory ingest` for one session/turn batch.
+@derive(Eq, Show)
+pub struct IngestSummary {
+    pub status: str
+    pub project: str
+    pub store: bool
+    pub session_id: str
+    pub harness: str
+    pub agent: str
+    pub event: str
+    pub units: u64
+    pub captured: u64,
+    pub duplicates: u64,
+    pub blocked: u64,
+    pub skipped: u64,
+    pub errors: u64,
+    pub dry_run: bool,
+    pub message: str,
+}
+
+priv fn ig_env(name: str) -> Option<str> needs { std.sys.Env } {
+    match try std.os.env(name) {
+        .Ok(v) => if v.trim().is_empty() { .None } else { .Some(v) },
+        .Err(_) => .None,
+    }
+}
+
+priv fn ig_read_status(path: str) -> (u64, str) needs { std.sys.Fs } {
+    match try std.sys.Fs.exists(path) {
+        .Ok(false) => (0, ""),
+        .Err(_) => (2, ""),
+        .Ok(true) => {
+            let text = std.sys.Fs.read_text(path) catch {
+                std.sys.IoError { .. } => return (2, ""),
+                std.Malformed { .. } => return (2, ""),
+            }
+            (1, text)
+        }
+    }
+}
+
+priv fn ig_write_text(path: str, text: str) -> bool needs { std.sys.Fs } {
+    match try muse.security.write_shared_text(path, text) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+}
+
+priv fn ig_payload_str(payload: view std.json.Value, keys: [str]) -> Option<str> {
+    for k in keys {
+        if json_value_string_field(payload, k) is .Some(s) {
+            if !s.trim().is_empty() { return .Some(s) }
+        }
+    }
+    .None
+}
+
+priv fn ig_start_dir(payload: view std.json.Value, explicit: Option<str>) -> str needs { std.sys.Env } {
+    if explicit is .Some(d) {
+        if !d.trim().is_empty() { return d.clone() }
+    }
+    if ig_payload_str(payload, ["project_dir", "projectDir", "cwd", "directory", "root", "workspace_root", "workspaceRoot"]) is .Some(d) {
+        return d
+    }
+    if json_value_first_workspace(payload) is .Some(d) {
+        if !d.trim().is_empty() { return d }
+    }
+    for name in ["CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR", "MUSEMEMORY_PROJECT_DIR", "PWD"] {
+        if ig_env(name) is .Some(v) { return v }
+    }
+    "."
+}
+
+fn ig_summary(source: str) -> IngestSummary {
+    IngestSummary {
+        status: "ok",
+        project: "",
+        store: false,
+        session_id: "",
+        harness: source.clone(),
+        agent: "",
+        event: "session",
+        units: 0,
+        captured: 0,
+        duplicates: 0,
+        blocked: 0,
+        skipped: 0,
+        errors: 0,
+        dry_run: false,
+        message: "",
+    }
+}
+
+fn ig_json(s: IngestSummary) -> str {
+    "{\"status\":${std.json.encode(s.status)},\"project\":${std.json.encode(s.project)},\"store\":${s.store},\"sessionId\":${std.json.encode(s.session_id)},\"harness\":${std.json.encode(s.harness)},\"agent\":${std.json.encode(s.agent)},\"event\":${std.json.encode(s.event)},\"units\":${s.units},\"captured\":${s.captured},\"duplicates\":${s.duplicates},\"blocked\":${s.blocked},\"skipped\":${s.skipped},\"errors\":${s.errors},\"dryRun\":${s.dry_run},\"message\":${std.json.encode(s.message)}}"
+}
+
+fn ig_text(s: IngestSummary) -> str {
+    "ingest: status=${s.status} project=${s.project} store=${s.store} session=${s.session_id} harness=${s.harness} agent=${s.agent} units=${s.units} captured=${s.captured} duplicates=${s.duplicates} blocked=${s.blocked} skipped=${s.skipped} errors=${s.errors}${if s.dry_run { " dryRun=true" } else { "" }}${if s.message.is_empty() { "" } else { " (${s.message})" }}"
+}
+
+fn ig_ledger_hash(ledger_text: str, key: str) -> Option<str> {
+    if ledger_text.trim().is_empty() { return .None }
+    let entry = match json_raw_get(ledger_text, key) {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    let c = std.json.Cursor.new(std.bytes.of_str(entry))
+    match try c.opt_str("hash") {
+        .Ok(.Some(h)) => .Some(h),
+        _ => .None,
+    }
+}
+
+fn ig_ledger_put(old_text: str, key: str, entry_json: str) -> Option<str> {
+    let base = if old_text.trim().is_empty() { "{}" } else { old_text }
+    match json_raw_put(base, key, entry_json) {
+        .Some(v) => .Some(v),
+        .None => json_raw_put("{}", key, entry_json),
+    }
+}
+
+fn ig_ledger_entry(hash: str, harness: str, agent: str, session_id: str, event: str, stamp: str) -> str {
+    "{\"hash\":${std.json.encode(hash)},\"harness\":${std.json.encode(harness)},\"agent\":${std.json.encode(agent)},\"session\":${std.json.encode(session_id)},\"lastEvent\":${std.json.encode(event)},\"harvestedAt\":${std.json.encode(stamp)}}"
+}
+
+/// Canonical project/session ingestion for any harness, IDE, CLI, or bot.
+/// Accepts JSON on stdin or `--payload`, or a transcript via `--file`.
+/// Captures durable candidates into the initialized project store with
+/// harness/agent tags, session id, content-hash dedup, and a session ledger.
+/// Always exits 0 for malformed/missing-store input (fail-open) unless the
+/// explicit transcript file cannot be read.
+pub fn run_ingest_command(args: [str]) -> (u8, str)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio, muse.security.OpenSslSys }
+{
+    let as_json = hook_has_flag(args, "--json")
+    let dry_run = hook_has_flag(args, "--dry-run")
+    let force = hook_has_flag(args, "--force")
+    let explicit_payload = hook_flag(args, "--payload")
+    let file_arg = hook_flag(args, "--file")
+    let explicit_dir: Option<str> = match hook_flag(args, "--dir") {
+        .Some(v) => .Some(v),
+        .None => hook_flag(args, "--project"),
+    }
+
+    let raw_payload = if explicit_payload is .Some(p) {
+        p
+    } else if file_arg is .None {
+        match try std.sys.Stdio.read_all_bytes(2_097_152) {
+            .Ok(bytes) => match raw_bytes_text(bytes.view_of()) {
+                .Some(s) => s,
+                .None => "",
+            },
+            .Err(_) => "",
+        }
+    } else {
+        "{}"
+    }
+
+    let payload_text = if raw_payload.trim().is_empty() { "{}" } else { raw_payload }
+    let parsed = match try std.json.Value.parse(payload_text) {
+        .Ok(v) => v,
+        .Err(_) => {
+            let summary = ig_summary("generic")
+            summary.status = "malformed-input"
+            summary.skipped = 1
+            summary.dry_run = dry_run
+            let out = if as_json { ig_json(summary) } else { ig_text(summary) }
+            return (0, out)
+        }
+    }
+    let pview: view std.json.Value = parsed
+
+    let harness_raw = match hook_flag(args, "--harness") {
+        .Some(v) => v,
+        .None => ig_payload_str(pview, ["harness", "harness_id", "harnessId", "source", "client", "integration", "ide"]) ?? "generic",
+    }
+    let harness = tag_value(harness_raw)
+    let agent_raw = match hook_flag(args, "--agent") {
+        .Some(v) => v,
+        .None => ig_payload_str(pview, ["agent", "agent_id", "agentId", "provider", "provider_id", "model"]) ?? "",
+    }
+    let agent = if agent_raw.trim().is_empty() { "" } else { tag_value(agent_raw) }
+    let session_raw = match hook_flag(args, "--session") {
+        .Some(v) => v,
+        .None => ig_payload_str(pview, ["session_id", "sessionId", "conversation_id", "conversationId", "thread_id", "threadId"]) ?? "",
+    }
+    let session_id = if session_raw.trim().is_empty() { "" } else { truncate_utf8(session_raw.trim(), 128) }
+    let event_raw = match hook_flag(args, "--event") {
+        .Some(v) => v,
+        .None => ig_payload_str(pview, ["event", "type", "hook_event_name", "hookEventName"]) ?? "session",
+    }
+    let event = tag_value(event_raw)
+    let start_dir = ig_start_dir(pview, explicit_dir)
+
+    let summary = ig_summary(harness.clone())
+    summary.harness = harness.clone()
+    summary.agent = agent.clone()
+    summary.session_id = session_id.clone()
+    summary.event = event.clone()
+    summary.dry_run = dry_run
+
+    let loc = match resolve_store(start_dir) {
+        .Some(l) => l,
+        .None => {
+            summary.status = "ok"
+            summary.store = false
+            summary.skipped = 1
+            summary.message = "no initialized memory store found"
+            let out = if as_json { ig_json(summary) } else { ig_text(summary) }
+            return (0, out)
+        }
+    }
+    summary.project = loc.root.clone()
+    summary.store = true
+
+    // Collect text blocks from payload fields plus explicit/embedded transcripts.
+    let blocks: Vec<str> = []
+    for t in collect_payload_texts(pview) {
+        blocks.push(t.clone())
+    }
+    if file_arg is .Some(fp) {
+        match try std.sys.Fs.read_regular_bounded(fp, 2_097_152) {
+            .Ok(bytes) => {
+                if raw_bytes_text(bytes.view_of()) is .Some(raw) {
+                    let txt = transcript_raw_to_text(raw)
+                    if !txt.trim().is_empty() { blocks.push(txt) }
+                }
+            }
+            .Err(_) => {
+                summary.errors = 1
+                summary.message = "could not read transcript file"
+            }
+        }
+    }
+    if ig_payload_str(pview, ["transcript_path", "transcriptPath"]) is .Some(tp) {
+        match try std.sys.Fs.read_regular_bounded(tp, 2_097_152) {
+            .Ok(bytes) => {
+                if raw_bytes_text(bytes.view_of()) is .Some(raw) {
+                    let txt = transcript_raw_to_text(raw)
+                    if !txt.trim().is_empty() { blocks.push(txt) }
+                }
+            }
+            .Err(_) => {}
+        }
+    }
+    let text = if blocks.is_empty() { "" } else { std.text.join(blocks, "\n\n") }
+    if text.trim().is_empty() {
+        summary.skipped = 1
+        summary.message = "no text content in ingest input"
+        let out = if as_json { ig_json(summary) } else { ig_text(summary) }
+        return (0, out)
+    }
+
+    let hash = match try muse.security.sha256_text_hex(text) {
+        .Ok(h) => h,
+        .Err(_) => {
+            summary.errors = 1
+            let out = if as_json { ig_json(summary) } else { ig_text(summary) }
+            return (0, out)
+        }
+    }
+
+    // Session ledger: same session+content is idempotent across harnesses.
+    let ledger_path = std.path.join(loc.mem_dir, "ingested-sessions.json")
+    let ledger_key = if !session_id.is_empty() {
+        "session:$session_id".clone()
+    } else if !agent.is_empty() {
+        "stream:${harness}:${agent}".clone()
+    } else {
+        "stream:${harness}".clone()
+    }
+    let (ledger_status, ledger_text) = ig_read_status(ledger_path)
+    let usable_ledger = if ledger_status == 2 { "{}" } else { ledger_text.clone() }
+    if !force {
+        if ig_ledger_hash(usable_ledger, ledger_key) is .Some(prev) {
+            if prev == hash {
+                summary.skipped = 1
+                summary.message = "session content already ingested"
+                let out = if as_json { ig_json(summary) } else { ig_text(summary) }
+                return (0, out)
+            }
+        }
+    }
+
+    let extra_tags = ""
+    if !harness.is_empty() { extra_tags = "harness:$harness".clone() }
+    if !agent.is_empty() {
+        if extra_tags.is_empty() { extra_tags = "agent:$agent".clone() }
+        else { extra_tags = "$extra_tags,agent:$agent".clone() }
+    }
+    let source = "ingest:$harness"
+    let units = extract_memory_units_extra(text, source, extra_tags)
+    let n = units.len()
+    summary.units = n
+    let imported = if n == 0 {
+        summary.skipped += 1
+        0
+    } else if dry_run {
+        summary.captured = n
+        0
+    } else {
+        let sid_opt: Option<str> = if session_id.is_empty() { .None } else { .Some(session_id.clone()) }
+        let cap = capture_memory_units(loc.mem_dir, loc.root, units, sid_opt)
+        summary.captured = cap.captured
+        summary.duplicates = cap.duplicates
+        summary.blocked = cap.blocked
+        summary.skipped += cap.skipped
+        summary.errors += cap.errors
+        cap.captured
+    }
+
+    if !dry_run {
+        let stamp = "ts_${std.sys.Clock.wall().ns / 1_000_000_000}"
+        let entry = ig_ledger_entry(hash, harness.clone(), agent.clone(), session_id.clone(), event.clone(), stamp)
+        if ig_ledger_put(usable_ledger, ledger_key, entry) is .Some(new_ledger) {
+            if !ig_write_text(ledger_path, new_ledger) {
+                summary.errors += 1
+            }
+        } else {
+            summary.errors += 1
+        }
+        let _ = audit_event(
+            loc.mem_dir,
+            "ingest:run",
+            "harness=${harness} agent=${agent} event=${event} units=${n} captured=${summary.captured} duplicates=${summary.duplicates} blocked=${summary.blocked} errors=${summary.errors}",
+        )
+        let _ = imported
+    }
+
+    let out = if as_json { ig_json(summary) } else { ig_text(summary) }
+    (0, out)
+}
