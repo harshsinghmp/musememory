@@ -5,8 +5,8 @@ node_modules/
 .pnpm-store/
 
 # Build Outputs & Bundles
-dist/
-build/
+/dist/
+/build/
 *.tsbuildinfo
 crates/*/target/
 apps/widget/src-tauri/target/
