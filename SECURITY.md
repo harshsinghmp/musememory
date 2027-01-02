@@ -9,7 +9,7 @@ musememory stores what an agent is told to remember, so a weakness here is a wea
 | **4.1.x** (Pure Blood native binary) | Security fixes land here. |
 | **≤ 4.0** | Unsupported; upgrade to the current native release. |
 
-Release `v4.1.1` is published from [GitHub Releases](https://github.com/harshsinghmp/musememory/releases/tag/v4.1.1) as signed native binaries for `linux-x64`, `linux-arm64`, and `darwin-arm64`. Run `musememory --version` to identify the binary.
+Release `v4.2.0` is published from [GitHub Releases](https://github.com/harshsinghmp/musememory/releases/tag/v4.2.0) as signed native binaries for `linux-x64`, `linux-arm64`, and `darwin-arm64`. Run `musememory --version` to identify the binary.
 
 ## Reporting a vulnerability
 
