@@ -494,6 +494,36 @@ pub fn find_same_title(
     if rows.len() > 0 { .Some(row_str(rows, 0, 0)) } else { .None }
 }
 
+/// Finds another active memory with the same content hash in the same project.
+/// Used by automatic capture channels (hooks, harvest, editor plugins) to keep
+/// repeated event delivery and transcript replays idempotent.
+pub fn find_by_content_hash(
+    mut db: bsqlite.Database,
+    content_hash: str,
+    project: str,
+) -> Option<str>
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let params: Vec<bsqlite.OwnedVal> = [
+        bsqlite.OwnedVal.text(content_hash),
+        bsqlite.OwnedVal.text(project),
+    ]
+    let rows = db.query_params(
+        """
+        SELECT id FROM memories
+        WHERE deleted_at IS NULL
+          AND status NOT IN ('archived', 'rejected', 'superseded')
+          AND project = ?2
+          AND content_hash = ?1
+        ORDER BY updated_at DESC, id ASC
+        LIMIT 1
+        """,
+        params,
+    )?
+    if rows.len() > 0 { .Some(row_str(rows, 0, 0)) } else { .None }
+}
+
 /// Returns true when `id` names an active (non-tombstoned) memory in this store.
 /// Used by `memory_state_write(action="cache_set")` to validate memory citations.
 pub fn memory_reference_exists(mut db: bsqlite.Database, id: str) -> bool

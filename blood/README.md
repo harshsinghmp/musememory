@@ -36,7 +36,7 @@ blood/
 │   ├── mcp/                     # 12 lean tools, full|compact|lazy, describe, HTTP guards, stdio loop, full handlers
 │   ├── server/                  # Studio HTTP/SSE API + Streamable HTTP /mcp + upgraded Dashboard UI (CSP)
 │   ├── site/                    # Pure Blood SSG (single-page site under /musememory/, llms.txt, llms-full.txt)
-│   └── cli/                     # Unified binary: mcp, doctor, upgrade, studio, site build, connect (52 agents)
+│   └── cli/                     # Unified binary: mcp, doctor, upgrade, studio, site build, connect (52 agents), hooks, harvest
 └── wasm/                        # Zero-cap wasm32-unknown-unknown playground module (muse_playground_wasm)
 ```
 
@@ -52,6 +52,16 @@ Hot machine state is separated from human/Git views:
 - **Cited L0 hot cache:** `hot_cache` (created additively on `user_version = 1001` stores) holds scoped `key`/`value` facts with mandatory `refs_json` citations, optional `ttl_seconds`, and invalidation history (`superseded` versions are retired, never deleted). `cache_set` validates every ref: it must be a live, non-deleted memory ID or an explicit external anchor (`doc:`, `file:`, `url:`, `session:`, `anchor:`, `http://`, `https://`). `memory_state_write(action="cache_set"|"cache_invalidate")`, `memory_state_read(action="cache_get")`, `memory_context(action="session")`, the fenced `memory://hot` resource, and Studio `GET /api/hot-cache` with its Hot Cache tab expose active facts alongside `CURRENT.md` constraints.
 - **Partial-word recall & duplicate-title hint:** `search_substring` recovers partial words when FTS5 tokenization misses (e.g. `migr` → `migration`) and now also handles multi-word queries where every term appears as a substring. Structured output reports `mode: "substring"`; both FTS and substring paths hide tombstoned rows. `find_same_title` adds a non-blocking `sameTitleAs` hint to `memory_capture`.
 - **Future research notes (non-blocking):** if `bsqlite` ever hits a blocker in a future release, Turso (MVCC + Tantivy + native vectors), `redb`/`libmdbx` + Tantivy + USearch, and Loro CRDTs for conflict-free `CURRENT` state remain documented fallback options. *(Removed competitor attribution phrasing from active docs to keep the single-ledger rule.)*
+
+### Universal auto-capture (unreleased on `main`)
+
+Automatic capture is opt-in, fail-open, zero-daemon, and independent of `AGENTS.md`:
+
+- `musememory hooks run` reads a host hook JSON payload from stdin or `--payload`, resolves the nearest initialized store (`.memory/`, `.musememory/`, `.muse-memory/`) from `--dir`/payload workspace/`PWD`, extracts deterministic durable units and `transcript_path` content, strips injected memory-context blocks, blocks secrets with Vibeguard, deduplicates candidates by content hash, and exits 0 with one JSON status line. Malformed input or a missing store produces zero writes.
+- `musememory hooks install|uninstall|status` follows ADR-006: explicit `--settings` wins, explicit `--harness` is the only way to reach a harness path, otherwise project `.agents/hooks.json` when `.agents/` exists or `~/.agents/hooks.json`. Installers merge only entries carrying the `musememory hooks run` marker and preserve user hooks/unknown keys. JSON targets: `claude`, `codex`, `gemini`, `cursor`; `--harness opencode` writes a fail-open v1/v2 plugin at `~/.config/opencode/plugins/musememory.js` that spawns `harvest` on session completion/failure/interrupt/idle (set `MUSEMEMORY_BIN` if `musememory` is not on `PATH`).
+- `musememory harvest` incrementally processes JSONL/text transcripts (`--file`) and OpenCode SQLite sessions (`--session <id> --source opencode`) using a hash+mtime ledger in `.memory/harvested-transcripts.json`; `--json`, `--dry-run`, and `--force` are supported. OpenCode access is read-only (`session_v2.directory`, `session_message`, `session_part` text/reasoning rows), keyed by the session's project directory.
+- Capability boundary: native JSON hook installers cover Claude/Codex/Gemini/Cursor, the plugin bridge covers OpenCode/T3 Code, and Aider/Cline/Copilot/Pi/terminal harnesses use transcript harvest (or explicit `--settings` JSON wiring where the host supports command hooks). Cline's executable hook directory is not written by this release. `hooks`/`harvest` never create a store, call a model, or start a daemon.
+- Covered by Blood tests: unit extraction/injected-context stripping, raw JSON merge preserving user config, store resolution home guard, fail-open/secret blocking/content-hash dedup, ADR-006 install/uninstall idempotence, transcript ledger, OpenCode SQLite fixture, and the generated plugin actually spawning `harvest` on a session-idle event.
 
 **Verified Blood `0.0.30` quirks already handled in code:**
 1. **POSIX ACL mask collapse:** `std.sys.Fs.make_dir_all` preserves `mask::rwx`, but `std.sys.write_text` creates `0600` (`mask::---`) and `bsqlite.Database.open_rw` creates `0644` (`mask::r--`). **Fix:** pre-create DB and `-wal`/`-shm` sidecars via `open_mode_os(..., 0o666)` and write atomically via `AtomicFile.create(path, 0o666)` — **zero `chmod`, zero `chown`**.
@@ -114,7 +124,7 @@ Hot machine state is separated from human/Git views:
 | **Phase 4** | `site` SSG + `wasm/` playground + Studio Dashboard UI | **DONE** — single-page dark blood site (`index.html`, `404.html`, `styles.css`, `llms.txt`, `llms-full.txt`, 5 files) built in **4 ms**; `/musememory/` links verified; zero-cap Wasm playground (`0` lint); Studio UI retains shared `site_stylesheet()` component system (BEM, 7 UI states, anti-FOUC, zero-CLS `Public Sans-Fallback`, SSE pill, CSP `default-src 'self'`). The legacy Astro workspace is retired; fonts and brand assets live under `assets/`, generators under `scripts/`, and the CI `blood` job gates the SSG in Chromium. |
 | **Phase 5** | Option A installer, `v4.*` release workflow, real E2E | **DONE** — `blood/install.sh` `--dry-run` + workflow YAML valid; copied 15 MB `v11` → Blood `v1` E2E passed (`3,927 → 3,927`, `missing_hashes=0`, **11 MB** output, `mask::rw-` preserved, live stdio `search("sqlite")` = **9 hits / `abstained=false`**, `--rollback` clean). |
 
-**Current workspace check (`v4.1.1`):** `blood check --all-errors` → `ok: check` (all 10 packages) · `blood lint` exit 0 (advice-only findings) · `blood test` → **43/43 native pass** · Single native ELF x86-64 binary (links `libcrypto.so.3`) · Cold start (`--version`) → **2 ms** · Site browser gate → **21/21**.
+**Current workspace check (`v4.1.1` + auto-capture on `main`):** `blood check --all-errors` → `ok: check` (all 10 packages) · `blood lint` exit 0 (advice-only findings) · `blood test` → **50/50 native pass** · Single native ELF x86-64 binary (links `libcrypto.so.3`) · Cold start (`--version`) → **2 ms** · Site browser gate → **21/21**.
 
 ---
 
@@ -168,5 +178,7 @@ export PATH="$HOME/.blood/bin:$PATH"
 cd blood && blood check --all-errors && blood lint && blood test
 blood build --release -o /tmp/musememory-blood packages/cli
 /tmp/musememory-blood site build --out /tmp/muse-site
+/tmp/musememory-blood hooks install --dir . --dry-run
+/tmp/musememory-blood harvest --dir . --dry-run --json
 sh blood/install.sh --dry-run
 ```

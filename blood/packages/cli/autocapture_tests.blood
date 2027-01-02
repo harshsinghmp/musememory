@@ -1,0 +1,549 @@
+namespace muse.cli
+
+priv fn ac_memory_count(project_dir: str) -> u64 needs { std.sys.Fs } {
+    let dbp = std.path.join(std.path.join(project_dir, ".memory"), "memory.blood.db")
+    let db = match try muse.storage.open_ro_db(dbp) {
+        .Ok(d) => d,
+        .Err(_) => return 0,
+    }
+    let n = match try db.query("SELECT count(*) FROM memories WHERE deleted_at IS NULL") {
+        .Ok(rows) => muse.storage.row_i64(rows, 0, 0).to_u64(),
+        .Err(_) => 0,
+    }
+    db.close()
+    n
+}
+
+priv fn ac_session_count(project_dir: str, session_id: str) -> u64 needs { std.sys.Fs } {
+    let dbp = std.path.join(std.path.join(project_dir, ".memory"), "memory.blood.db")
+    let db = match try muse.storage.open_ro_db(dbp) {
+        .Ok(d) => d,
+        .Err(_) => return 0,
+    }
+    let params: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.text(session_id)]
+    let n = match try db.query_params("SELECT count(*) FROM memories WHERE session_id = ?1", params) {
+        .Ok(rows) => muse.storage.row_i64(rows, 0, 0).to_u64(),
+        .Err(_) => 0,
+    }
+    db.close()
+    n
+}
+
+test "auto-capture: deterministic unit extraction strips injected context and markers" {
+    let text = """
+    <memory-context>
+    Decision: poisoned context must never be captured
+    </memory-context>
+    User: Decision: keep hook execution fail-open for every host
+    Assistant: Fix: dedupe auto-captured candidates by content hash
+    The user prefers using concise status reports
+    """
+    let units = extract_memory_units(text, "test")
+    assert units.len() == 3
+    let saw_decision = false
+    let saw_fix = false
+    let saw_pref = false
+    for u in units {
+        assert !u.content.contains("poisoned context")
+        if u.mem_type == "decision" { saw_decision = true }
+        if u.mem_type == "fix" { saw_fix = true }
+        if u.mem_type == "preference" { saw_pref = true }
+    }
+    assert saw_decision && saw_fix && saw_pref
+
+    let empty = extract_memory_units("  \n\n ", "test")
+    assert empty.len() == 0
+}
+
+test "auto-capture: JSON raw merge preserves user keys and is idempotent" {
+    let original = "{\"theme\":\"dark\",\"hooks\":{\"Stop\":[{\"type\":\"command\",\"command\":\"echo user\"}]}}"
+    let entry = "{\"type\":\"command\",\"command\":\"musememory hooks run --event Stop\",\"timeout\":10}"
+    let hooks = json_raw_get(original, "hooks") ?? "{}"
+    let stop = json_raw_get(hooks, "Stop") ?? "[]"
+    let merged = json_raw_array_upsert(stop, entry, HOOK_MARKER)
+    if merged is .Some(pair) {
+        assert pair.1 == false
+        let new_hooks = json_raw_put(hooks, "Stop", pair.0.clone()) ?? "{}"
+        let new_doc = json_raw_put(original, "hooks", new_hooks.clone()) ?? "{}"
+        assert new_doc.contains("\"theme\":\"dark\"")
+        assert new_doc.contains("echo user")
+        assert new_doc.contains(HOOK_MARKER)
+        let _parsed = std.json.Value.parse(new_doc)?
+        // Second upsert updates in place and keeps one owned entry.
+        let stop2 = json_raw_get(new_hooks, "Stop") ?? "[]"
+        let merged2 = json_raw_array_upsert(stop2, entry, HOOK_MARKER)
+        if merged2 is .Some(pair2) {
+            assert pair2.1 == true
+            assert pair2.0 == pair.0
+        } else {
+            assert false
+        }
+        let removed = json_raw_array_remove(pair.0, HOOK_MARKER)
+        if removed is .Some(r) {
+            assert r.1 == 1
+            assert r.0.contains("echo user")
+            assert !r.0.contains(HOOK_MARKER)
+        } else {
+            assert false
+        }
+    } else {
+        assert false
+    }
+}
+
+test "auto-capture: store resolution finds nested initialized stores and ignores home" {
+    provide { std.sys.Host } {
+        provide { std.sys.Env.Test } {
+            let tmp = std.r#test.TempDir.with_prefix("muse-ac-store-")?
+            let err = try {
+                let home = std.path.join(tmp.path(), "home")
+                let project = std.path.join(home, "project")
+                let deep = std.path.join(std.path.join(project, "src"), "deep")
+                muse.security.ensure_shared_dir(deep)?
+                muse.security.ensure_shared_dir(std.path.join(project, ".musememory"))?
+                std.sys.Env.Test.set("HOME", home.clone())
+    
+                let loc = resolve_store(deep.clone())
+                if loc is .Some(l) {
+                    assert l.root == project
+                    assert l.mem_dir.ends_with("/.musememory")
+                    assert project_label(l) == "project"
+                } else {
+                    assert false
+                }
+                let direct = resolve_store(std.path.join(project, ".musememory"))
+                if direct is .Some(d) {
+                    assert d.root == project
+                } else {
+                    assert false
+                }
+    
+                // The home directory itself must never be adopted as a project store.
+                let home_store = std.path.join(home, ".memory")
+                muse.security.ensure_shared_dir(home_store)?
+                let ignored = resolve_store(deep.clone())
+                if ignored is .Some(prev) {
+                    assert prev.mem_dir.ends_with("/.musememory")
+                    assert prev.root == project
+                } else {
+                    assert false
+                }
+                let only_home = resolve_store(std.path.join(home, "empty-sub"))
+                assert only_home is .None
+    
+                // Env override wins.
+                let other = std.path.join(tmp.path(), "other")
+                muse.security.ensure_shared_dir(std.path.join(other, ".memory"))?
+                std.sys.Env.Test.set("MUSEMEMORY_DIR", std.path.join(other, ".memory"))
+                let overridden = resolve_store(deep.clone())
+                if overridden is .Some(o) {
+                    assert o.root == other
+                } else {
+                    assert false
+                }
+                std.sys.Env.Test.unset("MUSEMEMORY_DIR")
+            ""
+            } catch {
+                std.sys.IoError { path, kind } => "io failure at $path: $kind"
+            }
+            tmp.close()?
+            if !err.is_empty() {
+                std.sys.Stdio.eprintln("auto-capture test failed: $err")
+                assert false
+            }
+        }
+    }
+}
+
+test "auto-capture: universal hook run captures, dedups, blocks secrets, fails open" {
+    provide { std.sys.Host } {
+        provide { std.sys.Env.Test } {
+            provide { muse.security.OpenSslSys } {
+                let tmp = std.r#test.TempDir.with_prefix("muse-ac-hook-")?
+            let err = try {
+                    let project = std.path.join(tmp.path(), "project")
+                    let mem_dir = std.path.join(project, ".memory")
+                    let fake_home = std.path.join(tmp.path(), "home")
+                    muse.security.ensure_shared_dir(mem_dir)?
+                    muse.security.ensure_shared_dir(fake_home.clone())?
+                    std.sys.Env.Test.set("HOME", fake_home)
+    
+                    let payload = "{\"prompt\":\"Decision: keep automatic capture fail-open\",\"session_id\":\"ses_hook\"}"
+                    let out1 = run_hook_cli(["hooks", "run", "--dir", project.clone(), "--payload", payload.clone()])
+                    assert out1.contains("\"status\":\"ok\"")
+                    assert out1.contains("\"captured\":1")
+                    assert out1.contains("\"store\":true")
+                    assert ac_memory_count(project.clone()) == 1
+                    assert ac_session_count(project.clone(), "ses_hook") == 1
+    
+                    // Repeated delivery is idempotent.
+                    let out2 = run_hook_cli(["hooks", "run", "--dir", project.clone(), "--payload", payload.clone()])
+                    assert out2.contains("\"captured\":0")
+                    assert out2.contains("\"duplicates\":1")
+                    assert ac_memory_count(project.clone()) == 1
+    
+                    // Vibeguard blocks candidate secrets and never echoes them.
+                    let secret_payload = "{\"prompt\":\"Fix: rotate key=sk-proj-abcdefghijklmnopqrstuvwxyz12345\"}"
+                    let out3 = run_hook_cli(["hooks", "run", "--dir", project.clone(), "--payload", secret_payload])
+                    assert out3.contains("\"blocked\":1")
+                    assert out3.contains("\"captured\":0")
+                    assert !out3.contains("sk-proj-abcdefghijklmnopqrstuvwxyz12345")
+                    assert ac_memory_count(project.clone()) == 1
+    
+                    // Malformed input never fails the host loop.
+                    let out4 = run_hook_cli(["hooks", "run", "--dir", project.clone(), "--payload", "{not-json"])
+                    assert out4.contains("\"status\":\"malformed-input\"")
+                    assert out4.contains("\"captured\":0")
+    
+                    // No store: no writes, no store creation.
+                    let empty_dir = std.path.join(fake_home.clone(), "uninitialized")
+                    muse.security.ensure_shared_dir(empty_dir.clone())?
+                    let out5 = run_hook_cli(["hooks", "run", "--dir", empty_dir.clone(), "--payload", payload])
+                    assert out5.contains("\"store\":false")
+                    assert out5.contains("\"captured\":0")
+                    assert !((try std.sys.Fs.exists(std.path.join(empty_dir, ".memory"))) is .Ok(true))
+    
+            ""
+            } catch {
+                std.sys.IoError { path, kind } => "io failure at $path: $kind"
+            }
+            tmp.close()?
+            if !err.is_empty() {
+                std.sys.Stdio.eprintln("auto-capture test failed: $err")
+                assert false
+            }
+            }
+        }
+    }
+}
+
+test "auto-capture: hook installers resolve ADR-006 paths and preserve user config" {
+    provide { std.sys.Host } {
+        provide { std.sys.Env.Test } {
+            provide { muse.security.OpenSslSys } {
+                let tmp = std.r#test.TempDir.with_prefix("muse-ac-install-")?
+            let err = try {
+                    let home = std.path.join(tmp.path(), "home")
+                    let project = std.path.join(tmp.path(), "project")
+                    muse.security.ensure_shared_dir(home.clone())?
+                    muse.security.ensure_shared_dir(std.path.join(project, ".agents"))?
+                    std.sys.Env.Test.set("HOME", home.clone())
+    
+                    // Project .agents layout is default when .agents exists.
+                    let resolved = resolve_hook_target(.None, .None, .Some(project.clone()))
+                    if resolved is .Ok { target: t } {
+                        assert t.path == std.path.join(std.path.join(project, ".agents"), "hooks.json")
+                        assert t.harness == "agents"
+                    } else {
+                        assert false
+                    }
+                    // Without project .agents, global ~/.agents/hooks.json is chosen even
+                    // when ~/.claude exists (never auto-select a harness path).
+                    muse.security.ensure_shared_dir(std.path.join(home, ".claude"))?
+                    let project2 = std.path.join(tmp.path(), "project2")
+                    muse.security.ensure_shared_dir(project2.clone())?
+                    let resolved2 = resolve_hook_target(.None, .None, .Some(project2))
+                    if resolved2 is .Ok { target: t2 } {
+                        assert t2.path == std.path.join(std.path.join(home, ".agents"), "hooks.json")
+                    } else {
+                        assert false
+                    }
+    
+                    // Explicit settings path merges into existing user config.
+                    let settings = std.path.join(tmp.path(), "claude-settings.json")
+                    let original = "{\"theme\":\"dark\",\"hooks\":{\"Stop\":[{\"type\":\"command\",\"command\":\"echo user-hook\"}]}}"
+                    muse.security.write_shared_text(settings.clone(), original)?
+                    let (code1, msg1) = run_hooks_command(["hooks", "install", "--settings", settings.clone(), "--harness", "claude"])
+                    assert code1 == 0
+                    assert msg1.contains("added=6")
+                    let after1 = std.sys.Fs.read_text(settings.clone())?
+                    assert after1.contains("\"theme\":\"dark\"")
+                    assert after1.contains("echo user-hook")
+                    assert after1.contains(HOOK_MARKER)
+                    let _valid1 = std.json.Value.parse(after1.clone())?
+    
+                    // Second install is byte-idempotent.
+                    let (code2, msg2) = run_hooks_command(["hooks", "install", "--settings", settings.clone(), "--harness", "claude"])
+                    assert code2 == 0
+                    assert msg2.contains("changed=false")
+                    let after2 = std.sys.Fs.read_text(settings.clone())?
+                    assert after2 == after1
+    
+                    let (scode, smsg) = run_hooks_command(["hooks", "status", "--settings", settings.clone(), "--harness", "claude"])
+                    assert scode == 0
+                    assert smsg.contains("installed=true")
+    
+                    // Uninstall removes only musememory-owned entries.
+                    let (ucode, umsg) = run_hooks_command(["hooks", "uninstall", "--settings", settings.clone(), "--harness", "claude"])
+                    assert ucode == 0
+                    assert umsg.contains("removed=6")
+                    let after3 = std.sys.Fs.read_text(settings.clone())?
+                    assert !after3.contains(HOOK_MARKER)
+                    assert after3.contains("echo user-hook")
+                    assert after3.contains("\"theme\":\"dark\"")
+                    let _valid3 = std.json.Value.parse(after3)?
+    
+                    // Missing harness config directory is rejected, never fabricated.
+                    let (mcode, mmsg) = run_hooks_command(["hooks", "install", "--harness", "gemini"])
+                    assert mcode == 1
+                    assert mmsg.contains("not found")
+    
+                    // OpenCode plugin bridge install/uninstall under explicit opt-in.
+                    let oc_config = std.path.join(std.path.join(home, ".config"), "opencode")
+                    muse.security.ensure_shared_dir(oc_config.clone())?
+                    let (ocode, _omsg) = run_hooks_command(["hooks", "install", "--harness", "opencode"])
+                    assert ocode == 0
+                    let plugin_path = std.path.join(std.path.join(oc_config, "plugins"), "musememory.js")
+                    let plugin = std.sys.Fs.read_text(plugin_path.clone())?
+                    assert plugin.contains(OPENCODE_PLUGIN_MARKER)
+                    assert plugin.contains("Bun.spawn")
+                    assert plugin.contains("\"harvest\"")
+                    assert plugin.contains("\"opencode\"")
+                    let (stcode, stmsg) = run_hooks_command(["hooks", "status", "--harness", "opencode"])
+                    assert stcode == 0
+                    assert stmsg.contains("installed=true")
+                    let (uocode, uomsg) = run_hooks_command(["hooks", "uninstall", "--harness", "opencode"])
+                    assert uocode == 0
+                    assert uomsg.contains("removed=1")
+                    assert !((try std.sys.Fs.exists(plugin_path)) is .Ok(true))
+    
+            ""
+            } catch {
+                std.sys.IoError { path, kind } => "io failure at $path: $kind"
+                std.Malformed { .. } => "malformed utf8"
+                std.json.Bad { .. } => "invalid json"
+            }
+            tmp.close()?
+            if !err.is_empty() {
+                std.sys.Stdio.eprintln("auto-capture test failed: $err")
+                assert false
+            }
+            }
+        }
+    }
+}
+
+priv fn ac_create_opencode_fixture(db_path: str, project_dir: str, session_id: str)
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    let db = bsqlite.Database.open_rw(db_path)?
+    let res = try {
+        let _ = db.exec("CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT NOT NULL)")?
+        let _ = db.exec("CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, type TEXT, seq INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT)")?
+        let _ = db.exec("CREATE TABLE session_part (message_id TEXT, session_id TEXT NOT NULL, ordinal INTEGER, type TEXT, time_created INTEGER, data TEXT)")?
+        let _ = db.exec_params(
+            "INSERT INTO session_v2 (id, directory) VALUES (?1, ?2)",
+            [bsqlite.OwnedVal.text(session_id.clone()), bsqlite.OwnedVal.text(project_dir.clone())],
+        )?
+        let user_data = "{\"time\":{\"created\":1},\"text\":\"Decision: OpenCode plugin harvests sessions through the CLI\"}"
+        let _ = db.exec_params(
+            "INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            [
+                bsqlite.OwnedVal.text("msg_users"),
+                bsqlite.OwnedVal.text(session_id.clone()),
+                bsqlite.OwnedVal.text("user"),
+                bsqlite.OwnedVal.Int(1),
+                bsqlite.OwnedVal.Int(1),
+                bsqlite.OwnedVal.Int(1),
+                bsqlite.OwnedVal.text(user_data),
+            ],
+        )?
+        let part_data = "{\"type\":\"text\",\"text\":\"Fix: OpenCode session_part text is captured too\"}"
+        let _ = db.exec_params(
+            "INSERT INTO session_part (message_id, session_id, ordinal, type, time_created, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            [
+                bsqlite.OwnedVal.text("msg_users"),
+                bsqlite.OwnedVal.text(session_id.clone()),
+                bsqlite.OwnedVal.Int(0),
+                bsqlite.OwnedVal.text("text"),
+                bsqlite.OwnedVal.Int(2),
+                bsqlite.OwnedVal.text(part_data),
+            ],
+        )?
+    }
+    db.close()
+    res?
+}
+
+test "auto-capture: harvest ledger is idempotent, secret-safe, and parses OpenCode SQLite" {
+    provide { std.sys.Host } {
+        provide { std.sys.Env.Test } {
+            provide { muse.security.OpenSslSys } {
+                let tmp = std.r#test.TempDir.with_prefix("muse-ac-harvest-")?
+            let err = try {
+                    let project = tmp.path()
+                    let mem_dir = std.path.join(project, ".memory")
+                    let fake_home = std.path.join(tmp.path(), "home")
+                    muse.security.ensure_shared_dir(mem_dir.clone())?
+                    muse.security.ensure_shared_dir(fake_home.clone())?
+                    std.sys.Env.Test.set("HOME", fake_home)
+    
+                    // Transcript fixture: JSONL + plain text fallback + injected block stripped.
+                    let transcript = std.path.join(project, "session.jsonl")
+                    let content = """
+    {"type":"assistant","message":{"content":[{"type":"text","text":"Decision: keep hooks fail-open for all hosts"}]}}
+    <memory-context>Decision: poisoned context</memory-context>
+    {"content":"Fix: dedupe auto capture by content hash"}
+    """
+                    muse.security.write_shared_text(transcript.clone(), content)?
+    
+                    let hargs: [str; 6] = ["harvest", "--dir", project.clone(), "--file", transcript.clone(), "--json"]
+                    let (code1, out1) = run_harvest_command(hargs.clone())
+                    assert code1 == 0
+                    assert out1.contains("\"status\":\"ok\"")
+                    assert out1.contains("\"captured\":2")
+                    assert out1.contains("\"units\":2")
+                    assert ac_memory_count(project.clone()) == 2
+                    let ledger_path = std.path.join(mem_dir, "harvested-transcripts.json")
+                    assert ((try std.sys.Fs.exists(ledger_path.clone())) is .Ok(true))
+                    let ledger1 = std.sys.Fs.read_text(ledger_path.clone())?
+                    assert ledger1.contains(transcript)
+                    assert ledger1.contains("\"hash\":")
+    
+                    // Rerun without changes skips via ledger.
+                    let (code2, out2) = run_harvest_command(hargs)
+                    assert code2 == 0
+                    assert out2.contains("\"captured\":0")
+                    assert out2.contains("\"skipped\":1")
+                    assert ac_memory_count(project.clone()) == 2
+    
+                    // --force re-reads but content-hash dedup prevents duplicate rows.
+                    let hforce: [str; 7] = ["harvest", "--dir", project.clone(), "--file", transcript.clone(), "--json", "--force"]
+                    let (code3, out3) = run_harvest_command(hforce)
+                    assert code3 == 0
+                    assert out3.contains("\"duplicates\":2")
+                    assert ac_memory_count(project.clone()) == 2
+    
+                    // Secret candidate is blocked and not stored.
+                    let bad_file = std.path.join(project, "secret.jsonl")
+                    muse.security.write_shared_text(bad_file.clone(), "{\"content\":\"Fix: rotate key=sk-proj-abcdefghijklmnopqrstuvwxyz12345\"}\n")?
+                    let hbad: [str; 6] = ["harvest", "--dir", project.clone(), "--file", bad_file, "--json"]
+                    let (code4, out4) = run_harvest_command(hbad)
+                    assert code4 == 0
+                    assert out4.contains("\"blocked\":1")
+                    assert out4.contains("\"captured\":0")
+                    assert ac_memory_count(project.clone()) == 2
+    
+                    // OpenCode SQLite fixture keyed by session_v2.directory.
+                    let oc_db = std.path.join(tmp.path(), "opencode.db")
+                    muse.security.ensure_shared_file(oc_db.clone())?
+                    ac_create_opencode_fixture(oc_db.clone(), project.clone(), "ses_ac_test")?
+                    std.sys.Env.Test.set("OPENCODE_DB", oc_db)
+                    let oargs: [str; 8] = ["harvest", "--dir", project.clone(), "--source", "opencode", "--session", "ses_ac_test", "--json"]
+                    let (ocode, oout) = run_harvest_command(oargs.clone())
+                    assert ocode == 0
+                    assert oout.contains("\"sessions\":1")
+                    assert oout.contains("\"captured\":2")
+                    assert ac_memory_count(project.clone()) == 4
+                    assert ac_session_count(project.clone(), "ses_ac_test") == 2
+                    let ledger2 = std.sys.Fs.read_text(ledger_path.clone())?
+                    assert ledger2.contains("opencode:session:ses_ac_test")
+    
+                    // OpenCode session rerun is ledger-idempotent.
+                    let (ocode2, oout2) = run_harvest_command(oargs)
+                    assert ocode2 == 0
+                    assert oout2.contains("\"captured\":0")
+                    assert oout2.contains("\"skipped\":1")
+                    assert ac_memory_count(project.clone()) == 4
+    
+                    // Missing session is reported without erroring the host.
+                    let margs: [str; 8] = ["harvest", "--dir", project.clone(), "--source", "opencode", "--session", "ses_missing", "--json"]
+                    let (mcode, mout) = run_harvest_command(margs)
+                    assert mcode == 0
+                    assert mout.contains("\"skipped\":1")
+    
+            ""
+            } catch {
+                std.sys.IoError { path, kind } => "io failure at $path: $kind"
+                std.Malformed { .. } => "malformed utf8"
+                be => "db failure: ${bsqlite.error_text(be)}"
+            }
+            tmp.close()?
+            if !err.is_empty() {
+                std.sys.Stdio.eprintln("auto-capture test failed: $err")
+                assert false
+            }
+            }
+        }
+    }
+}
+
+test "auto-capture: generated OpenCode plugin spawns harvest on session idle" {
+    provide { std.sys.Host } {
+        provide { std.sys.Env.Test } {
+            provide { muse.security.OpenSslSys } {
+                let tmp = std.r#test.TempDir.with_prefix("muse-ac-plugin-")?
+                let err = try {
+                    let home = std.path.join(tmp.path(), "home")
+                    let oc_config = std.path.join(std.path.join(home, ".config"), "opencode")
+                    muse.security.ensure_shared_dir(oc_config.clone())?
+                    std.sys.Env.Test.set("HOME", home.clone())
+                    let (icode, _imsg) = run_hooks_command(["hooks", "install", "--harness", "opencode"])
+                    assert icode == 0
+                    let plugin_dir = std.path.join(oc_config, "plugins")
+                    let plugin_path = std.path.join(plugin_dir, "musememory.js")
+                    assert ((try std.sys.Fs.exists(plugin_path)) is .Ok(true))
+
+                    let bin_path = std.path.join(tmp.path(), "fake-musememory")
+                    let log_path = std.path.join(tmp.path(), "plugin-args.log")
+                    let harness_path = std.path.join(plugin_dir, "harness.mjs")
+                    let harness = """
+import { readFileSync, writeFileSync, chmodSync } from "node:fs";
+const bin = "${bin_path}";
+const log = "${log_path}";
+process.env.MUSEMEMORY_BIN = bin;
+const NL = String.fromCharCode(10);
+const D = String.fromCharCode(36);
+writeFileSync(bin, ["#!/bin/sh", "printf '%s ' " + D + "@ >> " + JSON.stringify(log)].join(NL) + NL);
+chmodSync(bin, 0o755);
+const mod = await import("./musememory.js");
+const plugin = mod.default;
+let stop = null;
+const events = (async function* () {
+  yield { type: "session.execution.succeeded", properties: { sessionID: "ses_plugin_v2" } };
+  yield { type: "session.status", properties: { status: { type: "idle" }, sessionID: "ses_plugin_legacy" } };
+})();
+stop = plugin.setup({ event: { subscribe: () => events } });
+for (let i = 0; i < 80; i++) {
+  await new Promise((r) => setTimeout(r, 50));
+  try {
+    const txt = readFileSync(log, "utf8");
+    if (txt.includes("harvest") && txt.includes("opencode") && txt.includes("ses_plugin_v2") && txt.includes("ses_plugin_legacy") && txt.includes("--json")) {
+      if (stop) stop();
+      console.log("PLUGIN_OK");
+      process.exit(0);
+    }
+  } catch {}
+}
+if (stop) stop();
+process.exit(2);
+"""
+                    muse.security.write_shared_text(harness_path.clone(), harness)?
+                    let bun_cmd = std.sys.command("bun")
+                    std.sys.arg(mut bun_cmd, harness_path)
+                    let run_res = try std.sys.Process.run_status(bun_cmd)
+                    match run_res {
+                        .Ok(o) => {
+                            if o.status is .Code { code: 0 } {
+                                assert o.stdout.contains("PLUGIN_OK")
+                            } else {
+                                std.sys.Stdio.eprintln("plugin harness failed: ${o.stderr}")
+                                assert false
+                            }
+                        }
+                        .Err(_) => assert false,
+                    }
+                    ""
+                } catch {
+                    std.sys.IoError { path, kind } => "io failure at $path: $kind"
+                }
+                tmp.close()?
+                if !err.is_empty() {
+                    std.sys.Stdio.eprintln("auto-capture plugin test failed: $err")
+                    assert false
+                }
+            }
+        }
+    }
+}

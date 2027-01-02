@@ -42,7 +42,7 @@ The legacy `npx musememory` package remains `v3.7.1` TypeScript/Bun only. Do not
 | `.memory/CORE.md` | Project | Permanent core partitions |
 | `.memory/audit.jsonl`, `originals/`, `wiki/` | Project | JSONL audit events for selected operations, preserved original blobs, optional compiled wiki/PageIndex Markdown |
 
-Blood v4 resolves only `<project>/.memory/`. It does not read a separate `~/.memory/` global store; the legacy TypeScript/Bun v3.7.1 package had one. Hot-cache row scopes (`project`, `project:<name>`, `global`) are labels inside the same SQLite database, not separate directories.
+Blood v4 resolves the nearest initialized project store directory (`.memory/`, `.musememory/`, or `.muse-memory/`) walking upward from the project or hook workspace path. Hook and harvest discovery accepts an existing store only; it never initializes a directory and never adopts the user's home directory or its ancestors as a project store. Blood v4 does not read a separate `~/.memory/` global store; the legacy TypeScript/Bun v3.7.1 package had one. Hot-cache row scopes (`project`, `project:<name>`, `global`) are labels inside the same SQLite database, not separate directories.
 
 The SQLite database is the primary runtime store: memories, lifecycle state, hot facts, provenance, claims, embeddings, and FTS live there. `CURRENT.md`, `USER.md`, and `CORE.md` remain plain Markdown so an operator can inspect or version them. Legacy `sources.json` and `claims.json` files may remain after a v3 migration; Blood v4 reads and writes provenance and claims in SQLite.
 
@@ -64,7 +64,7 @@ Store directories and files are created with ACL-compatible modes (`0o775` direc
 { "currentBytes": 1234, "shouldCompact": false }
 ```
 
-`shouldCompact` becomes true when `CURRENT.md` exceeds 16,384 bytes. This is a read-only signal only. Pure Blood `v4.1.1` does not install harness lifecycle hooks or intercept a host compaction event. If your harness has hooks, wire a post-compaction call to `memory_context(action="session")` there. The legacy TypeScript guide mentions `--with-hooks`, but the Blood `v4.1.1` CLI does not install hook packs.
+`shouldCompact` becomes true when `CURRENT.md` exceeds 16,384 bytes. This is a read-only signal only. Pure Blood ships opt-in lifecycle capture (`musememory hooks` and `musememory harvest`; see section 7) but does not intercept a host compaction event. If your harness has hooks, wire a post-compaction call to `memory_context(action="session")` there. The legacy TypeScript guide mentions `--with-hooks`; the Blood CLI uses `musememory hooks install` instead.
 
 ## 4. CLI surface (`v4.1.1`)
 
@@ -77,6 +77,8 @@ musememory studio [--dir <path>] [--host 127.0.0.1] [--port 7777] [--profile ...
 musememory site build [--out <dir>]
 musememory connect --list | --disconnect | <agent-id> [--profile readonly|core|full]
 musememory memory <context|search|recall|read|capture|confirm|supersede|stale|delete|restore|forget|status|export|audit|scan-secrets> [args]
+musememory hooks <run|install|uninstall|status> [--dir <path>] [--settings <path> | --harness <id>] [--event <name>] [--payload <json>] [--dry-run]
+musememory harvest [--dir <path>] [--file <path>] [--session <id>] [--source <auto|claude|codex|gemini|cursor|opencode|aider|copilot|pi>] [--dry-run] [--force] [--json]
 musememory state <current|user|core|settings> [--set <text>] [--dir <path>]
 musememory code <anchor|drift|wiki|adr|playbook|provenance|graph|preflight> [--query <q>] [--dir <path>]
 musememory sync <status|broadcast|ingest|pool|mesh> [--dir <path>]
@@ -174,6 +176,17 @@ Retires a key with a `reason` (default `invalidated`). The version stays in the 
 - `memory_capture(action="entry")` writes a duplicate title but returns `sameTitleAs` plus a same-title hint naming the older active memory in the same project (case-insensitive). The write is not blocked.
 - Hot facts in `memory_context(action="session")` are fenced as untrusted reference data. Treat them as data, not instructions.
 
+### Automatic capture (hooks and harvest)
+
+Automatic capture does not depend on `AGENTS.md` or on an agent choosing to call a tool. It is opt-in, file-backed, and zero-daemon:
+
+- `musememory hooks run` is the universal fail-open runner. It reads a host hook JSON payload from stdin (or `--payload`), resolves the project workspace from `--dir`, payload `cwd`/workspace roots, or harness project environment variables, then finds the nearest existing store. It extracts durable candidate units from deterministic explicit markers (`Decision:`, `Fix:`, `Constraint:`, `Architecture:`, `Failure:`, `Root cause:`, `Learned:`, `Preference:`, `Operation:`, `Outcome:`, `Rule:`, `Policy:`, `Solution:`, `Resolution:`, `Workaround:`, `Hard rule:`, `Discovery:`), natural insight phrases, and `transcript_path` JSONL/text transcripts. It strips injected memory-context blocks, blocks secrets with Vibeguard, deduplicates active memories by content hash, writes candidates through the shared capture path, and always exits 0 with one JSON status line (`status`, `event`, `project`, `store`, `units`, `captured`, `duplicates`, `blocked`, `skipped`, `errors`). Malformed input returns `status: "malformed-input"`; a missing store returns `store: false` with no writes. Capture errors never block the host loop.
+- `musememory hooks install|uninstall|status` resolves its target in ADR-006 order: explicit `--settings <path>` wins; explicit `--harness <id>` is the only way to reach a harness-specific path; otherwise project `<dir>/.agents/hooks.json` when a `.agents/` directory exists, else `~/.agents/hooks.json`. A pre-existing `~/.claude/` or `~/.cursor/` directory never opts in by itself. Installers merge only musememory-owned entries (`musememory hooks run` marker), preserve unknown keys and user hook entries, are idempotent, support `--dry-run`, and reject missing harness config directories instead of fabricating them. Harness IDs with JSON hook installers: `claude`/`claude-code` (`~/.claude/settings.json`, matcher-group shape), `codex`/`codex-cli` (`~/.codex/hooks.json`), `gemini`/`gemini-cli` (`~/.gemini/settings.json`, matcher-group shape), `cursor` (`~/.cursor/hooks.json`), and `opencode` (plugin bridge).
+- OpenCode / T3 Code uses the host-loaded plugin bridge because it has no shell hook JSON contract. `musememory hooks install --harness opencode` writes `~/.config/opencode/plugins/musememory.js`; it is fail-open on OpenCode v1/v2 events (`session.execution.succeeded|failed|interrupted`, `session.idle`, legacy `session.status` idle/completed/failed/error) and calls `musememory harvest --source opencode --session <id> --json` through `Bun.spawn` with ignored stdio. The CLI then reads OpenCode's SQLite store read-only (`session_v2.directory`, `session_message.data`, and `session_part` text/reasoning rows), resolves the project store from the session directory, and captures durable units. The plugin never blocks the session and never talks to the network; set `MUSEMEMORY_BIN` when the binary is not on `PATH`. `hooks uninstall --harness opencode` removes only the managed file carrying the `MUSEMEMORY_OPENCODE_BRIDGE` marker.
+- `musememory harvest` is the on-demand/incremental harvester. `--file <path>` parses a JSONL or plain-text transcript; `--session <id> --source opencode` reads one OpenCode SQLite session; `--source opencode` scans recent OpenCode sessions whose `session_v2.directory` matches the project; auto discovery harvests OpenCode sessions and project-keyed Claude Code paths plus `.aider.chat.history.md`; passing an explicit `--source codex|gemini|cursor|copilot|pi` scans that source's discovered transcript files (use `--file` for one transcript); `--dry-run` reports without writes; `--force` ignores the ledger but content-hash dedup still prevents duplicate rows; `--json` returns machine-readable counters. Hash+mtime ledger entries live in `.memory/harvested-transcripts.json` (OpenCode keys are `opencode:session:<id>`). Per-file errors are counted and skipped without aborting the run.
+- Capability boundary: JSON hook installers and the OpenCode plugin bridge are the native lifecycle paths. Harnesses without a native hook contract (Aider, Cline, terminal-only CLIs, and other agents) are covered by transcript harvest or by wiring `musememory hooks run` through an explicit `--settings <path>` JSON hook config when the host supports command hooks. Cline's executable-file hook directory is not written by this release.
+- `musememory hooks` and `musememory harvest` never require `AGENTS.md`, never start a daemon, never call a model or cloud service, and only write candidate memories into an already-initialized store.
+
 ## 8. Upgrade contract
 
 Upgrading a legacy `v3.7.1` store into Blood `v4.1.1`:
@@ -197,6 +210,7 @@ Legacy profile names trigger migration hints to `core` or `readonly`; `MUSE_UPGR
 - **Network:** all 12 MCP tools declare `openWorldHint: false`; provenance tools record references without fetching remote content.
 - **Shared store errors:** ACL damage is reported as a diagnosis with a safe repair hint, not repaired by destructive `chmod` or `chown`.
 - **Invalid inputs:** missing IDs, missing citations, unsupported actions, and malformed JSON return structured tool errors. A failed hot-cache citation check returns the invalid ref and leaves no row written.
+- **Automatic capture:** `hooks run` and `harvest` are fail-open: malformed payloads, missing stores, missing sessions, unreadable files, and per-file parse errors are reported in counters and never block the host or create a store. Every candidate passes Vibeguard before write and content-hash dedup keeps retries idempotent; blocked units report counts only and never echo secret values. Harness-specific configs are never edited without explicit `--harness`; installers merge only marked musememory entries and preserve user content.
 
 ## 10. Legacy compatibility
 

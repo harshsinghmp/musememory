@@ -1,0 +1,185 @@
+namespace muse.cli
+
+// Raw JSON merge helpers built on std.json.Cursor. They preserve every member
+// they do not own verbatim (including unknown harness keys) and never need a
+// mutable JSON DOM. All functions return Option so malformed existing files are
+// reported instead of overwritten.
+
+pub fn raw_bytes_text(bytes: [u8]) -> Option<str> {
+    match try std.bytes.to_str(bytes) {
+        .Ok(s) => .Some(s),
+        .Err(_) => .None,
+    }
+}
+
+pub fn json_raw_field_entries(text: str) -> Option<Vec<(str, str)>> {
+    let trimmed = text.trim()
+    if trimmed.is_empty() { return .Some([]) }
+    let c = std.json.Cursor.new(std.bytes.of_str(trimmed))
+    let root_kind = match try c.kind() {
+        .Ok(k) => k,
+        .Err(_) => return .None,
+    }
+    if !(root_kind is .Object) { return .None }
+    let out: Vec<(str, str)> = []
+    loop {
+        let next = match try c.next_field() {
+            .Ok(v) => v,
+            .Err(_) => return .None,
+        }
+        let field = match next {
+            .Some(f) => f,
+            .None => break,
+        }
+        let key_raw = match raw_bytes_text(field.key_raw) {
+            .Some(s) => s,
+            .None => return .None,
+        }
+        let val_raw = match try field.value.raw() {
+            .Ok(b) => match raw_bytes_text(b) {
+                .Some(s) => s,
+                .None => return .None,
+            },
+            .Err(_) => return .None,
+        }
+        out.push(("\"${key_raw}\"".clone(), val_raw))
+    }
+    .Some(out)
+}
+
+/// Returns the raw JSON text for `key` in an object, or None when absent/invalid.
+pub fn json_raw_get(text: str, key: str) -> Option<str> {
+    let entries = json_raw_field_entries(text)?
+    let needle = std.json.encode(key)
+    for pair in entries {
+        if pair.0 == needle { return .Some(pair.1.clone()) }
+    }
+    .None
+}
+
+pub fn json_raw_object_entries(text: str) -> Option<Vec<(str, str)>> {
+    json_raw_field_entries(text)
+}
+
+/// Replaces or inserts `key` in an object, preserving all other members verbatim.
+/// `value_json` must be valid JSON text.
+pub fn json_raw_put(text: str, key: str, value_json: str) -> Option<str> {
+    let entries = json_raw_field_entries(text)?
+    let needle = std.json.encode(key)
+    let parts: Vec<str> = []
+    let replaced = false
+    for pair in entries {
+        if pair.0 == needle {
+            parts.push("${pair.0}:${value_json}")
+            replaced = true
+        } else {
+            parts.push("${pair.0}:${pair.1}")
+        }
+    }
+    if !replaced {
+        parts.push("${needle}:${value_json}")
+    }
+    .Some("{${std.text.join(parts, ",")}}")
+}
+
+/// Removes `key` from an object; returns the updated object text and whether it existed.
+pub fn json_raw_remove(text: str, key: str) -> Option<(str, bool)> {
+    let entries = json_raw_field_entries(text)?
+    let needle = std.json.encode(key)
+    let parts: Vec<str> = []
+    let removed = false
+    for pair in entries {
+        if pair.0 == needle {
+            removed = true
+        } else {
+            parts.push("${pair.0}:${pair.1}")
+        }
+    }
+    .Some(("{${std.text.join(parts, ",")}}", removed))
+}
+
+pub fn json_raw_array_entries(text: str) -> Option<Vec<str>> {
+    let trimmed = text.trim()
+    if trimmed.is_empty() { return .None }
+    let c = std.json.Cursor.new(std.bytes.of_str(trimmed))
+    let root_kind = match try c.kind() {
+        .Ok(k) => k,
+        .Err(_) => return .None,
+    }
+    if !(root_kind is .Array) { return .None }
+    let out: Vec<str> = []
+    loop {
+        let next = match try c.next_elem() {
+            .Ok(v) => v,
+            .Err(_) => return .None,
+        }
+        let elem = match next {
+            .Some(e) => e,
+            .None => break,
+        }
+        let raw = match try elem.raw() {
+            .Ok(b) => match raw_bytes_text(b) {
+                .Some(s) => s,
+                .None => return .None,
+            },
+            .Err(_) => return .None,
+        }
+        out.push(raw)
+    }
+    .Some(out)
+}
+
+/// Appends `entry_json` to the array unless any existing element text contains `marker`.
+/// Returns `(updated_json, already_present)`.
+pub fn json_raw_array_ensure(text: str, entry_json: str, marker: str) -> Option<(str, bool)> {
+    let trimmed = text.trim()
+    let current = if trimmed.is_empty() { "[]" } else { trimmed }
+    let elems = json_raw_array_entries(current)?
+    let parts: Vec<str> = []
+    let present = false
+    for e in elems {
+        if e.contains(marker) { present = true }
+        parts.push(e.clone())
+    }
+    if !present { parts.push(entry_json.clone()) }
+    .Some(("[${std.text.join(parts, ",")}]".clone(), present))
+}
+
+/// Rebuilds the array with `entry_json` appended (or merged over an existing marker element).
+/// Existing marker elements are replaced so repeated installs update commands idempotently.
+pub fn json_raw_array_upsert(text: str, entry_json: str, marker: str) -> Option<(str, bool)> {
+    let trimmed = text.trim()
+    let current = if trimmed.is_empty() { "[]" } else { trimmed }
+    let elems = json_raw_array_entries(current)?
+    let parts: Vec<str> = []
+    let updated = false
+    for e in elems {
+        if e.contains(marker) {
+            if !updated {
+                parts.push(entry_json.clone())
+                updated = true
+            }
+        } else {
+            parts.push(e.clone())
+        }
+    }
+    if !updated {
+        parts.push(entry_json.clone())
+    }
+    .Some(("[${std.text.join(parts, ",")}]".clone(), updated))
+}
+
+/// Removes every array element whose text contains `marker`. Returns `(json, removed_count)`.
+pub fn json_raw_array_remove(text: str, marker: str) -> Option<(str, u64)> {
+    let elems = json_raw_array_entries(text)?
+    let parts: Vec<str> = []
+    let removed: u64 = 0
+    for e in elems {
+        if e.contains(marker) {
+            removed += 1
+        } else {
+            parts.push(e.clone())
+        }
+    }
+    .Some(("[${std.text.join(parts, ",")}]".clone(), removed))
+}

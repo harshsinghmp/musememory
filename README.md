@@ -164,7 +164,7 @@ For agents, the important calls are:
 
 ### Context compaction
 
-`memory_state_read(action="compaction_check")` reports whether `CURRENT.md` has crossed the compaction threshold (16,384 bytes) and returns `{currentBytes, shouldCompact}`. It is a check, not an automatic hook. Pure Blood does not install harness lifecycle hooks; after a host compacts or restarts a session, call `memory_context(action="session")` again to reload active constraints and cited hot facts. If your harness supports lifecycle hooks, wire that reload there yourself.
+`memory_state_read(action="compaction_check")` reports whether `CURRENT.md` has crossed the compaction threshold (16,384 bytes) and returns `{currentBytes, shouldCompact}`. It is a check, not an automatic hook. Pure Blood ships opt-in fail-open capture through `musememory hooks install|run` and `musememory harvest` (see [the agent reference](./docs/agent-reference.md)); those capture durable candidates and never create a store or block a session. They do not intercept host compaction, so after a host compacts or restarts a session, call `memory_context(action="session")` again to reload active constraints and cited hot facts.
 
 ---
 

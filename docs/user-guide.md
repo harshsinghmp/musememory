@@ -18,6 +18,7 @@ Pasting a growing rules file into every prompt does not fix it. The file gets lo
 - A small MCP surface: 12 tools across 3 profiles (`readonly`, `core`, `full`), with read-only tools separated from writes and a single isolated destructive gate.
 - A local Blood-native SQLite memory store at `.memory/memory.blood.db` inside the project, with Markdown state files `CURRENT.md`, `USER.md`, and `CORE.md`. Blood v4 does not read a separate `~/.memory/` store; hot-cache scopes are logical row scopes inside the project database.
 - Cited L0 hot facts for small durable facts that need references and an optional expiry.
+- Opt-in automatic capture through fail-open lifecycle hooks and transcript/OpenCode SQLite harvesting, with no `AGENTS.md` dependency and no background daemon.
 - Vibeguard secret scanning on writes, with blocked values never stored or echoed.
 - A local Studio dashboard over health, search, capture, constraints, ADRs, provenance, hot cache, and exports.
 
@@ -125,7 +126,48 @@ Long sessions get compacted by the host agent. musememory cannot see that event.
 
 `memory_state_read(action="compaction_check")` returns `{ "currentBytes": N, "shouldCompact": boolean }`, where the threshold is 16,384 bytes for `CURRENT.md`.
 
-Pure Blood `v4.1.1` does not install harness lifecycle hooks. If your host supports hooks, wire a post-compaction `memory_context(action="session")` call there. Otherwise, ask the agent to call it again after a compaction or restart.
+Pure Blood ships opt-in lifecycle capture, but it does not intercept the host's compaction event. `musememory hooks run` and `musememory harvest` capture durable candidates from supported hook events and session transcripts without blocking the agent loop; they do not inject context after a compaction. If your host supports hooks, wire a post-compaction `memory_context(action="session")` call there. Otherwise, ask the agent to call it again after a compaction or restart.
+
+## Automatic capture with hooks and harvest
+
+Automatic capture works in any project folder where a memory store is already initialized (`.memory/`, `.musememory/`, or `.muse-memory/`), without an `AGENTS.md` directive and without a daemon. Hook and harvest discovery never creates a store and never adopts your home directory as a project store.
+
+The universal hook runner reads a JSON event from stdin (or `--payload`), resolves the project from the event workspace/`cwd` (or `--dir`), extracts deterministic decisions/fixes/constraints and transcript text, strips injected memory context, blocks secrets with Vibeguard, deduplicates by content hash, and always exits 0 with one JSON status line:
+
+```bash
+printf '%s\n' '{"cwd":"'"$PWD"'","prompt":"Decision: keep hooks fail-open"}' \
+  | musememory hooks run
+```
+
+Install the hook pack into the harness-independent `.agents/` layout (project `.agents/hooks.json` when `.agents/` exists, otherwise `~/.agents/hooks.json`):
+
+```bash
+musememory hooks install --dir .
+musememory hooks status --dir .
+musememory hooks uninstall --dir .
+```
+
+Harness-specific files are never edited unless you explicitly opt in with `--harness`:
+
+```bash
+musememory hooks install --harness claude      # ~/.claude/settings.json
+musememory hooks install --harness codex       # ~/.codex/hooks.json
+musememory hooks install --harness gemini      # ~/.gemini/settings.json
+musememory hooks install --harness cursor      # ~/.cursor/hooks.json
+musememory hooks install --harness opencode    # ~/.config/opencode/plugins/musememory.js
+```
+
+Installers merge only musememory-owned entries, preserve your existing hooks and unknown settings keys, are idempotent, and support `--dry-run`. `--settings <path>` targets any other command-hook JSON config. The OpenCode/T3 Code installer writes a fail-open v1/v2 plugin that spawns `musememory harvest --source opencode --session <id> --json` when a session succeeds, fails, is interrupted, or goes idle. The CLI reads OpenCode's SQLite database read-only and resolves the store from the session's project directory.
+
+On-demand and incremental harvesting is available for transcripts and OpenCode sessions:
+
+```bash
+musememory harvest --dir . --file ./session.jsonl --json
+musememory harvest --dir . --source opencode --session ses_abc --json
+musememory harvest --dir . --source opencode --dry-run
+```
+
+`harvest` parses JSONL and plain-text transcripts, records file hash+mtime (and OpenCode session) watermarks in `.memory/harvested-transcripts.json`, skips unchanged inputs on reruns, and keeps `--force` idempotent through content-hash dedup. Aider, Cline, Copilot CLI, Pi, and terminal-only agents have no native hook installer in this release and are covered by transcript harvesting (or by an explicit `--settings` JSON hook config when the host supports command hooks).
 
 ## Recall behavior
 

@@ -121,12 +121,13 @@ Hot facts are still untrusted reference data. They are fenced when returned and 
 
 ## 8. Compaction
 
-Agent hosts compact long conversations. musememory does not control that event and does not ship automatic harness hooks in `v4.1.1`. What it provides is:
+Agent hosts compact long conversations. musememory does not control that event and does not intercept it. What it provides is:
 
 - `memory_state_read(action="compaction_check")`: returns whether `CURRENT.md` exceeds the 16,384-byte compaction threshold.
 - `memory_context(action="session")`: the explicit reload call to run after the host compacts or restarts a session.
+- Opt-in capture through `musememory hooks run` and `musememory harvest`: fail-open lifecycle capture of durable candidates from hook payloads, transcripts, and OpenCode SQLite sessions. Capture does not create a store, block secrets with Vibeguard, and deduplicates by content hash so repeated events are idempotent.
 
-If a host has lifecycle hooks, wire that reload there. Do not assume the store observed a compaction on its own.
+If a host has lifecycle hooks, wire the post-compaction reload there. Do not assume the store observed a compaction on its own. Captured automatic candidates enter as `candidate` memories and await confirmation like any other harvested note.
 
 ## 9. Studio and the public site
 
