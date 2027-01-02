@@ -1,6 +1,6 @@
 # musememory Pure Blood Port (`v4.x.x`)
 
-> **Single source of truth** for the Pure Blood **`v4.1.1`** release (`v4.0.0` landed via PR #668, #670, #671, #672; `v4.0.1` patch via PR #679–#683; `v4.1.0` shipped PR #684; `v4.1.1` hotfix adds PR #686 hardening).
+> **Single source of truth** for the Pure Blood **`v4.2.0`** release (`v4.0.0` landed via PR #668, #670, #671, #672; `v4.0.1` patch via PR #679–#683; `v4.1.0` shipped PR #684; `v4.1.1` hotfix added PR #686 hardening; `v4.2.0` adds universal auto-capture, shared session ledger, Studio SOW refresh, `blood-resource.json`, Pure Blood-only cutover, and restored `dev → main` workflow).
 > Upgraded from **`v3.7.1`** → **`v4.0.0`**; **`v4.1.0`** added the cited L0 hot cache, partial-word recall, duplicate-title hint, and single-page dark blood website on Blood `0.0.30`. **`v4.1.1`** hardens hot-cache citations, adds multi-word substring fallback, adds `memory://hot` and Studio Hot Cache, retires the legacy Astro workspace, aligns brand/SEO previews, and fixes the release site pipeline.
 > Last verified: **2027-01-02** on **`linux-x64`** with **Blood `0.0.30 (#b47e811c)`** + OpenSSL 3 `libcrypto` (`crypto_shim.c`) (P2 legacy cleanup: check/lint/test 57/57, site QA 21/21) *(previous `v4.0.0` release verified 2026-12-30 across `linux-x64`, `linux-arm64`, and `darwin-arm64` on Blood `0.0.26 (#9278c48e)`)*.
 > Studio SOW refresh verified: Blood `check`, `lint` (0 warnings), `test` **57/57**, Studio browser QA **17/17** (tabs, filters, copy, responsive 1440/390/320, axe 0 critical/serious, clean console), site QA 21/21.
@@ -11,7 +11,7 @@
 
 | Decision | Choice | Why |
 | :--- | :--- | :--- |
-| **Version** | **`v4.1.1`** (hotfix on `v4.1.0`) | Out-of-band production hotfix. Live on [GitHub Releases](https://github.com/harshsinghmp/musememory/releases/tag/v4.1.1) with signed assets. |
+| **Version** | **`v4.2.0`** | Minor Pure Blood release. Published on [GitHub Releases](https://github.com/harshsinghmp/musememory/releases/tag/v4.2.0) with signed assets. |
 | **Language & runtime** | **Pure Blood + OpenSSL 3 `libcrypto` shim** | Single compiler across core engine, storage, MCP server, CLI, Studio API/UI, website SSG, and Wasm playground; audited OpenSSL 3 `libcrypto` via `crypto_shim.c`. |
 | **Distribution** | **Option A: no-JS-runtime native binary** | No npm launcher, no `optionalDependencies`, no Node or Bun runtime; dynamically links system OpenSSL 3 `libcrypto` and standard system libraries. Shipped via GitHub Releases + [`blood/install.sh`](./install.sh) (`SHA256SUMS` fail-closed + optional Cosign). |
 | **MCP surface** | **12 lean tools, 3 profiles** (from `dev` #667) | `7 RO` + `4 W` + `1 DEST`; profiles `readonly` (7), `core` (11), `full` (12); `openWorldHint: false` on all 12. No legacy 130-tool aliases or 7-profile names. |
