@@ -1,69 +1,50 @@
 /**
- * Competition-attribution ledger & active-surface check (T-516).
+ * Active-surface competitor/attribution check (T-516).
  *
- * Enforces the single-ledger rule:
- *   1. `docs/research/musememory-comparison.html` exists and carries the canonical
- *      ledger comment immediately after `<!DOCTYPE html>`.
- *   2. Active source, docs, context, skills, standards, and website source files
- *      contain no competitor URLs, copied-source attribution phrases, or
- *      competitor marketing references outside the designated ledger.
+ * Scans current source, docs, skills, and website source for competitor URLs,
+ * copied-source attribution phrases, or competitor marketing references. The
+ * retired comparison ledger and the legacy TypeScript tree were removed with
+ * the Pure Blood cutover, so active files must stay clean.
  *
- * Functional interoperability identifiers (`src/migrator/**`,
- * `src/agents/registry.ts`, `src/settings/defaults.ts`, `src/harness/**`, and
- * `memory_migrate` provider schema hints) and historical records
- * (`CHANGELOG.md`, gitignored `.agents/archive/**`) are exempt.
+ * Historical records (`CHANGELOG.md`, gitignored `.agents/**`) are exempt.
  *
  * Usage:
  *   bun run scripts/check-attribution.ts
  *   bun run scripts/check-attribution.ts --quiet
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, extname, join, relative, resolve } from "node:path";
+import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, "..");
 const QUIET = process.argv.includes("--quiet");
 
-const LEDGER_REL = "docs/research/musememory-comparison.html";
-const CANONICAL_LEDGER_COMMENT =
-  "<!-- Canonical competition-attribution ledger for musememory. No competitor names or URLs outside this file. -->";
-
 const SCAN_ROOTS = [
   "README.md",
   "AGENTS.md",
-  "src",
   "docs",
-  "blood/packages/site",
+  "blood",
   "skills",
   "scripts",
+  "apps/widget",
 ];
 
-const TEXT_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".mjs", ".md", ".mdx", ".blood", ".html", ".json", ".yml", ".yaml"]);
+const TEXT_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".mjs", ".rs", ".md", ".mdx", ".blood", ".html", ".json", ".yml", ".yaml"]);
 
 const EXEMPT_EXACT = new Set([
-  LEDGER_REL,
   "CHANGELOG.md",
   "scripts/check-attribution.ts",
-  "src/agents/registry.ts",
-  "src/settings/defaults.ts",
-  "src/migrator/detect.ts",
-  "docs/cli-reference.md", // generated from src/mcp/catalog.ts functional provider hint
 ]);
 
 const EXEMPT_PREFIXES = [
-  ".agents/archive/",
-  "docs/archive/",
+  ".agents/",
   "docs/reviews/",
-  "src/migrator/adapters/",
-  "src/harness/",
 ];
 
 /** Paths where functional provider IDs appear as interoperability options, not marketing. */
-const FUNCTIONAL_PROVIDER_FILES = new Set([
-  "src/migrator/engine.ts",
-  "src/mcp/catalog.ts",
-  "src/mcp/action-catalog.ts",
+const FUNCTIONAL_PROVIDER_FILES = new Set<string>([
+  "blood/packages/mcp/dispatch.blood",
 ]);
 
 const COMPETITOR_URL_RE =
@@ -103,20 +84,6 @@ interface Violation {
 }
 
 function main(): void {
-  const ledgerPath = join(ROOT, LEDGER_REL);
-  if (!existsSync(ledgerPath)) {
-    console.error(`✗ Missing canonical competition-attribution ledger: ${LEDGER_REL}`);
-    process.exit(1);
-  }
-
-  const ledgerHead = readFileSync(ledgerPath, "utf8").split("\n").slice(0, 5).join("\n");
-  if (!ledgerHead.includes(CANONICAL_LEDGER_COMMENT)) {
-    console.error(
-      `✗ ${LEDGER_REL} is missing the canonical HTML ledger comment immediately after <!DOCTYPE html>.`,
-    );
-    process.exit(1);
-  }
-
   const files: string[] = [];
   for (const root of SCAN_ROOTS) collectFiles(root, files);
 
@@ -140,7 +107,7 @@ function main(): void {
   }
 
   if (violations.length > 0) {
-    console.error(`✗ ${violations.length} attribution/competitor violation(s) outside ${LEDGER_REL}:\n`);
+    console.error(`✗ ${violations.length} attribution/competitor violation(s) in active files:\n`);
     for (const v of violations) {
       console.error(`  ${v.file}:${v.line} [${v.rule}] ${v.snippet}`);
     }
@@ -148,9 +115,7 @@ function main(): void {
   }
 
   if (!QUIET) {
-    console.log(
-      `✓ Attribution check clean across ${files.length} active files; sole ledger: ${LEDGER_REL}.`,
-    );
+    console.log(`✓ Attribution check clean across ${files.length} active files.`);
   }
   process.exit(0);
 }

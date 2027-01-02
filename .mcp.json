@@ -1,10 +1,10 @@
 {
   "mcpServers": {
     "memory": {
-      "command": "bun",
-      "args": ["run", "bin/musememory.ts", "mcp"],
+      "command": "musememory",
+      "args": ["mcp"],
       "env": {
-        "MUSE_MCP_PROFILE": "coding"
+        "MUSE_MCP_PROFILE": "core"
       }
     }
   }

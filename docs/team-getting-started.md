@@ -148,9 +148,9 @@ find ./.memory -type d -exec setfacl -d -m m::rwx {} +
 - **Secrets:** Vibeguard blocks credential-shaped values on write. Never put secrets in `CURRENT.md`, hot facts, prompts, or shared memories.
 - **Profiles:** give read-only reviewers `readonly`. Reserve `full` for operators who need destructive tools.
 
-## 6. Docker note
+## 6. Containers and hosted deployments
 
-The repository `Dockerfile` still builds the legacy TypeScript bundle for the existing Bun test baseline and `MEMORY_DIR` container flow. For `v4.x`, install the native binary directly on the host or build an internal image from the release asset for your platform. There is no background daemon in either case.
+The repository no longer ships a Dockerfile or compose file; it distributes a native release binary per platform through GitHub Releases and `blood/install.sh`. If your team standardizes on containers, build an internal image from the release asset for your platform and run the binary directly (for example as the entrypoint or Studio command). There is no background daemon to configure.
 
 ## 7. Troubleshooting
 

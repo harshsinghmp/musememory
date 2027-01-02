@@ -1,6 +1,6 @@
 # Harness Capability Matrix (Pure Blood)
 
-> **Scope:** the Pure Blood `v4.x` native binary. The legacy TypeScript/Bun matrix generated from `src/agents/registry.ts` lives in [`agent-capabilities.md`](./agent-capabilities.md); this page records what the **Blood binary actually implements and tests**.
+> **Scope:** the Pure Blood `v4.x` native binary. This page records what the **Blood binary actually implements and tests**.
 >
 > **Boundary:** none of these adapters starts a daemon, calls a model, or creates a harness directory for an absent tool. `connect --auto` only targets tools detected by an existing config directory/file or an executable in `PATH`. Every installer is merge-only and preserves user settings.
 

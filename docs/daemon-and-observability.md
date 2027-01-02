@@ -1,7 +1,7 @@
 # Studio Observability and Operations
 
 > **Audience:** operators running musememory locally or on a team host.
-> The current **`v4.1.1` Pure Blood** binary has **zero background daemons**. This page replaces the legacy "agency daemon" guide with the observability surface that actually ships.
+> The current **`v4.1.1` Pure Blood** binary has **zero background daemons**. This page documents the observability surface that actually ships.
 
 ---
 
@@ -14,7 +14,7 @@ There is no `memory daemon` command in the `v4.x` Pure Blood CLI. The product ru
 - `musememory studio` runs a foreground Studio HTTP server with the dashboard, API, SSE, and Streamable HTTP MCP. Stop the process and it is gone.
 - `musememory site build` writes the static site once and exits.
 
-The legacy TypeScript/Bun line had a daemon and SSE hub. Those commands are not part of the `v4.1.1` binary surface. If you need real-time notifications on a team host, run Studio in the foreground under your process supervisor and connect clients to its SSE endpoint.
+There is no daemon or SSE hub command in the `v4.1.1` binary surface. If you need real-time notifications on a team host, run Studio in the foreground under your process supervisor and connect clients to its SSE endpoint.
 
 ## 2. Studio observability
 
@@ -73,7 +73,7 @@ Session context injects active, non-expired facts. Expired and invalidated versi
 
 ## 5. Upgrade and CI behavior
 
-The Blood `upgrade` command is narrower than the legacy Bun package upgrader:
+The Blood `upgrade` command migrates existing v11 stores:
 
 ```bash
 musememory upgrade --store . --dry-run
@@ -93,16 +93,16 @@ For CI, use the repository gates:
 ```bash
 export PATH="$HOME/.blood/bin:$PATH"
 cd blood && blood check --all-errors && blood lint && blood test
-cd .. && bun test --timeout 20000 && bunx tsc --noEmit
-bun run site:build && bun run site:qa
+cd .. && bash scripts/build-site.sh release-site && bun run site:qa --dir release-site
+bun run docs:check && bun run changelog:check && bun run attribution:check
 ```
 
 `bun run site:qa` is the browser gate for the Pure Blood single-page site. It checks the five built files, fonts, base-path URLs, keyboard focus, axe-core WCAG 2.2 AA, no-JavaScript readability, responsive reflow, and the 404 route.
 
 ## 6. PageIndex and retrieval notes
 
-The legacy guide described a multi-depth PageIndex reasoning tree. Pure Blood keeps local-only PageIndex actions and deterministic retrieval in `blood/packages/retrieval/` and `blood/packages/mcp/`. The current recall path is FTS5 BM25 first, then case-insensitive substring fallback (single-word and multi-word), with tombstoned rows hidden in both paths. The complete action list is served by `memory_verify(action="describe")` and the MCP tool matrix.
+Pure Blood keeps local-only PageIndex actions and deterministic retrieval in `blood/packages/retrieval/` and `blood/packages/mcp/`. The current recall path is FTS5 BM25 first, then case-insensitive substring fallback (single-word and multi-word), with tombstoned rows hidden in both paths. The complete action list is served by `memory_verify(action="describe")` and documented in [`agent-reference.md`](./agent-reference.md).
 
 ## 7. Historical reference
 
-The previous daemon/SSE and Bun lockfile upgrade details are preserved in the released CHANGELOG sections and the git history. They describe the legacy TypeScript/Bun surface, not the `v4.1.1` binary.
+Earlier pre-Blood details are preserved in released `CHANGELOG.md` sections and git history; they are not part of the current binary surface.

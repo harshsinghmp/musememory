@@ -29,4 +29,4 @@ The committed `assets/muse-memory-demo.gif` is generated from a declarative term
 bun run build:gif
 ```
 
-Its work directory is `assets/.gif-build/` (gitignored). The legacy `v3.0.0` terminal recording script moved to [`docs/archive/legacy-typescript/showreel-demo-script.sh`](../../docs/archive/legacy-typescript/showreel-demo-script.sh) with the other retired TypeScript-era material.
+Its work directory is `assets/.gif-build/` (gitignored). The pre-Blood terminal recording script was removed with the retired legacy TypeScript-era material.

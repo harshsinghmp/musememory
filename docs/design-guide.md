@@ -41,7 +41,7 @@ musememory is local-first memory for AI coding agents, written in Blood. The pub
 
 Contrast checked against the rendered site: body `#d4d4d4` on `#090909` ≈ 13.4:1; muted `#8a8a8a` on canvas/panel ≈ 5.4–5.8:1; links `#ff4258` on canvas/panel ≈ 5.5–5.9:1; white on `#dc1f3a` ≈ 4.9:1. Status always pairs color with a label or icon.
 
-Do not reintroduce the retired warm-teal / purple / mint palette into public brand assets. The legacy CSS variable names remain aliases in `tokens.blood` for compatibility, but their values now map to blood red/deep red.
+Do not reintroduce the retired warm-teal / purple / mint palette into public brand assets. Older CSS token names remain aliases in `tokens.blood` for compatibility, but their values map to blood red/deep red.
 
 ---
 
@@ -185,7 +185,7 @@ Rules:
 | Website metadata | `blood/packages/site/layout.blood`: canonical, robots, Open Graph, Twitter card, image dimensions/alt, favicon, JSON-LD |
 | Browser/asset gate | `scripts/site-qa.ts` (`bun run site:qa`) |
 | Shared fonts | `assets/fonts/*.woff2` + static `*.ttf` for offline rendering |
-| Legacy Astro site | Retired; assets moved under `assets/` and `scripts/` |
+| Prior site implementation | Retired and removed; assets live under `assets/`, generators under `scripts/` |
 
 ---
 

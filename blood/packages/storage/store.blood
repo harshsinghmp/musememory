@@ -408,7 +408,7 @@ pub fn search_fts(mut db: bsqlite.Database, query: str, limit: u64) -> Vec<FtsHi
     search_fts_filtered(mut db, query, limit, "", "")?
 }
 
-/// Partial-word substring fallback adapted from blood-memory's FTS fallback.
+/// Partial-word substring fallback when FTS5 misses partial tokens.
 /// FTS5 matches whole tokens, so a short query such as `migr` misses `migration` and
 /// a query for a fragment misses its containing word. This scans active titles/contents
 /// with case-insensitive substring matching and returns matching rows deterministically.
@@ -519,8 +519,7 @@ pub fn search_substring(mut db: bsqlite.Database, query: str, limit: u64) -> Vec
 }
 
 /// Finds another active memory with the same title (case-insensitive) in the same project.
-/// Used by `memory_capture` to return a same-title hint naming the older memory, adapted from
-/// blood-memory's duplicate-title warning without blocking the write.
+/// Used by `memory_capture` to return a non-blocking same-title hint naming the older memory.
 pub fn find_same_title(
     mut db: bsqlite.Database,
     title: str,

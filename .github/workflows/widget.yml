@@ -2,20 +2,18 @@ name: Widget (Tauri 2)
 
 on:
   push:
-    branches: [main, master, dev]
+    branches: [main]
     paths:
       - "apps/widget/**"
-      - "src/cli/ecosystem.ts"
-      - "src/ui.ts"
-      - "src/projects/**"
+      - "blood/**"
+      - "scripts/build-site.sh"
       - ".github/workflows/widget.yml"
   pull_request:
     branches: ["**"]
     paths:
       - "apps/widget/**"
-      - "src/cli/ecosystem.ts"
-      - "src/ui.ts"
-      - "src/projects/**"
+      - "blood/**"
+      - "scripts/build-site.sh"
       - ".github/workflows/widget.yml"
 
 permissions:
@@ -39,32 +37,26 @@ jobs:
             patchelf \
             xvfb
 
+      - name: Install OpenSSL 3 development libraries
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev
+
+      - name: Install pinned Blood toolchain (0.0.30)
+        env:
+          BLOOD_TAG: "0.0.30"
+        run: |
+          curl -fsSL "https://blood-lang.org/install.sh" -o /tmp/blood-install.sh
+          sh /tmp/blood-install.sh
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood toolchain install "${BLOOD_TAG}"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
       - name: Verify Rust toolchain
         run: |
           rustc --version
           cargo --version
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        id: setup-bun
-        continue-on-error: true
-        with:
-          bun-version: latest
-
-      - name: Install Bun from npm (fallback)
-        if: steps.setup-bun.outcome == 'failure'
-        run: npm install -g bun@1.4.3
-
-      - name: Install JS dependencies and build CLI
-        run: |
-          bun install --frozen-lockfile
-          bun run build
-
       - name: Run widget Rust unit tests
         run: cargo test --manifest-path apps/widget/src-tauri/Cargo.toml
 
-      - name: Build widget release binary
-        run: cargo build --release --manifest-path apps/widget/src-tauri/Cargo.toml
-
-      - name: Run Linux self-test QA under xvfb
+      - name: Build widget release binary and run Linux QA
         run: bash apps/widget/scripts/qa-linux.sh

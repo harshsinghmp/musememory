@@ -1,6 +1,6 @@
 # musememory
 
-> musememory is local-first memory for AI coding agents. A Pure Blood native binary with cited hot cache, secret scanning, no background daemons, and an MIT license.
+> musememory is a local-first memory layer for AI coding agents and teams. A Pure Blood native binary with cited hot cache, secret scanning, team shareable project stores, no background daemons, and an MIT license.
 >
 > https://harshsinghmp.github.io/musememory/
 
@@ -14,23 +14,22 @@ musememory doctor
 musememory connect --list
 ```
 
-No account, no API key, no config file, no background daemon. Release binaries have no Node, Bun, or npm runtime and link the system OpenSSL 3 `libcrypto` library. The store is `.memory/` inside the project. Blood does not read a separate `~/.memory/` global store; the legacy TypeScript/Bun package had one. The SQLite database `memory.blood.db` holds memories and hot facts; `CURRENT.md`, `USER.md`, and `CORE.md` are Markdown state files.
+No account, no API key, no config file, no background daemon. Release binaries have no Node, Bun, or npm runtime and link the system OpenSSL 3 `libcrypto` library. The store is `.memory/` inside the project. Blood does not read a separate `~/.memory/` global store. The SQLite database `memory.blood.db` holds memories and hot facts; `CURRENT.md`, `USER.md`, and `CORE.md` are Markdown state files.
 
-The legacy TypeScript/Bun package remains available as `npx musememory`; the Pure Blood line is distributed as native binaries. Moving a legacy store into Blood is done with `musememory upgrade` (backup, parity check, rollback).
+Moving an existing v11 store into Blood is done with `musememory upgrade` (backup, parity check, rollback). Teams share one project store on a local host with POSIX ACLs, or run one Studio host with bearer auth and Streamable HTTP MCP at `/mcp`; never place `.memory/` on a network filesystem.
 
 ## Hot cache and compaction
 
 - Pin a small durable fact with `memory_state_write(action="cache_set",key,value,refs,ttl_seconds)`. Each ref must name a live memory ID or an explicit external anchor (`doc:`, `file:`, `url:`, `session:`, `anchor:`, `http://`, `https://`).
 - Read active facts with `memory_state_read(action="cache_get")` or the MCP resource `memory://hot`. Studio exposes the same list in its Hot Cache tab.
 - `memory_context(action="session")` injects active `CURRENT.md` constraints, the handoff note, and active, non-expired hot facts. It does not include `USER.md` or a ranked memory list; request those separately with `memory_state_read(action="user")` or `memory_context(action="search"|"recall")`.
-- `memory_state_read(action="compaction_check")` reports `{currentBytes, shouldCompact}` against the 16,384-byte `CURRENT.md` threshold. Pure Blood does not install harness lifecycle hooks; re-call `memory_context(action="session")` after a host compacts context.
+- `memory_state_read(action="compaction_check")` reports `{currentBytes, shouldCompact}` against the 16,384-byte `CURRENT.md` threshold. Capture hooks are opt-in (`musememory hooks install` / `connect --auto --with-hooks`); re-call `memory_context(action="session")` after a host compacts context.
 
 ## Documentation
 
 - [README](README.md): quickstart, command surface, proof, and FAQ.
 - [Agent reference](docs/agent-reference.md): the exact contract for install, layout, session protocol, hot cache, trust gates, and failure semantics.
-- [Pure Blood port](blood/README.md): architecture, typed effects, ACL safety, and verified Blood receipts.
-- [CLI and MCP reference](docs/cli-reference.md): generated legacy surface; the current grouped CLI is documented in the agent reference.
+- [Pure Blood architecture](blood/README.md): architecture, typed effects, ACL safety, and verified Blood receipts.
 - [User guide](docs/user-guide.md): the daily ground, constrain, and capture loop.
 - [Concepts](docs/concepts.md): storage, lifecycle, retrieval, trust gates, and hot cache.
 - [Team setup](docs/team-getting-started.md): Studio and MCP HTTP, auth, and ACL recipes.
@@ -40,13 +39,12 @@ The legacy TypeScript/Bun package remains available as `npx musememory`; the Pur
 - [Changelog](CHANGELOG.md): release history.
 - [Full site text](https://harshsinghmp.github.io/musememory/llms-full.txt): the deployed single-page site as plain text.
 
-## Authoritative machine-readable files
+## Authoritative files
 
-- `claims.json`: countable figures generated from `src/`.
-- `docs/mcp-tool-matrix.json`: registered MCP tool list, generated.
-- `schema.json`: memory entry schema.
-
-Regenerate the first two with `bun run claims:generate`.
+- `docs/agent-reference.md`: machine-facing CLI, MCP, setup, and failure contract.
+- `docs/harness-capability-matrix.md`: tested per-harness support matrix.
+- `docs/ingest-adapter-contract.md`: payload contract for custom integrations.
+- `blood/`: Pure Blood source of truth for engine, CLI, storage, MCP, Studio, SSG, and Wasm.
 
 ## Key entry points
 
@@ -54,8 +52,9 @@ Regenerate the first two with `bun run claims:generate`.
 - `blood/packages/site/`: the single-page site published at `/musememory` (`index.html`, `404.html`, `styles.css`, `llms.txt`, `llms-full.txt`).
 - `assets/`: shared brand images, fonts, showreel, and README demo GIF.
 - `scripts/`: build, brand, site QA, and repository gates.
-- `docs/`: human and agent documentation, with retired historical material under `docs/archive/`.
-- `src/`, `bin/`, `test/`: legacy TypeScript/Bun surface kept for parity and the existing Bun test baseline.
+- `docs/`: human and agent documentation.
+- `scripts/`: dev-only browser QA, asset, and repository gates (Bun tooling; not part of the runtime).
+- `apps/widget/`: optional Tauri tray widget that launches the native binary and Studio.
 - `.agents/`: local-only agent standards and context; not committed.
 
 ## MCP tools an agent should know
@@ -83,5 +82,5 @@ The lean MCP surface separates read-only, write, and isolated destructive tools 
 2. Capture decisions, fixes, and constraints as they happen with `memory_capture`; record constraints with `memory_state_write(action="current")`.
 3. Supersede rather than delete when knowledge changes, and archive only through the explicit lifecycle actions.
 4. Vibeguard scans content writes, state writes, and hot-cache pins for credentials and refuses a match.
-5. Hot-cache refs must resolve to live memory IDs or explicit external anchors; expired and superseded facts are not injected. Anchor/drift tools report missing stored paths; the legacy write-time citation verifier is not part of the native binary.
+5. Hot-cache refs must resolve to live memory IDs or explicit external anchors; expired and superseded facts are not injected. Anchor/drift tools report missing stored paths.
 6. Use `memory_state_read(action="compaction_check")` to inspect `CURRENT.md` size and re-call `memory_context(action="session")` after host compaction.

@@ -9,9 +9,8 @@
  * observation merge plus the D7/D4 fixes landed under an empty `[Unreleased]`.
  * Both were caught by a human reading the file, which is not a gate.
  *
- * Every other derived artifact in this repo is CI-gated for drift —
- * `claims.json`, the MCP tool matrix, doc links, the showreel hash. The
- * changelog is the one that keeps rotting silently.
+ * Documentation links, attribution, and the showreel hash are CI-gated for
+ * drift; the changelog is the one that used to rot silently.
  *
  * What it checks
  * --------------

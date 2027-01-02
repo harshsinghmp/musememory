@@ -2,10 +2,10 @@
 #
 # Why this exists
 # ---------------
-# The `sqlite-vec` native extension and `@modelcontextprotocol/sdk` were both
-# updated by hand, and the SDK drifted a whole minor version behind the fix
-# line for the November 2026 CVE cluster. An update nobody schedules is an
-# update that happens after an advisory, during an incident.
+# The only package dependencies left in this repository are dev-only browser
+# QA and asset-rendering tools (playwright-core, axe-core, @resvg/resvg-js).
+# They are never shipped at runtime; the product is the Pure Blood native
+# binary. Action pins still need scheduled updates.
 #
 # Shape of the noise: one pull request per ecosystem per week for minor and
 # patch bumps, never five competing PRs for five packages. Major bumps stay
@@ -17,7 +17,8 @@ version: 2
 updates:
   - package-ecosystem: "bun"
     directory: "/"
-    target-branch: "dev"
+    # Dev-only QA/doc tooling (playwright-core, axe-core, @resvg/resvg-js).
+    target-branch: "main"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -36,7 +37,7 @@ updates:
 
   - package-ecosystem: "github-actions"
     directory: "/"
-    target-branch: "dev"
+    target-branch: "main"
     schedule:
       interval: "weekly"
       day: "monday"

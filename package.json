@@ -1,96 +1,29 @@
 {
-  "name": "musememory",
-  "version": "4.1.1",
-  "description": "musememory — local-first memory for AI coding agents",
-  "main": "dist/index.js",
+  "name": "musememory-repo-tools",
+  "private": true,
+  "description": "Dev-only QA, asset, and repository tooling for the Pure Blood musememory project. Not an npm package.",
   "type": "module",
-  "engines": {
-    "node": ">=18"
-  },
   "scripts": {
-    "bench:graph": "bun scripts/bench-graph.ts",
-    "bench:vector": "bun scripts/bench-vector.ts",
-    "agents:terrain": "bun run bin/musememory.ts terrain --workspace --out .agents/terrain",
-    "build": "bun build bin/musememory.ts --outfile dist/index.js --target node --external sqlite-vec",
-    "sbom": "bun scripts/generate-sbom.ts",
-    "checksums": "bun scripts/generate-sbom.ts --checksums",
     "site:build": "bash scripts/build-site.sh",
-    "site:showreel": "bun scripts/build-showreel.ts",
+    "site:qa": "bun scripts/site-qa.ts",
     "site:brand": "bun scripts/build-brand-assets.ts",
+    "site:showreel": "bun scripts/build-showreel.ts",
+    "showreel:hash": "bun scripts/showreel-hash.ts",
+    "showreel:hash:write": "bun scripts/showreel-hash.ts --write",
     "build:gif": "bun scripts/build-readme-gif.ts",
-    "claims:generate": "bun scripts/generate-claims.ts && bun scripts/generate-cli-reference.ts",
-    "claims:check": "bun scripts/generate-claims.ts --check",
-    "cli:check": "bun scripts/generate-cli-reference.ts --check",
-    "agents:check": "bun scripts/generate-agent-matrix.ts --check",
+    "docs:check": "bun scripts/check-doc-links.ts",
     "changelog:check": "bun scripts/check-changelog.ts",
     "attribution:check": "bun scripts/check-attribution.ts",
     "check:landed": "bun run scripts/check-landed.ts",
     "check:landed:pr": "bun run scripts/check-landed.ts --pr",
-    "docs:check": "bun scripts/check-doc-links.ts",
-    "test": "bun test --timeout 20000",
-    "typecheck": "tsc --noEmit",
-    "validate": "bun run dist/index.js validate --dry-run",
-    "start": "bun run dist/index.js mcp",
-    "prepublishOnly": "bun run build && bun test --timeout 20000",
-    "site:qa": "bun scripts/site-qa.ts",
-    "showreel:hash": "bun scripts/showreel-hash.ts",
-    "showreel:hash:write": "bun scripts/showreel-hash.ts --write",
-    "native:build": "bun scripts/build-native.ts",
-    "native:test": "bun test test/native_core.test.ts",
+    "blood:check": "cd blood && blood check --all-errors",
+    "blood:lint": "cd blood && blood lint",
+    "blood:test": "cd blood && blood test",
     "widget:build": "cargo build --release --manifest-path apps/widget/src-tauri/Cargo.toml",
     "widget:test": "cargo test --manifest-path apps/widget/src-tauri/Cargo.toml",
-    "widget:qa": "bash apps/widget/scripts/qa-linux.sh",
-    "blood:check": "cd blood && blood check --all-errors",
-    "blood:test": "cd blood && blood test",
-    "blood:lint": "cd blood && blood lint"
-  },
-  "bin": {
-    "memory": "dist/index.js",
-    "musememory": "dist/index.js"
-  },
-  "files": [
-    "dist",
-    "skills",
-    ".agents",
-    "schema.json",
-    "claims.json",
-    "docs/agent-reference.md",
-    "docs/cli-reference.md",
-    "docs/mcp-tool-matrix.json",
-    "README.md",
-    "LICENSE",
-    "package.json"
-  ],
-  "keywords": [
-    "ai",
-    "agent",
-    "memory",
-    "mcp",
-    "model-context-protocol",
-    "llm",
-    "cognitive-architecture",
-    "vibeguard",
-    "agency"
-  ],
-  "author": "Harsh Singh",
-  "repository": {
-    "type": "git",
-    "url": "git+ssh://git@github.com/harshsinghmp/musememory.git"
-  },
-  "license": "MIT",
-  "publishConfig": {
-    "access": "public"
-  },
-  "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.3",
-    "ajv": "^8.17.1",
-    "js-yaml": "^5.5.0",
-    "sqlite-vec": "0.1.9"
+    "widget:qa": "bash apps/widget/scripts/qa-linux.sh"
   },
   "devDependencies": {
-    "@types/bun": "^1.1.0",
-    "@types/js-yaml": "^4.0.9",
-    "typescript": "7.1.2",
     "@resvg/resvg-js": "^2.6.2",
     "axe-core": "^4.13.0",
     "playwright-core": "^1.63.0"

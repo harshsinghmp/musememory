@@ -8,7 +8,7 @@
 
 ## Development setup
 
-The current product surface is the Pure Blood binary in `blood/`. The legacy TypeScript/Bun code and tests remain in the repository for parity work.
+The product is the Pure Blood implementation in `blood/`; there is no TypeScript/JavaScript runtime or npm package in this repository. Bun is used only as dev tooling for the browser QA gate and documentation scripts.
 
 ```bash
 export PATH="$HOME/.blood/bin:$PATH"
@@ -17,17 +17,17 @@ blood check --all-errors
 blood lint
 blood test
 cd ..
-bun install --frozen-lockfile
-bun test --timeout 20000
-bunx tsc --noEmit
+bun install --frozen-lockfile   # dev-only QA/doc tooling
+bash scripts/build-site.sh release-site
+bunx playwright-core install chromium-headless-shell
+bun run site:qa --dir release-site
 ```
 
-Local site and browser checks:
+The optional Tauri tray widget lives in `apps/widget/` and uses the native binary; its Rust tests and QA are:
 
 ```bash
-bun run site:build
-bunx playwright-core install chromium-headless-shell
-bun run site:qa
+cargo test --manifest-path apps/widget/src-tauri/Cargo.toml
+bash apps/widget/scripts/qa-linux.sh
 ```
 
 ## Repository gates
@@ -36,45 +36,35 @@ Run the relevant gates before requesting review:
 
 ```bash
 bun run docs:check
-bun run claims:check
-bun run cli:check
-bun run agents:check
-bun run attribution:check
 bun run changelog:check
+bun run attribution:check
 bun run showreel:hash
-bun run scripts/benchmark-retrieval.ts --entries 200 --iterations 5 --check
 ```
 
-Generated files must be regenerated, never hand-edited:
-
-- `claims.json` and `docs/mcp-tool-matrix.json`: `bun run scripts/generate-claims.ts`
-- `docs/cli-reference.md`: `bun run scripts/generate-cli-reference.ts`
-- `docs/agent-capabilities.md`: `bun run scripts/generate-agent-matrix.ts`
-
-`docs/cli-reference.md` and `docs/agent-capabilities.md` currently describe the legacy TypeScript/Bun surface. The `v4.1.1` Pure Blood commands are documented in `docs/agent-reference.md`.
+There are no generated legacy `claims.json`, CLI reference, agent-capability, or MCP-tool-matrix artifacts. The machine-facing contract is maintained directly in [`docs/agent-reference.md`](docs/agent-reference.md), [`docs/harness-capability-matrix.md`](docs/harness-capability-matrix.md), and [`llms.txt`](llms.txt), with behavior covered by Blood tests.
 
 ## Docs and assets
 
-- Human docs live in `docs/`; historical TypeScript-era material lives in `docs/archive/`.
-- The Pure Blood site source is `blood/packages/site/`. The legacy Astro workspace is retired.
+- Human and agent docs live in `docs/`.
+- The Pure Blood site source is `blood/packages/site/`. The public site is built by `musememory site build` and deployed by `.github/workflows/pages.yml`.
 - Shared fonts, brand images, and showreel assets live under `assets/`.
-- Generator scripts live in `scripts/`: `build-brand-assets.ts`, `build-readme-gif.ts`, `build-showreel.ts`, `site-qa.ts`.
+- Dev scripts live in `scripts/`: `build-site.sh`, `site-qa.ts`, `build-brand-assets.ts`, `build-readme-gif.ts`, `build-showreel.ts`, `showreel-hash.ts`, `check-doc-links.ts`, `check-changelog.ts`, `check-attribution.ts`, and `check-landed.ts`.
+- Never commit `.agents/**`; it is local-only working state. Never edit `.memory/**` directly.
 
 Before a release (`v4.x.x` or later):
 
-1. Keep `blood/README.md` as the single source of truth for the Pure Blood port.
-2. Verify `README.md` quick start, uninstall, and measured claims.
+1. Keep `blood/README.md` as the single source of truth for the Pure Blood implementation.
+2. Verify `README.md` quick start, uninstall, team setup, and measured claims.
 3. Add a `CHANGELOG.md` entry for the target version. Never rewrite released sections.
-4. Regenerate generated docs if the surface changed.
-5. Run the Blood checks, full Bun test suite, typecheck, site build, and browser gate.
+4. Run the Blood checks, site build, browser gate, and repository gates.
 
-## Test fixtures and secret-shaped strings
+## Secret-shaped documentation examples
 
-Tests that exercise redaction, attestation, and credential handling need inputs that look like secrets. Those strings are why `.gitleaks.toml` allowlists `test/` and `docs/`, and they are also the easiest way to leak a real credential. Four rules:
+Documentation examples deliberately contain secret-shaped strings to show what Vibeguard refuses. Those strings are why `.gitleaks.toml` allowlists `docs/`, and they are also the easiest way to leak a real credential. Four rules:
 
-1. **Prefix synthetic values with `TEST_ONLY_`.** A reviewer and a scanner read `TEST_ONLY_sk-ant-...` as a fixture, not a pasted secret.
-2. **Compose token-shaped strings at runtime.** `"sk-ant-" + "x".repeat(24)` instead of one literal that matches a detector pattern.
+1. **Prefix synthetic values with `TEST_ONLY_`.** A reviewer and a scanner read `TEST_ONLY_sk-ant-...` as an example, not a pasted secret.
+2. **Compose token-shaped strings at runtime in tests.** `"sk-ant-" + "x".repeat(24)` instead of one literal that matches a detector pattern.
 3. **Never copy a real credential**, even truncated and even in a comment. If a real value reached a commit, rotate it.
-4. **Expect the scanner to report fixture hits.** Synthetic hits in `test/` are visible by design. `src/` has no such exemption; a hit there is a finding.
+4. **Expect the scanner to report fixture hits.** Synthetic hits in `docs/` are visible by design. `blood/` has no such exemption; a hit there is a finding.
 
-The allowlist in `.gitleaks.toml` is path-scoped (`^test/`, `^docs/`) and extends the default rules rather than replacing them. Do not widen it to make a scan green.
+The allowlist in `.gitleaks.toml` is path-scoped (`^docs/`) and extends the default rules rather than replacing them. Do not widen it to make a scan green.

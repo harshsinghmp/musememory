@@ -7,10 +7,21 @@ REPO_ROOT="$(cd "$WIDGET_DIR/../.." && pwd)"
 MANIFEST="$WIDGET_DIR/src-tauri/Cargo.toml"
 BIN="$WIDGET_DIR/src-tauri/target/release/muse-widget"
 
-export PATH="$HOME/.cargo/bin:$PATH"
+export PATH="$HOME/.cargo/bin:$HOME/.blood/bin:$PATH"
 
 if ! command -v cargo >/dev/null 2>&1; then
   echo "Error: cargo not found on PATH (checked \$HOME/.cargo/bin as well)." >&2
+  exit 1
+fi
+
+BLOOD_BIN="${BLOOD_BIN:-$(command -v blood || true)}"
+if [ -z "$BLOOD_BIN" ]; then
+  echo "Error: blood toolchain not found (install Blood 0.0.30 or set BLOOD_BIN)." >&2
+  exit 1
+fi
+
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "Error: python3 is required for the widget QA report checks." >&2
   exit 1
 fi
 
@@ -22,31 +33,25 @@ if [ ! -x "$BIN" ]; then
   exit 1
 fi
 
-echo "[qa-linux] Building musememory CLI bundle (dist/index.js)..."
-(cd "$REPO_ROOT" && bun run build >/dev/null)
-
 QA_TMP="$(mktemp -d)"
 cleanup() {
   if [ -d "$QA_TMP" ]; then
-    # Kill any stray studio child matching this temp QA root if one somehow survived
     pkill -f "studio --dir $QA_TMP" >/dev/null 2>&1 || true
     rm -rf "$QA_TMP"
   fi
 }
 trap cleanup EXIT
 
-mkdir -p "$QA_TMP/bin" "$QA_TMP/xdg/musememory" "$QA_TMP/ready-proj/.memory/memories" "$QA_TMP/missing-proj"
+mkdir -p "$QA_TMP/bin" "$QA_TMP/xdg/musememory" "$QA_TMP/ready-proj" "$QA_TMP/missing-proj"
 
-cat > "$QA_TMP/ready-proj/.memory/memories/m_qa_1.yaml" <<'YAML'
-id: m_qa_1
-type: discovery
-title: QA Smoke Entry
-content: Read-only widget QA memory fixture
-project: ready-proj
-status: confirmed
-created_at: "2026-12-06T00:00:00.000Z"
-updated_at: "2026-12-06T00:00:00.000Z"
-YAML
+echo "[qa-linux] Building native Pure Blood musememory binary..."
+(cd "$REPO_ROOT/blood" && "$BLOOD_BIN" build --release -o "$QA_TMP/bin/musememory") >/dev/null
+chmod +x "$QA_TMP/bin/musememory"
+
+"$QA_TMP/bin/musememory" init --dir "$QA_TMP/ready-proj" --json >/dev/null
+"$QA_TMP/bin/musememory" memory capture --dir "$QA_TMP/ready-proj" \
+  --title "QA Smoke Entry" \
+  --content "Read-only widget QA memory fixture" >/dev/null
 
 cat > "$QA_TMP/xdg/musememory/projects.json" <<JSON
 {
@@ -69,12 +74,6 @@ cat > "$QA_TMP/xdg/musememory/projects.json" <<JSON
   ]
 }
 JSON
-
-cat > "$QA_TMP/bin/musememory" <<SHIM
-#!/usr/bin/env bash
-exec bun "$REPO_ROOT/dist/index.js" "\$@"
-SHIM
-chmod +x "$QA_TMP/bin/musememory"
 
 export XDG_CONFIG_HOME="$QA_TMP/xdg"
 export MUSE_BIN="$QA_TMP/bin/musememory"
@@ -109,45 +108,42 @@ if [ "$SELF_TEST_EXIT" -ne 0 ]; then
   exit "$SELF_TEST_EXIT"
 fi
 
-# Validate self-test JSON + verify no orphan processes
-bun -e '
-const fs = require("node:fs");
-const report = JSON.parse(process.argv[1]);
-if (!report.ok) {
-  console.error("Self-test failed:", report.error || "unknown error");
-  process.exit(1);
-}
-if (report.readyCount !== 1 || report.missingCount !== 1) {
-  console.error("Unexpected project counts:", report.readyCount, report.missingCount);
-  process.exit(1);
-}
-if (report.httpStatus !== 200) {
-  console.error("Expected HTTP 200, got:", report.httpStatus);
-  process.exit(1);
-}
-if (!report.childCleanedUp || !report.childPid) {
-  console.error("Child cleanup check failed:", report);
-  process.exit(1);
-}
-try {
-  process.kill(report.childPid, 0);
-  console.error("Orphan studio process still alive:", report.childPid);
-  process.exit(1);
-} catch (err) {
-  if (err && err.code !== "ESRCH") {
-    console.error("Unexpected kill(0) error:", err);
-    process.exit(1);
-  }
-}
-console.log(JSON.stringify({
-  verified: true,
-  startupMs: report.startupMs,
-  selfTestElapsedMs: report.elapsedMs,
-  studioUrl: report.studioUrl,
-  childPid: report.childPid,
-  childCleanedUp: report.childCleanedUp
-}));
-' "$SELF_TEST_JSON"
+python3 - "$SELF_TEST_JSON" <<'PY'
+import json
+import os
+import sys
+
+report = json.loads(sys.argv[1])
+if not report.get("ok"):
+    print("Self-test failed:", report.get("error") or "unknown error", file=sys.stderr)
+    sys.exit(1)
+if report.get("readyCount") != 1 or report.get("missingCount") != 1:
+    print("Unexpected project counts:", report.get("readyCount"), report.get("missingCount"), file=sys.stderr)
+    sys.exit(1)
+if report.get("httpStatus") != 200:
+    print("Expected HTTP 200, got:", report.get("httpStatus"), file=sys.stderr)
+    sys.exit(1)
+if not report.get("childCleanedUp") or not report.get("childPid"):
+    print("Child cleanup check failed:", report, file=sys.stderr)
+    sys.exit(1)
+pid = report["childPid"]
+try:
+    os.kill(pid, 0)
+    print("Orphan studio process still alive:", pid, file=sys.stderr)
+    sys.exit(1)
+except ProcessLookupError:
+    pass
+except PermissionError:
+    pass
+print(json.dumps({
+    "verified": True,
+    "startupMs": report.get("startupMs"),
+    "selfTestElapsedMs": report.get("elapsedMs"),
+    "studioUrl": report.get("studioUrl"),
+    "childPid": pid,
+    "childCleanedUp": report.get("childCleanedUp"),
+}))
+PY
 
 if pgrep -f "studio --dir $QA_TMP" >/dev/null 2>&1; then
   echo "Error: Found orphan studio process for $QA_TMP" >&2
