@@ -340,9 +340,21 @@ pub struct FtsHit {
     pub score: f64
 }
 
+priv fn store_harness_tag(harness: str) -> str {
+    harness.trim().replace(",", "_").replace(" ", "_").replace("\n", "_").replace("\r", "_")
+}
+
 /// Searches `memories_fts` using weighted `bm25()` (title=4, content=2, tags=1)
 /// and joins back to `memories` on `rowid` (no `UNINDEXED` column required).
-pub fn search_fts(mut db: bsqlite.Database, query: str, limit: u64) -> Vec<FtsHit>
+/// Optional `session_id` and `harness` filters are applied before the limit so
+/// filtered searches never leak unfiltered rows or abstain on the wrong pool.
+pub fn search_fts_filtered(
+    mut db: bsqlite.Database,
+    query: str,
+    limit: u64,
+    session_id: str,
+    harness: str,
+) -> Vec<FtsHit>
     needs { std.sys.Fs }
     fails { bsqlite.Error }
 {
@@ -350,22 +362,30 @@ pub fn search_fts(mut db: bsqlite.Database, query: str, limit: u64) -> Vec<FtsHi
     if safe_query.is_empty() {
         return []
     }
-    let params: Vec<bsqlite.OwnedVal> = [
-        bsqlite.OwnedVal.text(safe_query),
-        bsqlite.OwnedVal.Int(limit.to_i64()),
-    ]
-    let rows = db.query_params(
-        """
+    let sql = """
         SELECT m.id, m.title, m.content, m.project, bm25(memories_fts, 4.0, 2.0, 1.0) AS score
         FROM memories_fts
         JOIN memories m ON m.rowid = memories_fts.rowid
         WHERE memories_fts MATCH ?1
           AND m.deleted_at IS NULL
-        ORDER BY score
-        LIMIT ?2
-        """,
-        params,
-    )?
+        """
+    let params: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.text(safe_query)]
+    let next: u64 = 2
+    let sid = session_id.trim()
+    if !sid.is_empty() {
+        sql.push("  AND m.session_id = ?$next\n")
+        params.push(bsqlite.OwnedVal.text(sid))
+        next += 1
+    }
+    let harness_tag = store_harness_tag(harness)
+    if !harness_tag.is_empty() {
+        sql.push("  AND instr(',' || m.tags || ',', ',' || ?$next || ',') > 0\n")
+        params.push(bsqlite.OwnedVal.text("harness:$harness_tag"))
+        next += 1
+    }
+    sql.push("\nORDER BY score\nLIMIT ?$next\n")
+    params.push(bsqlite.OwnedVal.Int(limit.to_i64()))
+    let rows = db.query_params(sql, params)?
     let out: Vec<FtsHit> = []
     for i in 0..rows.len() {
         let id = row_str(rows, i, 0)
@@ -381,11 +401,24 @@ pub fn search_fts(mut db: bsqlite.Database, query: str, limit: u64) -> Vec<FtsHi
     out
 }
 
+pub fn search_fts(mut db: bsqlite.Database, query: str, limit: u64) -> Vec<FtsHit>
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    search_fts_filtered(mut db, query, limit, "", "")?
+}
+
 /// Partial-word substring fallback adapted from blood-memory's FTS fallback.
 /// FTS5 matches whole tokens, so a short query such as `migr` misses `migration` and
 /// a query for a fragment misses its containing word. This scans active titles/contents
 /// with case-insensitive substring matching and returns matching rows deterministically.
-pub fn search_substring(mut db: bsqlite.Database, query: str, limit: u64) -> Vec<FtsHit>
+pub fn search_substring_filtered(
+    mut db: bsqlite.Database,
+    query: str,
+    limit: u64,
+    session_id: str,
+    harness: str,
+) -> Vec<FtsHit>
     needs { std.sys.Fs }
     fails { bsqlite.Error }
 {
@@ -393,22 +426,29 @@ pub fn search_substring(mut db: bsqlite.Database, query: str, limit: u64) -> Vec
     if clean.is_empty() || limit == 0 {
         return []
     }
-    let params: Vec<bsqlite.OwnedVal> = [
-        bsqlite.OwnedVal.text(clean),
-        bsqlite.OwnedVal.Int(limit.to_i64()),
-    ]
-    let rows = db.query_params(
-        """
+    let sql = """
         SELECT m.id, m.title, m.content, m.project, 0.0 AS score
         FROM memories m
         WHERE m.deleted_at IS NULL
           AND (instr(lower(m.title), lower(?1)) > 0 OR instr(lower(m.content), lower(?1)) > 0)
-        ORDER BY CASE WHEN instr(lower(m.title), lower(?1)) > 0 THEN 0 ELSE 1 END,
-                 m.updated_at DESC, m.id ASC
-        LIMIT ?2
-        """,
-        params,
-    )?
+        """
+    let params: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.text(clean)]
+    let next: u64 = 2
+    let sid = session_id.trim()
+    if !sid.is_empty() {
+        sql.push("  AND m.session_id = ?$next\n")
+        params.push(bsqlite.OwnedVal.text(sid))
+        next += 1
+    }
+    let harness_tag = store_harness_tag(harness)
+    if !harness_tag.is_empty() {
+        sql.push("  AND instr(',' || m.tags || ',', ',' || ?$next || ',') > 0\n")
+        params.push(bsqlite.OwnedVal.text("harness:$harness_tag"))
+        next += 1
+    }
+    sql.push("\nORDER BY CASE WHEN instr(lower(m.title), lower(?1)) > 0 THEN 0 ELSE 1 END,\n                 m.updated_at DESC, m.id ASC\nLIMIT ?$next\n")
+    params.push(bsqlite.OwnedVal.Int(limit.to_i64()))
+    let rows = db.query_params(sql, params)?
     let out: Vec<FtsHit> = []
     for i in 0..rows.len() {
         out.push(FtsHit {
@@ -434,21 +474,31 @@ pub fn search_substring(mut db: bsqlite.Database, query: str, limit: u64) -> Vec
     if tokens.len() <= 1 {
         return out
     }
-    let sql = """
+    let multi_sql = """
         SELECT m.id, m.title, m.content, m.project, 0.0 AS score
         FROM memories m
         WHERE m.deleted_at IS NULL
         """
-    let params: Vec<bsqlite.OwnedVal> = []
+    let multi_params: Vec<bsqlite.OwnedVal> = []
     for i in 0..tokens.len() {
         let n = i + 1
-        sql.push("  AND (instr(lower(m.title), lower(?$n)) > 0 OR instr(lower(m.content), lower(?$n)) > 0)\n")
-        params.push(bsqlite.OwnedVal.text(tokens[i]))
+        multi_sql.push("  AND (instr(lower(m.title), lower(?$n)) > 0 OR instr(lower(m.content), lower(?$n)) > 0)\n")
+        multi_params.push(bsqlite.OwnedVal.text(tokens[i]))
     }
-    let limit_n = tokens.len() + 1
-    sql.push("ORDER BY m.updated_at DESC, m.id ASC\nLIMIT ?$limit_n\n")
-    params.push(bsqlite.OwnedVal.Int(limit.to_i64()))
-    let multi_rows = db.query_params(sql, params)?
+    let next_multi = tokens.len() + 1
+    if !sid.is_empty() {
+        multi_sql.push("  AND m.session_id = ?$next_multi\n")
+        multi_params.push(bsqlite.OwnedVal.text(sid))
+        next_multi += 1
+    }
+    if !harness_tag.is_empty() {
+        multi_sql.push("  AND instr(',' || m.tags || ',', ',' || ?$next_multi || ',') > 0\n")
+        multi_params.push(bsqlite.OwnedVal.text("harness:$harness_tag"))
+        next_multi += 1
+    }
+    multi_sql.push("\nORDER BY m.updated_at DESC, m.id ASC\nLIMIT ?$next_multi\n")
+    multi_params.push(bsqlite.OwnedVal.Int(limit.to_i64()))
+    let multi_rows = db.query_params(multi_sql, multi_params)?
     for i in 0..multi_rows.len() {
         out.push(FtsHit {
             id: row_str(multi_rows, i, 0),
@@ -459,6 +509,13 @@ pub fn search_substring(mut db: bsqlite.Database, query: str, limit: u64) -> Vec
         })
     }
     out
+}
+
+pub fn search_substring(mut db: bsqlite.Database, query: str, limit: u64) -> Vec<FtsHit>
+    needs { std.sys.Fs }
+    fails { bsqlite.Error }
+{
+    search_substring_filtered(mut db, query, limit, "", "")?
 }
 
 /// Finds another active memory with the same title (case-insensitive) in the same project.

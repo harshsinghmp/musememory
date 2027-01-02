@@ -22,6 +22,14 @@ test "site: single page renders the dark blood editorial landing with anchors an
     assert !idx.contains("12 lean")
     assert idx.contains("href=\"/musememory/llms.txt\"")
     assert idx.contains("href=\"/musememory/llms-full.txt\"")
+    assert idx.contains("Give it to your agent")
+    assert idx.contains("Paste this into it.")
+    assert idx.contains("data-copy=")
+    assert idx.contains("musememory init --dir .")
+    assert idx.contains("musememory connect --auto --with-hooks --dir .")
+    assert idx.contains("musememory connect --auto --status --dir . --json")
+    assert idx.contains("How agents use it")
+    assert idx.contains("Copy")
     assert idx.contains("property=\"og:image\" content=\"https://harshsinghmp.github.io/musememory/og.png\"")
     assert idx.contains("property=\"og:image:width\" content=\"1200\"")
     assert idx.contains("property=\"og:image:height\" content=\"630\"")
@@ -57,6 +65,9 @@ test "site: stylesheet uses blood palette and removes teal/green theme tokens" {
     assert css.contains("Space Mono")
     assert css.contains("prefers-reduced-motion")
     assert css.contains("@media print")
+    assert css.contains("Give it to your agent")
+    assert css.contains(".give-prompt")
+    assert css.contains(".copy-btn")
 }
 
 test "site: 404 page is noindex and keeps the shared shell" {
@@ -79,6 +90,10 @@ test "site: llms-full.txt lists lean tools and supported agents" {
     assert site_agent_ids().len() == 52
     assert full.contains("- opencode")
     assert full.contains("single-page site")
+    assert full.contains("Give It to Your Agent")
+    assert full.contains("musememory connect --auto --with-hooks --dir .")
+    assert full.contains("Harness coverage")
+    assert full.contains("Zero-daemon edge cases")
 }
 
 test "site: build_static_site writes all 7 files (single page, 404, CSS, llms.txt, llms-full.txt, robots.txt, sitemap.xml)" {

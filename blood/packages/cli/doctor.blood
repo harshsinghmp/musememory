@@ -14,6 +14,7 @@ pub struct DoctorReport {
     pub acl_remediation: Option<str>
     pub crypto_audit: str
     pub profile_notice: Option<str>
+    pub harness_reports: Vec<WireReport>,
     pub healthy: bool
 }
 
@@ -126,8 +127,18 @@ pub fn run_doctor(project_dir: str, env_profile: Option<str>) -> DoctorReport
         acl_remediation: acl_rem,
         crypto_audit: muse.security.CRYPTO_AUDIT_STATUS,
         profile_notice,
+        harness_reports: [],
         healthy,
     }
+}
+
+/// Doctor entry with the non-mutating harness detection/wiring section attached.
+pub fn run_doctor_with_harnesses(project_dir: str, env_profile: Option<str>) -> DoctorReport
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env }
+{
+    let report = run_doctor(project_dir.clone(), env_profile)
+    report.harness_reports = connect_status_reports(project_dir, true)
+    report
 }
 
 /// Formats a `DoctorReport` as human-readable text including `[PERMISSIONS]` and crypto notice.
@@ -167,6 +178,14 @@ pub fn format_doctor_text(r: DoctorReport) -> str {
         lines.push("[PROFILE]")
         lines.push("  warning: $pn")
     }
+    lines.push("[HARNESSES]")
+    if r.harness_reports.is_empty() {
+        lines.push("  detected: none")
+    } else {
+        for h in r.harness_reports {
+            lines.push("  ${h.harness}: ${h.status} (${h.path})")
+        }
+    }
     lines.push("RESULT: ${if r.healthy { "HEALTHY" } else { "ACTION_REQUIRED" }}")
     std.text.join(lines, "\n")
 }
@@ -189,5 +208,6 @@ pub fn format_doctor_json(r: DoctorReport) -> str {
         .Some(p) => std.json.encode(p),
         .None => "null",
     }
-    "{\"engine\":\"blood\",\"healthy\":${r.healthy},\"store\":${std.json.encode(r.store_dir)},\"storeExists\":${r.store_exists},\"dbPath\":$db_j,\"schemaVersion\":$sv_j,\"memoryCount\":${r.memory_count},\"aclDamaged\":${r.acl_damaged},\"aclMask\":$mask_j,\"cryptoAudit\":${std.json.encode(r.crypto_audit)},\"profileNotice\":$prof_j}"
+    let harnesses_j = wire_json_report(r.harness_reports)
+    "{\"engine\":\"blood\",\"healthy\":${r.healthy},\"store\":${std.json.encode(r.store_dir)},\"storeExists\":${r.store_exists},\"dbPath\":$db_j,\"schemaVersion\":$sv_j,\"memoryCount\":${r.memory_count},\"aclDamaged\":${r.acl_damaged},\"aclMask\":$mask_j,\"cryptoAudit\":${std.json.encode(r.crypto_audit)},\"profileNotice\":$prof_j,\"harnesses\":$harnesses_j}"
 }

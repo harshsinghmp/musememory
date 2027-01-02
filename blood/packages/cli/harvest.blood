@@ -150,6 +150,167 @@ fn hv_capture_text(
     summary.errors += cap.errors
 }
 
+priv fn hv_strip_transcript_ext(name: str) -> str {
+    let lower = std.text.ascii_lower_str(name)
+    for ext in [".jsonl", ".json", ".txt", ".md", ".db", ".sqlite", ".sqlite3"] {
+        if lower.ends_with(ext) {
+            return name[0..name.len() - ext.len()].clone()
+        }
+    }
+    name.clone()
+}
+
+priv fn hv_path_session_id(path: str) -> str {
+    let base = match try std.path.file_name(path) {
+        .Ok(n) => n,
+        .Err(_) => "",
+    }
+    let stem = hv_strip_transcript_ext(base)
+    let lower = std.text.ascii_lower_str(stem.clone())
+    if lower == "events" || lower == "session" || lower == "messages" || lower == "transcript"
+        || lower == "store" || lower == "conversation" || lower == "history"
+        || lower == "api_conversation_history" || lower == "index"
+    {
+        let parent = match try std.path.parent(path) {
+            .Ok(p) => p,
+            .Err(_) => "",
+        }
+        if !parent.is_empty() {
+            let pbase = match try std.path.file_name(parent) {
+                .Ok(n) => n,
+                .Err(_) => "",
+            }
+            let pstem = hv_strip_transcript_ext(pbase)
+            if !pstem.trim().is_empty() {
+                return truncate_utf8(pstem.trim(), 128)
+            }
+        }
+    }
+    if stem.trim().is_empty() { "" } else { truncate_utf8(stem.trim(), 128) }
+}
+
+priv fn hv_blob_session_id(raw_meta: str, path_hint: str) -> str {
+    let meta = transcript_session_id(raw_meta)
+    if !meta.trim().is_empty() {
+        return truncate_utf8(meta.trim(), 128)
+    }
+    let cwd = transcript_project_dir(raw_meta)
+    let _ = cwd
+    if path_hint.is_empty() { "" } else { hv_path_session_id(path_hint) }
+}
+
+/// Harvests one parsed transcript blob with hash+mtime ledger idempotency and
+/// records the unified session ledger entry. Shared by file and SQLite adapters.
+fn hv_harvest_blob(
+    mut summary: HarvestSummary,
+    mem_dir: str,
+    project_root: str,
+    ledger_key: str,
+    hash_source: str,
+    text: str,
+    source: str,
+    path_hint: str,
+    raw_meta: str,
+    dry_run: bool,
+    force: bool,
+    mtime_ms: i64,
+) needs { std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys }
+{
+    let hash = match hv_sha256(hash_source) {
+        .Some(h) => h,
+        .None => {
+            summary.errors += 1
+            return
+        }
+    }
+    let ledger_path = std.path.join(mem_dir, "harvested-transcripts.json")
+    let (ledger_status, ledger_text) = hv_read_status(ledger_path)
+    let usable_ledger = if ledger_status == 2 { "{}" } else { ledger_text.clone() }
+    if !force {
+        if hv_ledger_hash(usable_ledger, ledger_key) is .Some(prev) {
+            if prev == hash {
+                summary.skipped += 1
+                return
+            }
+        }
+    }
+    let sid = hv_blob_session_id(raw_meta, path_hint)
+    let shared_key = session_key_for(sid.clone(), source.clone(), "", "file:${path_hint}".clone())
+    if text.trim().is_empty() {
+        summary.skipped += 1
+        if !dry_run {
+            if !session_ledger_record(
+                mem_dir,
+                shared_key,
+                hash,
+                source.clone(),
+                "",
+                sid,
+                "harvest:${source}",
+                0,
+                0,
+                0,
+                0,
+            ) {
+                summary.errors += 1
+            }
+        }
+        return
+    }
+    let units = extract_memory_units_extra(text, "harvest:${source}", "harness:${source}")
+    let n = units.len()
+    summary.units += n
+    let f_captured: u64 = 0
+    let f_duplicates: u64 = 0
+    let f_blocked: u64 = 0
+    let imported = if dry_run {
+        summary.captured += n
+        n
+    } else if n == 0 {
+        summary.skipped += 1
+        0
+    } else {
+        let sid_opt: Option<str> = if sid.is_empty() { .None } else { .Some(sid.clone()) }
+        let cap = capture_memory_units(mem_dir, project_root, units, sid_opt)
+        f_captured = cap.captured
+        f_duplicates = cap.duplicates
+        f_blocked = cap.blocked
+        summary.captured += cap.captured
+        summary.duplicates += cap.duplicates
+        summary.blocked += cap.blocked
+        summary.skipped += cap.skipped
+        summary.errors += cap.errors
+        cap.captured
+    }
+    summary.files_harvested += 1
+    if !dry_run {
+        if !session_ledger_record(
+            mem_dir,
+            shared_key,
+            hash.clone(),
+            source.clone(),
+            "",
+            sid,
+            "harvest:${source}",
+            n,
+            f_captured,
+            f_duplicates,
+            f_blocked,
+        ) {
+            summary.errors += 1
+        }
+        let stamp = "ts_${std.sys.Clock.wall().ns / 1_000_000_000}"
+        let entry = hv_ledger_entry(hash, mtime_ms, imported, stamp)
+        if hv_ledger_put(usable_ledger, ledger_key, entry) is .Some(new_ledger) {
+            if !hv_write_text(ledger_path, new_ledger) {
+                summary.errors += 1
+            }
+        } else {
+            summary.errors += 1
+        }
+    }
+}
+
 /// Harvests one transcript/text file with hash+mtime ledger idempotency.
 fn hv_harvest_file(
     mut summary: HarvestSummary,
@@ -175,60 +336,22 @@ fn hv_harvest_file(
             return
         }
     }
-    let hash = match hv_sha256(raw) {
-        .Some(h) => h,
-        .None => {
-            summary.errors += 1
-            return
-        }
-    }
-    let ledger_path = std.path.join(mem_dir, "harvested-transcripts.json")
-    let (ledger_status, ledger_text) = hv_read_status(ledger_path)
-    let usable_ledger = if ledger_status == 2 { "{}" } else { ledger_text.clone() }
-    if !force {
-        if hv_ledger_hash(usable_ledger, path) is .Some(prev) {
-            if prev == hash {
-                summary.skipped += 1
-                return
-            }
-        }
-    }
     let text = transcript_raw_to_text(raw)
-    if text.trim().is_empty() {
-        summary.skipped += 1
-        return
-    }
-    let units = extract_memory_units_extra(text, "harvest:${source}", "harness:${source}")
-    let n = units.len()
-    summary.units += n
-    let imported = if dry_run {
-        summary.captured += n
-        n
-    } else if n == 0 {
-        summary.skipped += 1
-        0
-    } else {
-        let cap = capture_memory_units(mem_dir, project_root, units, .None)
-        summary.captured += cap.captured
-        summary.duplicates += cap.duplicates
-        summary.blocked += cap.blocked
-        summary.skipped += cap.skipped
-        summary.errors += cap.errors
-        cap.captured
-    }
-    summary.files_harvested += 1
-    if !dry_run {
-        let mtime = hv_file_mtime_ms(path)
-        let stamp = "ts_${std.sys.Clock.wall().ns / 1_000_000_000}"
-        let entry = hv_ledger_entry(hash, mtime, imported, stamp)
-        if hv_ledger_put(usable_ledger, path, entry) is .Some(new_ledger) {
-            if !hv_write_text(ledger_path, new_ledger) {
-                summary.errors += 1
-            }
-        } else {
-            summary.errors += 1
-        }
-    }
+    let mtime = hv_file_mtime_ms(path)
+    hv_harvest_blob(
+        mut summary,
+        mem_dir,
+        project_root,
+        path.clone(),
+        raw.clone(),
+        text,
+        source,
+        path,
+        raw,
+        dry_run,
+        force,
+        mtime,
+    )
 }
 
 // ── OpenCode SQLite harvesting ──────────────────────────────────────────────
@@ -359,8 +482,26 @@ fn hv_harvest_opencode_session(
     let text = hv_opencode_session_text(mut db, session_id)
     db.close()
     summary.sessions += 1
+    let shared_key = session_key_for(session_id.clone(), "opencode", "", "opencode:$session_id")
     if text.trim().is_empty() {
         summary.skipped += 1
+        if !dry_run {
+            if !session_ledger_record(
+                loc.mem_dir,
+                shared_key,
+                "",
+                "opencode",
+                "",
+                session_id.clone(),
+                "harvest:opencode",
+                0,
+                0,
+                0,
+                0,
+            ) {
+                summary.errors += 1
+            }
+        }
         return
     }
     let hash = match hv_sha256(text) {
@@ -385,6 +526,9 @@ fn hv_harvest_opencode_session(
     let units = extract_memory_units_extra(text, "harvest:opencode", "harness:opencode")
     let n = units.len()
     summary.units += n
+    let f_captured: u64 = 0
+    let f_duplicates: u64 = 0
+    let f_blocked: u64 = 0
     let imported = if dry_run {
         summary.captured += n
         n
@@ -393,6 +537,9 @@ fn hv_harvest_opencode_session(
         0
     } else {
         let cap = capture_memory_units(loc.mem_dir, loc.root, units, .Some(session_id.clone()))
+        f_captured = cap.captured
+        f_duplicates = cap.duplicates
+        f_blocked = cap.blocked
         summary.captured += cap.captured
         summary.duplicates += cap.duplicates
         summary.blocked += cap.blocked
@@ -401,6 +548,21 @@ fn hv_harvest_opencode_session(
         cap.captured
     }
     if !dry_run {
+        if !session_ledger_record(
+            loc.mem_dir,
+            shared_key,
+            hash.clone(),
+            "opencode",
+            "",
+            session_id.clone(),
+            "harvest:opencode",
+            n,
+            f_captured,
+            f_duplicates,
+            f_blocked,
+        ) {
+            summary.errors += 1
+        }
         let stamp = "ts_${std.sys.Clock.wall().ns / 1_000_000_000}"
         let entry = hv_ledger_entry(hash, 0, imported, stamp)
         if hv_ledger_put(usable_ledger, ledger_key, entry) is .Some(new_ledger) {
@@ -415,12 +577,36 @@ fn hv_harvest_opencode_session(
 
 // ── Discovery ───────────────────────────────────────────────────────────────
 
+priv fn hv_is_config_json_name(lower: str) -> bool {
+    lower == "package.json" || lower == "package-lock.json" || lower == "tsconfig.json"
+        || lower == "opencode.json" || lower == "mcp.json" || lower == "mcp_settings.json"
+        || lower == "settings.json" || lower == "config.json" || lower == "gemini_mcp.json"
+        || lower == "mcp_config.json" || lower == "reasonix.toml"
+}
+
+priv fn hv_allowed_transcript_file(name: str, requested_source: str) -> bool {
+    let lower = std.text.ascii_lower_str(name)
+    if lower == ".aider.chat.history.md" { return false }
+    if lower.ends_with(".jsonl") {
+        return requested_source != "aider"
+    }
+    if lower.ends_with(".json") {
+        if requested_source == "aider" || requested_source == "opencode" { return false }
+        if hv_is_config_json_name(lower) && requested_source == "auto" { return false }
+        return true
+    }
+    if lower.ends_with(".txt") || lower.ends_with(".md") {
+        return requested_source == "cline" || requested_source == "auto"
+    }
+    false
+}
+
 priv fn hv_walk_files(
     mut out: Vec<str>,
     dir: str,
     depth: u64,
     max_depth: u64,
-    suffix: str,
+    requested_source: str,
     cap: u64,
 ) needs { std.sys.Fs }
 {
@@ -436,14 +622,43 @@ priv fn hv_walk_files(
             || item.name == ".memory" || item.name == ".musememory" || item.name == ".muse-memory"
             || item.name == ".agents" || item.name == "target" || item.name == ".venv"
             || item.name == "venv" || item.name == "vendor"
+            || item.name == "plugins" || item.name == "extensions"
         {
             continue
         }
         let full = std.path.join(dir, item.name)
         if item.kind is .Dir {
-            hv_walk_files(mut out, full, depth + 1, max_depth, suffix, cap)
+            hv_walk_files(mut out, full, depth + 1, max_depth, requested_source, cap)
         } else if item.kind is .File {
-            if suffix.is_empty() || item.name.ends_with(suffix) || item.name == ".aider.chat.history.md" {
+            if hv_allowed_transcript_file(item.name, requested_source) {
+                out.push(full)
+            }
+        }
+    }
+}
+
+priv fn hv_walk_db_files(
+    mut out: Vec<str>,
+    dir: str,
+    depth: u64,
+    max_depth: u64,
+    cap: u64,
+) needs { std.sys.Fs }
+{
+    if depth > max_depth || out.len() >= cap { return }
+    let items = match try std.sys.Fs.list(dir) {
+        .Ok(xs) => xs,
+        .Err(_) => return,
+    }
+    for item in items {
+        if out.len() >= cap { return }
+        let lower = std.text.ascii_lower_str(item.name)
+        let full = std.path.join(dir, item.name)
+        if item.kind is .Dir {
+            if item.name == "node_modules" || item.name == ".git" || item.name == ".cache" { continue }
+            hv_walk_db_files(mut out, full, depth + 1, max_depth, cap)
+        } else if item.kind is .File {
+            if lower.ends_with(".db") || lower.ends_with(".sqlite") || lower.ends_with(".sqlite3") {
                 out.push(full)
             }
         }
@@ -469,16 +684,21 @@ priv fn hv_source_dirs(source: str, home: str, project_root: str) -> Vec<str> {
     if want_all || source == "gemini" || source == "antigravity" {
         dirs.push(std.path.join(std.path.join(home, ".gemini"), "antigravity-cli"))
         dirs.push(std.path.join(std.path.join(home, ".gemini"), "tmp"))
+        dirs.push(std.path.join(std.path.join(home, ".gemini"), "chats"))
+        dirs.push(std.path.join(std.path.join(home, ".gemini"), "exports"))
     }
     if want_all || source == "cursor" {
         dirs.push(std.path.join(std.path.join(home, ".cursor"), "projects"))
+        dirs.push(std.path.join(std.path.join(home, ".cursor"), "chats"))
         dirs.push(std.path.join(std.path.join(home, ".config"), "Cursor"))
     }
     if want_all || source == "copilot" {
         dirs.push(std.path.join(std.path.join(home, ".copilot"), "session-state"))
+        dirs.push(std.path.join(std.path.join(home, ".config"), "github-copilot"))
     }
     if want_all || source == "pi" {
         dirs.push(std.path.join(std.path.join(home, ".pi"), "agent"))
+        dirs.push(std.path.join(std.path.join(home, ".pi"), "sessions"))
     }
     if want_all || source == "opencode" {
         dirs.push(std.path.join(std.path.join(home, ".config"), "opencode"))
@@ -487,6 +707,8 @@ priv fn hv_source_dirs(source: str, home: str, project_root: str) -> Vec<str> {
     if want_all || source == "cline" {
         dirs.push(std.path.join(home, ".cline"))
         dirs.push(std.path.join(std.path.join(home, "Documents"), "Cline"))
+        dirs.push(std.path.join(std.path.join(std.path.join(home, ".config"), "Code"), "User/globalStorage/saoudrizwan.claude-dev/tasks"))
+        dirs.push(std.path.join(std.path.join(home, ".vscode-server"), "data/User/globalStorage/saoudrizwan.claude-dev/tasks"))
     }
     if want_all || source == "aider" {
         dirs.push(project_root.clone())
@@ -500,9 +722,10 @@ fn hv_source_for_path(path: str, requested: str) -> str {
     if path.contains("/.codex/") { return "codex" }
     if path.contains("/.gemini/") { return "gemini" }
     if path.contains("/.cursor/") || path.contains("/Cursor/") { return "cursor" }
-    if path.contains("/.copilot/") { return "copilot" }
+    if path.contains("/.copilot/") || path.contains("github-copilot") { return "copilot" }
     if path.contains("/.pi/") { return "pi" }
     if path.contains("/opencode/") { return "opencode" }
+    if path.contains("/cline/") || path.contains("/Cline/") || path.contains("saoudrizwan.claude-dev") { return "cline" }
     if path.ends_with(".aider.chat.history.md") { return "aider" }
     "generic"
 }
@@ -567,6 +790,113 @@ priv fn hv_file_mentions_project(path: str, project_root: str) -> bool needs { s
     match raw_bytes_text(bytes.view_of()) {
         .Some(text) => text.contains(project_root),
         .None => false,
+    }
+}
+
+priv fn hv_safe_ident(name: str) -> bool {
+    if name.is_empty() { return false }
+    for b in std.bytes.of_str(name) {
+        let ok = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+            || (b >= '0' && b <= '9') || b == '_'
+        if !ok { return false }
+    }
+    true
+}
+
+/// Reads all text-like columns from user tables in a Cursor SQLite chat store
+/// (read-only). Unknown schemas are tolerated: non-table/I/O errors return empty.
+priv fn hv_cursor_db_text(path: str) -> str needs { std.sys.Fs } {
+    let db = match try muse.storage.open_ro_db(path) {
+        .Ok(d) => d,
+        .Err(_) => return "",
+    }
+    let tables = match try db.query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' LIMIT 24") {
+        .Ok(rows) => rows,
+        .Err(_) => {
+            db.close()
+            return ""
+        }
+    }
+    let blocks: Vec<str> = []
+    let total: u64 = 0
+    for ti in 0..tables.len() {
+        if total >= 400_000 { break }
+        let tname = muse.storage.row_str(tables, ti, 0)
+        if !hv_safe_ident(tname) { continue }
+        let pragma = "PRAGMA table_info(\"$tname\")"
+        let cols = match try db.query(pragma) {
+            .Ok(rows) => rows,
+            .Err(_) => continue,
+        }
+        let select_cols: Vec<str> = []
+        for ci in 0..cols.len() {
+            let cname = muse.storage.row_str(cols, ci, 1)
+            let ctype = std.text.ascii_lower_str(muse.storage.row_str(cols, ci, 2))
+            if !hv_safe_ident(cname) { continue }
+            if ctype.contains("blob") || ctype.contains("int") || ctype.contains("real") || ctype.contains("numeric") {
+                continue
+            }
+            select_cols.push("\"$cname\"".clone())
+        }
+        if select_cols.is_empty() { continue }
+        let col_list = std.text.join(select_cols, ",")
+        let sql = "SELECT $col_list FROM \"$tname\" LIMIT 200"
+        let rows = match try db.query(sql) {
+            .Ok(r) => r,
+            .Err(_) => continue,
+        }
+        for ri in 0..rows.len() {
+            if total >= 400_000 { break }
+            for ci in 0..select_cols.len() {
+                let val = muse.storage.row_str(rows, ri, ci)
+                if !val.trim().is_empty() {
+                    total += val.len()
+                    blocks.push(val)
+                    if total >= 400_000 { break }
+                }
+            }
+        }
+    }
+    db.close()
+    if blocks.is_empty() { "" } else { std.text.join(blocks, "\n\n") }
+}
+
+priv fn hv_harvest_cursor_sqlite(
+    mut summary: HarvestSummary,
+    mem_dir: str,
+    project_root: str,
+    home: str,
+    dry_run: bool,
+    force: bool,
+    explicit_source: bool,
+) needs { std.sys.Fs, std.sys.Clock, muse.security.OpenSslSys }
+{
+    let chats = std.path.join(std.path.join(home, ".cursor"), "chats")
+    let dbs: Vec<str> = []
+    hv_walk_db_files(mut dbs, chats, 0, 6, 50)
+    for dbp in dbs {
+        let text = hv_cursor_db_text(dbp)
+        if text.trim().is_empty() { continue }
+        if !explicit_source && !text.contains(project_root) && !dbp.contains(hv_project_slug(project_root)) {
+            continue
+        }
+        summary.files_scanned += 1
+        let key = "cursor:sqlite:$dbp"
+        let mtime = hv_file_mtime_ms(dbp)
+        hv_harvest_blob(
+            mut summary,
+            mem_dir,
+            project_root,
+            key,
+            text.clone(),
+            text.clone(),
+            "cursor",
+            dbp.clone(),
+            text,
+            dry_run,
+            force,
+            mtime,
+        )
     }
 }
 
@@ -663,11 +993,12 @@ pub fn run_harvest_command(args: [str]) -> (u8, str)
             return (0, out)
         }
     }
-    let dirs = hv_source_dirs(source_arg, home, loc.root)
+    let dirs = hv_source_dirs(source_arg, home.clone(), loc.root)
     let files: Vec<str> = []
+    let walk_source = if source_arg.is_empty() { "auto" } else { source_arg.clone() }
     for d in dirs {
         let is_aider_too = d == loc.root
-        hv_walk_files(mut files, d, 0, 4, ".jsonl", 100)
+        hv_walk_files(mut files, d, 0, 5, walk_source, 200)
         if is_aider_too {
             let aider = std.path.join(loc.root, ".aider.chat.history.md")
             let aider_exists = match try std.sys.Fs.exists(aider) {
@@ -694,6 +1025,9 @@ pub fn run_harvest_command(args: [str]) -> (u8, str)
         }
         seen.push(f.clone())
         hv_harvest_file(mut summary, loc.mem_dir, loc.root, f, src, dry_run, force)
+    }
+    if source_arg == "auto" || source_arg == "cursor" {
+        hv_harvest_cursor_sqlite(mut summary, loc.mem_dir, loc.root, home, dry_run, force, explicit_source)
     }
     if !dry_run {
         let _ = audit_event(

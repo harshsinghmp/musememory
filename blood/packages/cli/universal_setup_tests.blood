@@ -1,0 +1,426 @@
+namespace muse.cli
+
+priv fn us_memory_count(project_dir: str) -> u64 needs { std.sys.Fs } {
+    let dbp = std.path.join(std.path.join(project_dir, ".memory"), "memory.blood.db")
+    let db = match try muse.storage.open_ro_db(dbp) {
+        .Ok(d) => d,
+        .Err(_) => return 0,
+    }
+    let n = match try db.query("SELECT count(*) FROM memories WHERE deleted_at IS NULL") {
+        .Ok(rows) => muse.storage.row_i64(rows, 0, 0).to_u64(),
+        .Err(_) => 0,
+    }
+    db.close()
+    n
+}
+
+priv fn us_is_executable(path: str) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("test")
+    std.sys.arg(mut cmd, "-x")
+    std.sys.arg(mut cmd, path)
+    match try std.sys.Process.run_status(cmd) {
+        .Ok(out) => out.status is .Code { code: 0 },
+        .Err(_) => false,
+    }
+}
+
+priv fn us_write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    muse.security.write_shared_text(path, text)?
+}
+
+priv fn us_create_cursor_db(path: str) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let db = bsqlite.Database.open_rw(path)?
+    let res = try {
+        let _ = db.exec("CREATE TABLE chats (id TEXT PRIMARY KEY, body TEXT)")?
+        let _ = db.exec_params(
+            "INSERT INTO chats (id, body) VALUES (?1, ?2)",
+            [bsqlite.OwnedVal.text("1"), bsqlite.OwnedVal.text("Decision: cursor sqlite chat capture works")],
+        )?
+    }
+    db.close()
+    res?
+}
+
+test "universal setup: shared session ledger, sessions CLI, filters, cross-harness dedup" {
+    provide { std.sys.Host } {
+        provide { std.sys.Env.Test } {
+            provide { muse.security.OpenSslSys } {
+                let tmp = std.r#test.TempDir.with_prefix("muse-us-ledger-")?
+                let err = try {
+                    let project = std.path.join(tmp.path(), "project")
+                    let mem_dir = std.path.join(project, ".memory")
+                    let fake_home = std.path.join(tmp.path(), "home")
+                    muse.security.ensure_shared_dir(mem_dir.clone())?
+                    muse.security.ensure_shared_dir(fake_home.clone())?
+                    std.sys.Env.Test.set("HOME", fake_home.clone())
+
+                    let payload_a = "{\"prompt\":\"Decision: alpha ledger event\",\"session_id\":\"ses_alpha\",\"harness\":\"cline\",\"agent\":\"bot-a\"}"
+                    let (ca, oa) = run_ingest_command(["ingest", "--dir", project.clone(), "--payload", payload_a, "--json"])
+                    assert ca == 0 && oa.contains("\"captured\":1")
+                    let payload_b = "{\"prompt\":\"Decision: beta ledger event\",\"session_id\":\"ses_beta\",\"harness\":\"cursor\",\"agent\":\"bot-b\"}"
+                    let (cb, ob) = run_ingest_command(["ingest", "--dir", project.clone(), "--payload", payload_b, "--json"])
+                    assert cb == 0 && ob.contains("\"captured\":1")
+
+                    let hook_payload = "{\"prompt\":\"Fix: hook ledger event\",\"session_id\":\"ses_hook\",\"harness\":\"claude\",\"agent\":\"claude-a\"}"
+                    let hout = run_hook_cli(["hooks", "run", "--dir", project.clone(), "--payload", hook_payload])
+                    assert hout.contains("\"captured\":1")
+                    let empty_hook = "{\"event\":\"UserPromptSubmit\",\"session_id\":\"ses_empty\",\"harness\":\"claude\"}"
+                    let eout = run_hook_cli(["hooks", "run", "--dir", project.clone(), "--payload", empty_hook])
+                    assert eout.contains("\"status\":\"ok\"") && eout.contains("\"units\":0")
+
+                    let gem_dir = std.path.join(std.path.join(fake_home.clone(), ".gemini"), "chats")
+                    muse.security.ensure_shared_dir(gem_dir.clone())?
+                    let gem_file = std.path.join(gem_dir, "chat.json")
+                    us_write(gem_file.clone(), "[{\"session_id\":\"ses_gem\",\"text\":\"Decision: delta gemini whole file\"}]")?
+                    let (hg, og) = run_harvest_command(["harvest", "--dir", project.clone(), "--file", gem_file, "--source", "gemini", "--json"])
+                    assert hg == 0 && og.contains("\"captured\":1")
+
+                    let ledger_path = std.path.join(mem_dir.clone(), "sessions.json")
+                    assert ((try std.sys.Fs.exists(ledger_path.clone())) is .Ok(true))
+                    let ledger = std.sys.Fs.read_text(ledger_path.clone())?
+                    assert ledger.contains("session:ses_alpha")
+                    assert ledger.contains("session:ses_beta")
+                    assert ledger.contains("session:ses_hook")
+                    assert ledger.contains("session:ses_empty")
+                    assert ledger.contains("session:ses_gem")
+                    assert ledger.contains("\"lastEvent\":\"UserPromptSubmit\"")
+                    assert ledger.contains("\"units\":1")
+                    assert ledger.contains("\"units\":0")
+                    assert !((try std.sys.Fs.exists(std.path.join(mem_dir.clone(), "ingested-sessions.json"))) is .Ok(true))
+
+                    let (lc, lout) = run_sessions_command(["sessions", "list", "--dir", project.clone(), "--json"])
+                    assert lc == 0
+                    assert lout.contains("\"sessionId\":\"ses_alpha\"")
+                    assert lout.contains("\"sessionId\":\"ses_gem\"")
+                    assert lout.contains("\"harness\":\"gemini\"")
+                    let (fc, fout) = run_sessions_command(["sessions", "list", "--dir", project.clone(), "--session", "ses_alpha", "--json"])
+                    assert fc == 0 && fout.contains("ses_alpha") && !fout.contains("ses_beta")
+                    let (hc, hout2) = run_sessions_command(["sessions", "list", "--dir", project.clone(), "--harness", "cline", "--json"])
+                    assert hc == 0 && hout2.contains("ses_alpha") && !hout2.contains("ses_beta")
+                    let (sc, sout) = run_sessions_command(["sessions", "show", "--dir", project.clone(), "--session", "ses_empty"])
+                    assert sc == 0 && sout.contains("ses_empty") && sout.contains("units=0") && sout.contains("UserPromptSubmit")
+
+                    // Same content from another session/harness still deduplicates globally.
+                    let dup_payload = "{\"prompt\":\"Decision: alpha ledger event\",\"session_id\":\"ses_dup\",\"harness\":\"codex\",\"agent\":\"bot-c\"}"
+                    let (cd, od) = run_ingest_command(["ingest", "--dir", project.clone(), "--payload", dup_payload, "--json"])
+                    assert cd == 0 && od.contains("\"captured\":0") && od.contains("\"duplicates\":1")
+                    assert us_memory_count(project.clone()) == 4
+
+                    // Retrieval filters by session_id and harness apply to search/recall/ranked.
+                    let ctx = muse.mcp.ServerContext { project_dir: project.clone(), profile: .Full, description_mode: .Full }
+                    let s_alpha = muse.mcp.dispatch_tool_call(ctx, "memory_context", "{\"action\":\"search\",\"query\":\"Decision alpha\",\"session_id\":\"ses_alpha\"}")
+                    let s_alpha_txt = match s_alpha.content.get_view(0) { .Some(mcp.Content.Text { text }) => text.clone(), _ => "" }
+                    assert !s_alpha.is_error() && s_alpha_txt.contains("alpha ledger") && !s_alpha_txt.contains("beta ledger")
+                    let s_cursor = muse.mcp.dispatch_tool_call(ctx, "memory_context", "{\"action\":\"recall\",\"query\":\"Decision beta\",\"harness\":\"cursor\"}")
+                    let s_cursor_txt = match s_cursor.content.get_view(0) { .Some(mcp.Content.Text { text }) => text.clone(), _ => "" }
+                    assert !s_cursor.is_error() && s_cursor_txt.contains("beta ledger") && !s_cursor_txt.contains("alpha ledger")
+                    let s_claude = muse.mcp.dispatch_tool_call(ctx, "memory_context", "{\"action\":\"ranked\",\"query\":\"Fix hook\",\"harness\":\"claude\"}")
+                    let s_claude_txt = match s_claude.content.get_view(0) { .Some(mcp.Content.Text { text }) => text.clone(), _ => "" }
+                    assert !s_claude.is_error() && s_claude_txt.contains("hook ledger")
+                    let s_abstain = muse.mcp.dispatch_tool_call(ctx, "memory_context", "{\"action\":\"search\",\"query\":\"Decision alpha\",\"session_id\":\"ses_beta\"}")
+                    assert !s_abstain.is_error()
+                    assert s_abstain.structured is .Some(_)
+                    let s_abstain_txt = match s_abstain.content.get_view(0) { .Some(mcp.Content.Text { text }) => text.clone(), _ => "" }
+                    assert !s_abstain_txt.contains("alpha ledger")
+                    assert !s_abstain_txt.contains("beta ledger")
+
+                    ""
+                } catch {
+                    std.sys.IoError { path, kind } => "io failure at $path: $kind"
+                    std.Malformed { .. } => "malformed utf8"
+                }
+                tmp.close()?
+                if !err.is_empty() {
+                    std.sys.Stdio.eprintln("universal ledger test failed: $err")
+                    assert false
+                }
+            }
+        }
+    }
+}
+
+test "universal setup: cline executable hooks install/status/uninstall preserve user files" {
+    provide { std.sys.Host } {
+        provide { std.sys.Env.Test } {
+            provide { muse.security.OpenSslSys } {
+                let tmp = std.r#test.TempDir.with_prefix("muse-us-cline-")?
+                let err = try {
+                    let home = std.path.join(tmp.path(), "home")
+                    let project = std.path.join(tmp.path(), "project")
+                    muse.security.ensure_shared_dir(home.clone())?
+                    muse.security.ensure_shared_dir(std.path.join(project.clone(), ".clinerules"))?
+                    std.sys.Env.Test.set("HOME", home.clone())
+
+                    let (ic, im) = run_hooks_command(["hooks", "install", "--harness", "cline", "--dir", project.clone()])
+                    assert ic == 0
+                    assert im.contains("events=9")
+                    let hooks_dir = std.path.join(std.path.join(project.clone(), ".clinerules"), "hooks")
+                    let task_start = std.path.join(hooks_dir.clone(), "TaskStart")
+                    let pre_tool = std.path.join(hooks_dir.clone(), "PreToolUse")
+                    assert ((try std.sys.Fs.exists(task_start.clone())) is .Ok(true))
+                    let script = std.sys.Fs.read_text(task_start.clone())?
+                    assert script.contains(CLINE_HOOK_MARKER)
+                    assert script.contains("hooks run --event TaskStart")
+                    assert script.contains("--harness cline")
+                    assert us_is_executable(task_start.clone())
+                    assert us_is_executable(pre_tool.clone())
+                    let script_before = std.sys.Fs.read_text(pre_tool.clone())?
+
+                    let (sc, sm) = run_hooks_command(["hooks", "status", "--harness", "cline", "--dir", project.clone()])
+                    assert sc == 0 && sm.contains("installed=true") && sm.contains("events=9")
+                    let (ic2, im2) = run_hooks_command(["hooks", "install", "--harness", "cline", "--dir", project.clone()])
+                    assert ic2 == 0 && im2.contains("added=0") && im2.contains("updated=0")
+                    assert std.sys.Fs.read_text(pre_tool.clone())? == script_before
+
+                    let (uc, um) = run_hooks_command(["hooks", "uninstall", "--harness", "cline", "--dir", project.clone()])
+                    assert uc == 0 && um.contains("removed=9")
+                    assert !((try std.sys.Fs.exists(task_start)) is .Ok(true))
+
+                    // Unmanaged user hook is preserved and causes a loud refusal.
+                    us_write(pre_tool.clone(), "#!/bin/sh\necho user-hook\n")?
+                    let (ic3, im3) = run_hooks_command(["hooks", "install", "--harness", "cline", "--dir", project.clone()])
+                    assert ic3 == 1 && im3.contains("not managed by musememory")
+                    assert std.sys.Fs.read_text(pre_tool.clone())? == "#!/bin/sh\necho user-hook\n"
+
+                    // Absent Cline creates no directories.
+                    let project2 = std.path.join(tmp.path(), "project2")
+                    muse.security.ensure_shared_dir(project2.clone())?
+                    let (mc, mm) = run_hooks_command(["hooks", "install", "--harness", "cline", "--dir", project2.clone()])
+                    assert mc == 1 && mm.contains("not found")
+                    assert !((try std.sys.Fs.exists(std.path.join(project2, ".clinerules"))) is .Ok(true))
+                    assert !((try std.sys.Fs.exists(std.path.join(home, "Documents"))) is .Ok(true))
+
+                    ""
+                } catch {
+                    std.sys.IoError { path, kind } => "io failure at $path: $kind"
+                    std.Malformed { .. } => "malformed utf8"
+                }
+                tmp.close()?
+                if !err.is_empty() {
+                    std.sys.Stdio.eprintln("universal cline test failed: $err")
+                    assert false
+                }
+            }
+        }
+    }
+}
+
+test "universal setup: YAML/TOML wiring, binary detection, only/init/status/uninstall" {
+    provide { std.sys.Host } {
+        provide { std.sys.Env.Test } {
+            provide { muse.security.OpenSslSys } {
+                let tmp = std.r#test.TempDir.with_prefix("muse-us-wire-")?
+                let err = try {
+                    let home = std.path.join(tmp.path(), "home")
+                    let project = std.path.join(tmp.path(), "project")
+                    let fake_bin = std.path.join(tmp.path(), "bin")
+                    muse.security.ensure_shared_dir(home.clone())?
+                    muse.security.ensure_shared_dir(project.clone())?
+                    muse.security.ensure_shared_dir(fake_bin.clone())?
+                    std.sys.Env.Test.set("HOME", home.clone())
+                    std.sys.Env.Test.set("PATH", fake_bin.clone())
+
+                    // Empty home + empty PATH: nothing detected, nothing created.
+                    let none = detect_mcp_targets(project.clone())
+                    assert none.is_empty()
+                    assert !((try std.sys.Fs.exists(std.path.join(home, ".aider.conf.yml"))) is .Ok(true))
+
+                    // Installed binary alone is detected and only its own config is targeted.
+                    us_write(std.path.join(fake_bin.clone(), "aider"), "#!/bin/sh\n")?
+                    let some = detect_mcp_targets(project.clone())
+                    assert some.len() == 1
+                    assert some[0].harness == "aider"
+                    assert some[0].path == std.path.join(home.clone(), ".aider.conf.yml")
+
+                    // Existing user configs are preserved during merge-only wiring.
+                    let goose_dir = std.path.join(std.path.join(home.clone(), ".config"), "goose")
+                    let hermes_dir = std.path.join(home.clone(), ".hermes")
+                    let reasonix_dir = std.path.join(home.clone(), ".reasonix")
+                    muse.security.ensure_shared_dir(goose_dir.clone())?
+                    muse.security.ensure_shared_dir(hermes_dir.clone())?
+                    muse.security.ensure_shared_dir(reasonix_dir.clone())?
+                    let goose_cfg = std.path.join(goose_dir, "config.yaml")
+                    let hermes_cfg = std.path.join(hermes_dir, "config.yaml")
+                    let reasonix_cfg = std.path.join(reasonix_dir, "config.toml")
+                    let aider_cfg = std.path.join(home.clone(), ".aider.conf.yml")
+                    us_write(goose_cfg.clone(), "theme: dark\nextensions:\n  existing:\n    cmd: echo\n")?
+                    us_write(hermes_cfg.clone(), "model: x\nmcp_servers:\n  other:\n    command: foo\n")?
+                    us_write(reasonix_cfg.clone(), "model = \"y\"\n")?
+                    us_write(aider_cfg.clone(), "edit_format: diff\n")?
+
+                    let (c1, o1) = run_connect_auto(["connect", "--auto", "--only", "aider,hermes", "--init", "--dir", project.clone(), "--json"], .Core)
+                    assert c1 == 0
+                    assert o1.contains("\"harness\":\"init\"")
+                    assert o1.contains("\"harness\":\"aider\"")
+                    assert o1.contains("\"harness\":\"hermes\"")
+                    assert !o1.contains("\"harness\":\"goose\"")
+                    assert !o1.contains("\"harness\":\"reasonix\"")
+                    assert ((try std.sys.Fs.exists(std.path.join(project.clone(), ".memory/memory.blood.db"))) is .Ok(true))
+                    assert ((try std.sys.Fs.exists(std.path.join(project.clone(), ".memory/CURRENT.md"))) is .Ok(true))
+                    let aider1 = std.sys.Fs.read_text(aider_cfg.clone())?
+                    assert aider1.contains("edit_format: diff") && aider1.contains("mcp-servers:") && aider1.contains("musememory")
+                    let hermes1 = std.sys.Fs.read_text(hermes_cfg.clone())?
+                    assert hermes1.contains("model: x") && hermes1.contains("other") && hermes1.contains("mcp_servers:") && hermes1.contains("musememory")
+                    assert !std.sys.Fs.read_text(goose_cfg.clone())?.contains("musememory-managed")
+                    assert !std.sys.Fs.read_text(reasonix_cfg.clone())?.contains("musememory-managed")
+
+                    // Re-run is idempotent and never overwrites CURRENT.md.
+                    let current_path = std.path.join(project.clone(), ".memory/CURRENT.md")
+                    us_write(current_path.clone(), "# Active Context\n\n## Constraints\n- Keep this custom line\n")?
+                    let (c2, o2) = run_connect_auto(["connect", "--auto", "--only", "aider,hermes", "--init", "--dir", project.clone(), "--json"], .Core)
+                    assert c2 == 0
+                    assert o2.contains("\"status\":\"unchanged\"")
+                    assert std.sys.Fs.read_text(aider_cfg.clone())? == aider1
+                    assert std.sys.Fs.read_text(hermes_cfg.clone())? == hermes1
+                    assert std.sys.Fs.read_text(current_path.clone())?.contains("Keep this custom line")
+
+                    // Full auto wires every YAML/TOML target and reports status.
+                    let (c3, _o3) = run_connect_auto(["connect", "--auto", "--dir", project.clone(), "--json"], .Core)
+                    assert c3 == 0
+                    let goose1 = std.sys.Fs.read_text(goose_cfg.clone())?
+                    assert goose1.contains("theme: dark") && goose1.contains("existing") && goose1.contains("extensions:") && goose1.contains("musememory:")
+                    let reasonix1 = std.sys.Fs.read_text(reasonix_cfg.clone())?
+                    assert reasonix1.contains("model = \"y\"") && reasonix1.contains("[[plugins]]") && reasonix1.contains("name = \"musememory\"")
+                    let (stc, sto) = run_connect_auto(["connect", "--auto", "--status", "--dir", project.clone(), "--json"], .Core)
+                    assert stc == 0
+                    assert sto.contains("\"harness\":\"aider\"") && sto.contains("\"status\":\"wired\"")
+                    assert sto.contains("\"harness\":\"goose\"") && sto.contains("\"harness\":\"reasonix\"")
+                    assert sto.contains("\"harness\":\"hermes\"")
+
+                    // Selected uninstall removes only selected managed blocks.
+                    let (u1c, u1o) = run_connect_auto(["connect", "--auto", "--uninstall", "--only", "aider,hermes", "--dir", project.clone(), "--json"], .Core)
+                    assert u1c == 0 && u1o.contains("\"status\":\"unwired\"")
+                    let aider2 = std.sys.Fs.read_text(aider_cfg.clone())?
+                    assert aider2.contains("edit_format: diff") && !aider2.contains("musememory-managed")
+                    let hermes2 = std.sys.Fs.read_text(hermes_cfg.clone())?
+                    assert hermes2.contains("model: x") && hermes2.contains("other") && !hermes2.contains("musememory-managed")
+                    assert std.sys.Fs.read_text(goose_cfg.clone())?.contains("musememory-managed")
+                    assert std.sys.Fs.read_text(reasonix_cfg.clone())?.contains("musememory-managed")
+
+                    // Disconnect removes remaining managed blocks but keeps user content.
+                    let (u2c, _u2o) = run_connect_auto(["connect", "--auto", "--disconnect", "--dir", project.clone(), "--json"], .Core)
+                    assert u2c == 0
+                    let goose2 = std.sys.Fs.read_text(goose_cfg.clone())?
+                    assert goose2.contains("theme: dark") && goose2.contains("existing") && !goose2.contains("musememory-managed")
+                    let reasonix2 = std.sys.Fs.read_text(reasonix_cfg.clone())?
+                    assert reasonix2.contains("model = \"y\"") && !reasonix2.contains("musememory-managed")
+
+                    let doc = run_doctor_with_harnesses(project.clone(), .None)
+                    let docj = format_doctor_json(doc)
+                    assert docj.contains("\"harnesses\"")
+
+                    ""
+                } catch {
+                    std.sys.IoError { path, kind } => "io failure at $path: $kind"
+                    std.Malformed { .. } => "malformed utf8"
+                }
+                tmp.close()?
+                if !err.is_empty() {
+                    std.sys.Stdio.eprintln("universal wire test failed: $err")
+                    assert false
+                }
+            }
+        }
+    }
+}
+
+test "universal setup: transcript harvest adapters across whole-file JSON, SQLite, and session paths" {
+    provide { std.sys.Host } {
+        provide { std.sys.Env.Test } {
+            provide { muse.security.OpenSslSys } {
+                let tmp = std.r#test.TempDir.with_prefix("muse-us-harvest-")?
+                let err = try {
+                    let project = std.path.join(tmp.path(), "project")
+                    let mem_dir = std.path.join(project.clone(), ".memory")
+                    let home = std.path.join(tmp.path(), "home")
+                    muse.security.ensure_shared_dir(mem_dir.clone())?
+                    muse.security.ensure_shared_dir(home.clone())?
+                    std.sys.Env.Test.set("HOME", home.clone())
+
+                    // Whole-file JSON arrays/objects and plain text now parse.
+                    let arr = transcript_raw_to_text("[{\"content\":\"Decision: whole file array\"}]")
+                    assert arr.contains("whole file array")
+                    let obj = transcript_raw_to_text("{\"messages\":[{\"text\":\"Decision: whole file object\"}]}")
+                    assert obj.contains("whole file object")
+                    let plain = transcript_raw_to_text("Decision: plain text transcript")
+                    assert plain.contains("plain text transcript")
+
+                    // Gemini whole-file JSON chat.
+                    let gem_dir = std.path.join(std.path.join(home.clone(), ".gemini"), "chats")
+                    muse.security.ensure_shared_dir(gem_dir.clone())?
+                    us_write(std.path.join(gem_dir.clone(), "chat.json"), "[{\"session_id\":\"ses_gem\",\"text\":\"Decision: gemini whole-file chat\"}]")?
+                    let (g1, go1) = run_harvest_command(["harvest", "--dir", project.clone(), "--source", "gemini", "--json"])
+                    assert g1 == 0 && go1.contains("\"captured\":1")
+
+                    // Cline task history path -> task id from parent directory.
+                    let cline_task = std.path.join(std.path.join(std.path.join(home.clone(), "Documents"), "Cline"), "tasks/task_cline")
+                    muse.security.ensure_shared_dir(cline_task.clone())?
+                    us_write(std.path.join(cline_task.clone(), "api_conversation_history.json"), "{\"content\":\"Decision: cline task history capture\"}")?
+                    let (c1, co1) = run_harvest_command(["harvest", "--dir", project.clone(), "--source", "cline", "--json"])
+                    assert c1 == 0 && co1.contains("\"captured\":1")
+
+                    // Codex metadata extraction (cwd + session_id).
+                    let codex_dir = std.path.join(std.path.join(std.path.join(home.clone(), ".codex"), "sessions"), "2026")
+                    muse.security.ensure_shared_dir(codex_dir.clone())?
+                    let codex_raw = "{\"session_id\":\"ses_codex\",\"cwd\":\"${project}\",\"content\":\"Fix: codex metadata capture\"}\n"
+                    us_write(std.path.join(codex_dir.clone(), "rollout-abc.jsonl"), codex_raw)?
+                    assert transcript_session_id(codex_raw) == "ses_codex"
+                    assert transcript_project_dir(codex_raw) == project
+                    let (x1, xo1) = run_harvest_command(["harvest", "--dir", project.clone(), "--source", "codex", "--json"])
+                    assert x1 == 0 && xo1.contains("\"captured\":1")
+
+                    // Cursor JSONL + read-only SQLite chats.
+                    let cursor_proj = std.path.join(std.path.join(std.path.join(home.clone(), ".cursor"), "projects"), "-tmp-proj")
+                    muse.security.ensure_shared_dir(cursor_proj.clone())?
+                    us_write(std.path.join(cursor_proj.clone(), "ses_jsonl.jsonl"), "{\"content\":\"Decision: cursor jsonl capture works\"}\n")?
+                    let cursor_chat = std.path.join(std.path.join(std.path.join(home.clone(), ".cursor"), "chats"), "hash/ses_sql")
+                    muse.security.ensure_shared_dir(cursor_chat.clone())?
+                    let cursor_db = std.path.join(cursor_chat.clone(), "store.db")
+                    muse.security.ensure_shared_file(cursor_db.clone())?
+                    us_create_cursor_db(cursor_db.clone())?
+                    let (cur1, curo1) = run_harvest_command(["harvest", "--dir", project.clone(), "--source", "cursor", "--json"])
+                    assert cur1 == 0 && curo1.contains("\"captured\":2")
+
+                    // Copilot path-derived session id and Pi JSON metadata.
+                    let cop_dir = std.path.join(std.path.join(std.path.join(home.clone(), ".copilot"), "session-state"), "ses_cop")
+                    muse.security.ensure_shared_dir(cop_dir.clone())?
+                    us_write(std.path.join(cop_dir.clone(), "events.jsonl"), "{\"content\":\"Decision: copilot path session capture works\"}\n")?
+                    let (p1, po1) = run_harvest_command(["harvest", "--dir", project.clone(), "--source", "copilot", "--json"])
+                    assert p1 == 0 && po1.contains("\"captured\":1")
+                    let pi_dir = std.path.join(std.path.join(std.path.join(home.clone(), ".pi"), "agent"), "sessions")
+                    muse.security.ensure_shared_dir(pi_dir.clone())?
+                    us_write(std.path.join(pi_dir.clone(), "foo.json"), "{\"session_id\":\"ses_pi\",\"content\":\"Decision: pi json metadata capture works\"}")?
+                    let (pi1, pio1) = run_harvest_command(["harvest", "--dir", project.clone(), "--source", "pi", "--json"])
+                    assert pi1 == 0 && pio1.contains("\"captured\":1")
+
+                    assert us_memory_count(project.clone()) == 7
+                    let ledger = std.sys.Fs.read_text(std.path.join(mem_dir, "sessions.json"))?
+                    assert ledger.contains("session:ses_gem")
+                    assert ledger.contains("session:task_cline")
+                    assert ledger.contains("session:ses_codex")
+                    assert ledger.contains("session:ses_jsonl")
+                    assert ledger.contains("session:ses_sql")
+                    assert ledger.contains("session:ses_cop")
+                    assert ledger.contains("session:ses_pi")
+                    assert ledger.contains("\"harness\":\"gemini\"")
+                    assert ledger.contains("\"harness\":\"cline\"")
+                    assert ledger.contains("\"harness\":\"codex\"")
+                    assert ledger.contains("\"harness\":\"cursor\"")
+                    assert ledger.contains("\"harness\":\"copilot\"")
+                    assert ledger.contains("\"harness\":\"pi\"")
+
+                    ""
+                } catch {
+                    std.sys.IoError { path, kind } => "io failure at $path: $kind"
+                    std.Malformed { .. } => "malformed utf8"
+                    be => "failure: $be"
+                }
+                tmp.close()?
+                if !err.is_empty() {
+                    std.sys.Stdio.eprintln("universal harvest test failed: $err")
+                    assert false
+                }
+            }
+        }
+    }
+}

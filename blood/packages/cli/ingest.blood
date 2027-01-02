@@ -101,31 +101,6 @@ fn ig_text(s: IngestSummary) -> str {
     "ingest: status=${s.status} project=${s.project} store=${s.store} session=${s.session_id} harness=${s.harness} agent=${s.agent} units=${s.units} captured=${s.captured} duplicates=${s.duplicates} blocked=${s.blocked} skipped=${s.skipped} errors=${s.errors}${if s.dry_run { " dryRun=true" } else { "" }}${if s.message.is_empty() { "" } else { " (${s.message})" }}"
 }
 
-fn ig_ledger_hash(ledger_text: str, key: str) -> Option<str> {
-    if ledger_text.trim().is_empty() { return .None }
-    let entry = match json_raw_get(ledger_text, key) {
-        .Some(v) => v,
-        .None => return .None,
-    }
-    let c = std.json.Cursor.new(std.bytes.of_str(entry))
-    match try c.opt_str("hash") {
-        .Ok(.Some(h)) => .Some(h),
-        _ => .None,
-    }
-}
-
-fn ig_ledger_put(old_text: str, key: str, entry_json: str) -> Option<str> {
-    let base = if old_text.trim().is_empty() { "{}" } else { old_text }
-    match json_raw_put(base, key, entry_json) {
-        .Some(v) => .Some(v),
-        .None => json_raw_put("{}", key, entry_json),
-    }
-}
-
-fn ig_ledger_entry(hash: str, harness: str, agent: str, session_id: str, event: str, stamp: str) -> str {
-    "{\"hash\":${std.json.encode(hash)},\"harness\":${std.json.encode(harness)},\"agent\":${std.json.encode(agent)},\"session\":${std.json.encode(session_id)},\"lastEvent\":${std.json.encode(event)},\"harvestedAt\":${std.json.encode(stamp)}}"
-}
-
 /// Canonical project/session ingestion for any harness, IDE, CLI, or bot.
 /// Accepts JSON on stdin or `--payload`, or a transcript via `--file`.
 /// Captures durable candidates into the initialized project store with
@@ -247,9 +222,27 @@ pub fn run_ingest_command(args: [str]) -> (u8, str)
         }
     }
     let text = if blocks.is_empty() { "" } else { std.text.join(blocks, "\n\n") }
+    let ledger_key = session_key_for(session_id.clone(), harness.clone(), agent.clone(), "stream:${harness}".clone())
     if text.trim().is_empty() {
         summary.skipped = 1
         summary.message = "no text content in ingest input"
+        if !dry_run {
+            if !session_ledger_record(
+                loc.mem_dir,
+                ledger_key,
+                "",
+                harness.clone(),
+                agent.clone(),
+                session_id.clone(),
+                event.clone(),
+                0,
+                0,
+                0,
+                0,
+            ) {
+                summary.errors += 1
+            }
+        }
         let out = if as_json { ig_json(summary) } else { ig_text(summary) }
         return (0, out)
     }
@@ -263,19 +256,11 @@ pub fn run_ingest_command(args: [str]) -> (u8, str)
         }
     }
 
-    // Session ledger: same session+content is idempotent across harnesses.
-    let ledger_path = std.path.join(loc.mem_dir, "ingested-sessions.json")
-    let ledger_key = if !session_id.is_empty() {
-        "session:$session_id".clone()
-    } else if !agent.is_empty() {
-        "stream:${harness}:${agent}".clone()
-    } else {
-        "stream:${harness}".clone()
-    }
-    let (ledger_status, ledger_text) = ig_read_status(ledger_path)
+    // Unified session ledger: same session+content is idempotent across harnesses.
+    let (ledger_status, ledger_text) = session_ledger_read(loc.mem_dir)
     let usable_ledger = if ledger_status == 2 { "{}" } else { ledger_text.clone() }
     if !force {
-        if ig_ledger_hash(usable_ledger, ledger_key) is .Some(prev) {
+        if session_ledger_hash(usable_ledger, ledger_key) is .Some(prev) {
             if prev == hash {
                 summary.skipped = 1
                 summary.message = "session content already ingested"
@@ -313,13 +298,19 @@ pub fn run_ingest_command(args: [str]) -> (u8, str)
     }
 
     if !dry_run {
-        let stamp = "ts_${std.sys.Clock.wall().ns / 1_000_000_000}"
-        let entry = ig_ledger_entry(hash, harness.clone(), agent.clone(), session_id.clone(), event.clone(), stamp)
-        if ig_ledger_put(usable_ledger, ledger_key, entry) is .Some(new_ledger) {
-            if !ig_write_text(ledger_path, new_ledger) {
-                summary.errors += 1
-            }
-        } else {
+        if !session_ledger_record(
+            loc.mem_dir,
+            ledger_key,
+            hash.clone(),
+            harness.clone(),
+            agent.clone(),
+            session_id.clone(),
+            event.clone(),
+            n,
+            summary.captured,
+            summary.duplicates,
+            summary.blocked,
+        ) {
             summary.errors += 1
         }
         let _ = audit_event(

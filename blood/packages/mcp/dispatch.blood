@@ -268,6 +268,8 @@ priv fn run_vector_search(
     limit: u64,
     min_sim: f64,
     mode_label: str,
+    session_filter: str,
+    harness_filter: str,
 ) -> mcp.Tool.Result needs { std.sys.Fs } {
     let .Some(db_path) = resolve_read_db_path(project_dir) else {
         return make_structured_result(
@@ -279,7 +281,7 @@ priv fn run_vector_search(
         .Ok(d) => d,
         .Err(e) => return mcp.Tool.Result.error("Failed to open store read-only at '$db_path': ${bsqlite.error_text(e)}"),
     }
-    let knn_res = try muse.storage.search_embeddings_knn(mut db, q_vec, limit)
+    let knn_res = try muse.storage.search_embeddings_knn_filtered(mut db, q_vec, limit, session_filter, harness_filter)
     db.close()
     match knn_res {
         .Ok(hits) => {
@@ -379,6 +381,9 @@ priv fn handle_context_ro(action: str, args_raw: str, project_dir: str) -> mcp.T
         let query = opt_arg_str(args_raw, "query") ?? ""
         let limit = opt_arg_u64(args_raw, "limit", 10)
         let mode = opt_arg_str(args_raw, "mode") ?? "hybrid"
+        let session_filter = opt_arg_str(args_raw, "session_id") ?? (opt_arg_str(args_raw, "sessionId") ?? "")
+        let harness_filter = opt_arg_str(args_raw, "harness") ?? (opt_arg_str(args_raw, "harness_id") ?? "")
+        let has_filters = !session_filter.trim().is_empty() || !harness_filter.trim().is_empty()
         let vec_opt: Option<str> = match opt_arg_str(args_raw, "embedding") {
             .Some(v) => .Some(v),
             .None => opt_arg_str(args_raw, "query_vector"),
@@ -386,7 +391,7 @@ priv fn handle_context_ro(action: str, args_raw: str, project_dir: str) -> mcp.T
         if vec_opt is .Some(vec_csv) {
             let qv = muse.storage.decode_vec_text(std.bytes.of_str(vec_csv))
             if !qv.is_empty() {
-                return run_vector_search(project_dir, qv, limit, 0.0, "knn")
+                return run_vector_search(project_dir, qv, limit, 0.0, "knn", session_filter, harness_filter)
             }
         }
         let clean_q = muse.retrieval.sanitize_search_query(query, [], false)
@@ -395,7 +400,7 @@ priv fn handle_context_ro(action: str, args_raw: str, project_dir: str) -> mcp.T
         }
         if mode == "vector" {
             let qv = local_embedding_f64(clean_q)
-            return run_vector_search(project_dir, qv, limit, 0.0, "trigram_knn")
+            return run_vector_search(project_dir, qv, limit, 0.0, "trigram_knn", session_filter, harness_filter)
         }
         let .Some(db_path) = resolve_read_db_path(project_dir) else {
             return make_structured_result(
@@ -407,7 +412,7 @@ priv fn handle_context_ro(action: str, args_raw: str, project_dir: str) -> mcp.T
             .Ok(d) => d,
             .Err(e) => return mcp.Tool.Result.error("Failed to open store read-only at '$db_path': ${bsqlite.error_text(e)}"),
         }
-        let hits = match try muse.storage.search_fts(mut db, escape_sql_prefix(clean_q), limit) {
+        let hits = match try muse.storage.search_fts_filtered(mut db, escape_sql_prefix(clean_q), limit, session_filter.clone(), harness_filter.clone()) {
             .Ok(h) => h,
             .Err(e) => {
                 db.close()
@@ -430,7 +435,7 @@ priv fn handle_context_ro(action: str, args_raw: str, project_dir: str) -> mcp.T
         }
         if kept_json.is_empty() {
             // blood-memory fallback: partial-word recall when FTS tokens miss.
-            let sub_res = try muse.storage.search_substring(mut db, clean_q, limit)
+            let sub_res = try muse.storage.search_substring_filtered(mut db, clean_q, limit, session_filter.clone(), harness_filter.clone())
             match sub_res {
                 .Ok(sub_hits) => {
                     for h in sub_hits {
@@ -452,9 +457,9 @@ priv fn handle_context_ro(action: str, args_raw: str, project_dir: str) -> mcp.T
         }
         db.close()
         if kept_json.is_empty() {
-            if mode == "hybrid" {
+            if mode == "hybrid" && !has_filters {
                 let qv = local_embedding_f64(clean_q)
-                let vec_res = run_vector_search(project_dir, qv, limit, 0.25, "trigram_fallback")
+                let vec_res = run_vector_search(project_dir, qv, limit, 0.25, "trigram_fallback", session_filter, harness_filter)
                 let vtxt = match vec_res.content.get_view(0) {
                     .Some(mcp.Content.Text { text }) => text.clone(),
                     _ => "",

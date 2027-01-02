@@ -3,13 +3,14 @@
 # Zero Node, zero Bun, zero npm required; release binaries link system OpenSSL 3 libcrypto.
 #
 # Usage:
-#   sh blood/install.sh [--version <tag>] [--dir <bin-dir>] [--dry-run] [--auto-wire]
+#   sh blood/install.sh [--version <tag>] [--dir <bin-dir>] [--dry-run] [--auto-wire] [--wire <csv>]
 #
 # Environment:
 #   MUSEMEMORY_VERSION   Release tag to install (default: latest)
 #   MUSEMEMORY_BIN_DIR   Install directory (default: $HOME/.local/bin)
 #   MUSEMEMORY_REPO      GitHub repo (default: harshsinghmp/musememory)
 #   MUSEMEMORY_AUTO_WIRE 1 = wire MCP + hooks into detected harnesses after install
+#   MUSEMEMORY_WIRE      optional comma-separated harness selection (implies --auto-wire)
 
 set -eu
 
@@ -18,6 +19,10 @@ VERSION="${MUSEMEMORY_VERSION:-latest}"
 BIN_DIR="${MUSEMEMORY_BIN_DIR:-${HOME}/.local/bin}"
 DRY_RUN=0
 AUTO_WIRE="${MUSEMEMORY_AUTO_WIRE:-0}"
+WIRE_LIST="${MUSEMEMORY_WIRE:-}"
+if [ -n "$WIRE_LIST" ]; then
+    AUTO_WIRE=1
+fi
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -37,8 +42,17 @@ while [ "$#" -gt 0 ]; do
             AUTO_WIRE=1
             shift
             ;;
+        --wire)
+            if [ "$#" -lt 2 ]; then
+                echo "error: --wire requires a comma-separated harness list" >&2
+                exit 1
+            fi
+            WIRE_LIST="$2"
+            AUTO_WIRE=1
+            shift 2
+            ;;
         -h|--help)
-            echo "Usage: install.sh [--version <tag>] [--dir <bin-dir>] [--dry-run] [--auto-wire]"
+            echo "Usage: install.sh [--version <tag>] [--dir <bin-dir>] [--dry-run] [--auto-wire] [--wire <csv>]"
             exit 0
             ;;
         *)
@@ -90,7 +104,11 @@ if [ "$DRY_RUN" -eq 1 ]; then
     echo "  checksum: ${SUMS_URL}"
     echo "  target:   ${BIN_DIR}/musememory (symlink: ${BIN_DIR}/memory)"
     if [ "$AUTO_WIRE" = "1" ]; then
-        echo "  auto-wire: would wire MCP + hooks into detected harnesses for ${PWD}"
+        if [ -n "$WIRE_LIST" ]; then
+            echo "  auto-wire: would wire MCP + hooks for selected harnesses (${WIRE_LIST}) in ${PWD}"
+        else
+            echo "  auto-wire: would wire MCP + hooks into detected harnesses for ${PWD}"
+        fi
     fi
     exit 0
 fi
@@ -157,9 +175,16 @@ ln -sf "${BIN_DIR}/musememory" "${BIN_DIR}/memory"
 echo "Installed musememory (${OS}-${ARCH}) to ${BIN_DIR}/musememory"
 echo "Symlinked ${BIN_DIR}/memory -> ${BIN_DIR}/musememory"
 if [ "$AUTO_WIRE" = "1" ]; then
-    echo "Auto-wiring MCP + hooks into detected harnesses for ${PWD} (explicit --auto-wire opt-in)..."
-    if ! "${BIN_DIR}/musememory" connect --auto --with-hooks --dir "${PWD}"; then
-        echo "warning: auto-wire reported one or more harness errors; run 'musememory connect --auto --dir "${PWD}"' to review" >&2
+    if [ -n "$WIRE_LIST" ]; then
+        echo "Auto-wiring MCP + hooks for selected harnesses (${WIRE_LIST}) in ${PWD} (explicit opt-in)..."
+        if ! "${BIN_DIR}/musememory" connect --auto --with-hooks --only "${WIRE_LIST}" --dir "${PWD}"; then
+            echo "warning: auto-wire reported one or more harness errors; run 'musememory connect --auto --status --dir "${PWD}"' to review" >&2
+        fi
+    else
+        echo "Auto-wiring MCP + hooks into detected harnesses for ${PWD} (explicit --auto-wire opt-in)..."
+        if ! "${BIN_DIR}/musememory" connect --auto --with-hooks --dir "${PWD}"; then
+            echo "warning: auto-wire reported one or more harness errors; run 'musememory connect --auto --status --dir "${PWD}"' to review" >&2
+        fi
     fi
 fi
 echo "Next: run 'musememory doctor' and, if upgrading from TS/Bun v3.x, 'musememory upgrade --dry-run'"

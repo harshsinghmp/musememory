@@ -10,6 +10,21 @@ pub const HOOK_EVENTS: [str; 6] = [
     "SessionEnd",
 ]
 
+/// Cline executable hook script event names (no extension, one file per event).
+pub const CLINE_HOOK_EVENTS: [str; 9] = [
+    "TaskStart",
+    "TaskResume",
+    "TaskCancel",
+    "TaskComplete",
+    "PreToolUse",
+    "PostToolUse",
+    "UserPromptSubmit",
+    "Notification",
+    "PreCompact",
+]
+
+pub const CLINE_HOOK_MARKER: str = "MUSEMEMORY_CLINE_HOOK"
+
 /// Marker embedded in every musememory-owned hook command so install/uninstall
 /// can update or remove only our entries and preserve user hooks.
 pub const HOOK_MARKER: str = "musememory hooks run"
@@ -146,7 +161,25 @@ pub fn resolve_hook_target(
             let path = std.path.join(std.path.join(home, ".cursor"), "hooks.json")
             return .Ok { target: HookTarget { kind: "json", path, harness: "cursor", nested: false } }
         }
-        return .Err { message: "Unknown harness '$raw'. Supported explicit installers: claude, codex, gemini, cursor, opencode. Use --settings <path> for any other JSON hook config, or `musememory harvest` for transcript-only harnesses." }
+        if key == "cline" {
+            let project_clinerules = std.path.join(project_dir.clone(), ".clinerules")
+            if hook_dir_exists(project_clinerules) {
+                let path = std.path.join(project_clinerules, "hooks")
+                return .Ok { target: HookTarget { kind: "cline", path, harness: "cline", nested: false } }
+            }
+            let documents_cline = std.path.join(std.path.join(home.clone(), "Documents"), "Cline")
+            if hook_dir_exists(documents_cline) {
+                let path = std.path.join(documents_cline, "Hooks")
+                return .Ok { target: HookTarget { kind: "cline", path, harness: "cline", nested: false } }
+            }
+            let dot_cline = std.path.join(home.clone(), ".cline")
+            if hook_dir_exists(dot_cline) {
+                let path = std.path.join(dot_cline, "hooks")
+                return .Ok { target: HookTarget { kind: "cline", path, harness: "cline", nested: false } }
+            }
+            return .Err { message: "Cline hooks directory not found (checked '<project>/.clinerules', '~/Documents/Cline', '~/.cline'). Install Cline first or pass --dir pointing at the project." }
+        }
+        return .Err { message: "Unknown harness '$raw'. Supported explicit installers: claude, codex, gemini, cursor, cline, opencode. Use --settings <path> for any other JSON hook config, or `musememory harvest` for transcript-only harnesses." }
     }
     let project_agents = std.path.join(project_dir, ".agents")
     if hook_dir_exists(project_agents) {
@@ -307,12 +340,79 @@ export default {
 """
 }
 
+priv fn cline_hook_script(event: str) -> str {
+    """
+    #!/bin/sh
+    # MUSEMEMORY_CLINE_HOOK event=$event — managed by `musememory hooks install --harness cline`.
+    # Fail-open: pass the hook JSON payload on stdin to the universal runner.
+    exec musememory hooks run --event $event --harness cline
+    """
+}
+
+priv fn chmod_executable(path: str) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("chmod")
+    std.sys.arg(mut cmd, "755")
+    std.sys.arg(mut cmd, path)
+    match try std.sys.Process.run_status(cmd) {
+        .Ok(out) => out.status is .Code { code: 0 },
+        .Err(_) => false,
+    }
+}
+
+priv fn install_cline_hooks(target: HookTarget, dry_run: bool) -> (bool, str) needs { std.sys.Fs, std.sys.Process } {
+    if !hook_dir_exists(target.path) {
+        if dry_run {
+            // Dry-run still validates the detected base directory exists.
+        } else if !ensure_parent_dirs(std.path.join(target.path, "TaskStart"), true) {
+            return (false, "ERROR: could not create Cline hooks directory '${target.path}'")
+        }
+    }
+    let added: u64 = 0
+    let updated: u64 = 0
+    for event in CLINE_HOOK_EVENTS {
+        let path = std.path.join(target.path, event)
+        let script = cline_hook_script(event)
+        let (status, old_text) = read_file_status(path)
+        if status == 2 {
+            return (false, "ERROR: could not read Cline hook '${path}'")
+        }
+        if status == 1 && !old_text.contains(CLINE_HOOK_MARKER) {
+            return (false, "ERROR: '${path}' exists and is not managed by musememory; refusing to overwrite")
+        }
+        if status == 0 {
+            added += 1
+            if !dry_run {
+                if !write_config_file(path.clone(), script) {
+                    return (false, "ERROR: failed to write Cline hook '${path}'")
+                }
+                if !chmod_executable(path) {
+                    return (false, "ERROR: failed to mark Cline hook executable '${path}'")
+                }
+            }
+        } else if old_text.trim() != script.trim() {
+            updated += 1
+            if !dry_run {
+                if !write_config_file(path.clone(), script) {
+                    return (false, "ERROR: failed to update Cline hook '${path}'")
+                }
+            }
+        }
+        if !dry_run && !chmod_executable(path) {
+            return (false, "ERROR: failed to mark Cline hook executable '${path}'")
+        }
+    }
+    (true, "hooks install: target=${target.path} (cline executable scripts) added=$added updated=$updated events=${CLINE_HOOK_EVENTS.len()}${if dry_run { " dry-run=true" } else { "" }}")
+}
+
 pub fn install_hook_entries(
     target: HookTarget,
     dry_run: bool,
 ) -> (bool, str)
-    needs { std.sys.Fs }
+    needs { std.sys.Fs, std.sys.Process }
 {
+    if target.kind == "cline" {
+        return install_cline_hooks(target, dry_run)
+    }
     if target.kind == "opencode" {
         let config_dir = hook_parent(hook_parent(target.path))
         if !hook_dir_exists(config_dir) {
@@ -385,6 +485,23 @@ pub fn uninstall_hook_entries(
 ) -> (bool, str)
     needs { std.sys.Fs }
 {
+    if target.kind == "cline" {
+        let removed: u64 = 0
+        for event in CLINE_HOOK_EVENTS {
+            let path = std.path.join(target.path, event)
+            let (status, old_text) = read_file_status(path)
+            if status != 1 || old_text.trim().is_empty() { continue }
+            if !old_text.contains(CLINE_HOOK_MARKER) { continue }
+            if !dry_run {
+                match try std.sys.Fs.remove(path) {
+                    .Ok(_) => {}
+                    .Err(_) => return (false, "ERROR: could not remove Cline hook '${path}'")
+                }
+            }
+            removed += 1
+        }
+        return (true, "hooks uninstall: target=${target.path} (cline executable scripts) removed=$removed${if dry_run { " dry-run=true" } else { "" }}")
+    }
     if target.kind == "opencode" {
         let (status, text) = read_file_status(target.path)
         if status == 0 {
@@ -473,6 +590,16 @@ pub fn uninstall_hook_entries(
 }
 
 pub fn hook_target_status(target: HookTarget) -> str needs { std.sys.Fs } {
+    if target.kind == "cline" {
+        let count: u64 = 0
+        for event in CLINE_HOOK_EVENTS {
+            let path = std.path.join(target.path, event)
+            let (fstatus, ftext) = read_file_status(path)
+            if fstatus == 1 && ftext.contains(CLINE_HOOK_MARKER) { count += 1 }
+        }
+        let installed = count > 0
+        return "hooks status: target=${target.path} harness=cline installed=$installed events=$count"
+    }
     let (status, text) = read_file_status(target.path)
     if status == 0 {
         return "hooks status: target=${target.path} harness=${target.harness} installed=false"
@@ -656,14 +783,54 @@ pub fn run_hook_cli(args: [str]) -> str
         }
     }
     let text = if blocks.is_empty() { "" } else { std.text.join(blocks, "\n\n") }
+    let text_hash = if text.trim().is_empty() {
+        ""
+    } else {
+        match try muse.security.sha256_text_hex(text) {
+            .Ok(h) => h,
+            .Err(_) => "",
+        }
+    }
+    let session_str = session.clone() ?? ""
+    let ledger_key = session_key_for(session_str.clone(), harness.clone(), agent.clone(), "stream:${harness}".clone())
     let source = "hook:${event}"
     let units = if text.trim().is_empty() { [] } else { extract_memory_units_extra(text, source, extra_tags) }
     let unit_count = units.len()
     if units.is_empty() {
         let summary = CaptureSummary { captured: 0, duplicates: 0, blocked: 0, skipped: 1, errors: 0 }
+        if !session_ledger_record(
+            loc.mem_dir,
+            ledger_key,
+            text_hash,
+            harness.clone(),
+            agent.clone(),
+            session_str,
+            event.clone(),
+            0,
+            0,
+            0,
+            0,
+        ) {
+            summary.errors += 1
+        }
         return hook_json_result(event, "ok", loc.root, true, 0, summary)
     }
     let summary = capture_memory_units(loc.mem_dir, loc.root, units, session)
+    if !session_ledger_record(
+        loc.mem_dir,
+        ledger_key,
+        text_hash,
+        harness.clone(),
+        agent.clone(),
+        session_str,
+        event.clone(),
+        unit_count,
+        summary.captured,
+        summary.duplicates,
+        summary.blocked,
+    ) {
+        summary.errors += 1
+    }
     let _ = audit_event(
         loc.mem_dir,
         "hook:run",
@@ -674,7 +841,7 @@ pub fn run_hook_cli(args: [str]) -> str
 
 /// CLI entry for `musememory hooks <run|install|uninstall|status>`.
 pub fn run_hooks_command(args: [str]) -> (u8, str)
-    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio, muse.security.OpenSslSys }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, muse.security.OpenSslSys }
 {
     let sub = if args.len() >= 2 { args[1].clone() } else { "status" }
     if sub == "run" {

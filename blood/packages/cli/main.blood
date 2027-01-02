@@ -35,10 +35,12 @@ priv fn usage_text() -> str {
       musememory upgrade [--store <dir>] [--dry-run] [--rollback] [--stamp <stamp>]
       musememory studio [--dir <path>] [--host 127.0.0.1] [--port 7777] [--profile readonly|core|full] [--token <tok>] [--allowed-origins <csv>]
       musememory site build [--out <dir>]
-      musememory connect --list | --disconnect | --auto [--with-hooks] [--dir <path>] [--dry-run] [--json] | <agent-id> [--profile readonly|core|full]
+      musememory connect --list | --disconnect | --auto [--with-hooks] [--only <csv>] [--init] [--status] [--uninstall] [--dir <path>] [--dry-run] [--json] | <agent-id> [--profile readonly|core|full]
       musememory memory <context|search|recall|read|capture|confirm|supersede|stale|delete|restore|forget|status|export|audit|scan-secrets> [args]
+      musememory init [--dir <path>] [--json]
+      musememory sessions [list|show] [--dir <path>] [--session <id>] [--harness <id>] [--json]
       musememory hooks <run|install|uninstall|status> [--dir <path>] [--settings <path> | --harness <id>] [--event <name>] [--payload <json>] [--dry-run]
-      musememory harvest [--dir <path>] [--file <path>] [--session <id>] [--source <auto|claude|codex|gemini|cursor|opencode|aider|copilot|pi>] [--dry-run] [--force] [--json]
+      musememory harvest [--dir <path>] [--file <path>] [--session <id>] [--source <auto|claude|codex|gemini|cursor|opencode|aider|copilot|pi|cline>] [--dry-run] [--force] [--json]
       musememory ingest [--dir <path>] [--payload <json> | --file <path>] [--session <id>] [--harness <id>] [--agent <id>] [--event <name>] [--dry-run] [--force] [--json]
       musememory state <current|user|core|settings> [--set <text>] [--dir <path>]
       musememory code <anchor|drift|wiki|adr|playbook|provenance|graph|preflight> [--query <q>] [--dir <path>]
@@ -95,7 +97,7 @@ priv fn run_main()
 
     if cmd == "doctor" {
         let dir = flag_value(args, "--dir") ?? (if args.len() >= 2 && !args[1].starts_with("-") { args[1].clone() } else { "." })
-        let report = run_doctor(dir, env_prof)
+        let report = run_doctor_with_harnesses(dir, env_prof)
         let out = if has_flag(args, "--json") {
             format_doctor_json(report)
         } else {
@@ -184,7 +186,7 @@ priv fn run_main()
             return
         }
         if has_flag(args, "--disconnect") || has_flag(args, "--uninstall") {
-            std.sys.Stdio.write_out("Remove the 'musememory' entry from your agent MCP config file to disconnect (memories in .memory/ are untouched).\n")?
+            std.sys.Stdio.write_out("Use `musememory connect --auto --disconnect [--with-hooks]` to merge-safely remove musememory-owned MCP entries (and managed hooks/plugin with --with-hooks) from detected harnesses. Memories in .memory/ are untouched.\n")?
             return
         }
         if has_flag(args, "--list") || args.len() < 2 {
@@ -269,6 +271,20 @@ priv fn run_main()
 
     if cmd == "ingest" {
         let (code, msg) = run_ingest_command(args)
+        std.sys.Stdio.write_out("$msg\n")?
+        if code != 0 { std.sys.Process.exit(code) }
+        return
+    }
+
+    if cmd == "init" {
+        let (code, msg) = run_init_command(args)
+        std.sys.Stdio.write_out("$msg\n")?
+        if code != 0 { std.sys.Process.exit(code) }
+        return
+    }
+
+    if cmd == "sessions" {
+        let (code, msg) = run_sessions_command(args)
         std.sys.Stdio.write_out("$msg\n")?
         if code != 0 { std.sys.Process.exit(code) }
         return
