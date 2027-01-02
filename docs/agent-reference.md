@@ -1,7 +1,7 @@
 # Agent Reference
 
 > **Audience**: AI coding agents and the engineers wiring them.
-> This is the machine-facing contract for **`v4.1.1` Pure Blood**.
+> This is the machine-facing contract for **`v4.2.0` Pure Blood**.
 >
 > Human guides: [`user-guide.md`](./user-guide.md), [`concepts.md`](./concepts.md), and the [README](../README.md).
 >
@@ -27,7 +27,7 @@ musememory connect --list
 ```
 
 - Install options: `--version <tag>`, `--dir <bin-dir>` (binary install directory, not the project store), `--dry-run`, `--auto-wire`, `--wire <csv>`, and environment equivalents `MUSEMEMORY_AUTO_WIRE=1` / `MUSEMEMORY_WIRE`. Full guide: [`install.md`](./install.md). Plain install only installs the binary and `memory` symlink; wiring is explicit opt-in.
-- Release `v4.1.1` publishes native binaries for `linux-x64`, `linux-arm64`, and `darwin-arm64`, plus `SHA256SUMS`, CycloneDX SBOMs, keyless Cosign bundles, `playground.wasm`, and the single-page static site.
+- Release `v4.2.0` publishes native binaries for `linux-x64`, `linux-arm64`, and `darwin-arm64`, plus `SHA256SUMS`, CycloneDX SBOMs, keyless Cosign bundles, `playground.wasm`, and the single-page static site.
 - No Node, Bun, npm, or daemon is required at runtime. Release binaries dynamically link the system OpenSSL 3 `libcrypto` library (and standard system libraries such as `libc`, `libm`, `libz`, and `libzstd` on Linux).
 - Blood is pre-alpha software. Back up `.memory/` before migrating or upgrading, and verify `musememory doctor --json` after any change.
 - `musememory connect <agent-id> --profile core` prints the MCP config entry. `musememory connect --list` lists supported platform IDs.
@@ -71,7 +71,7 @@ Store directories and files are created with ACL-compatible modes (`0o775` direc
 
 `shouldCompact` becomes true when `CURRENT.md` exceeds 16,384 bytes. This is a read-only signal only. Pure Blood ships opt-in lifecycle capture (`musememory hooks`, `musememory ingest`, `musememory harvest`, and `musememory connect --auto --with-hooks`; see section 7) but does not intercept a host compaction event. If your harness has hooks, wire a post-compaction call to `memory_context(action="session")` there; hosts without hooks must ask the agent to call it again or run `ingest` from an adapter.
 
-## 4. CLI surface (`v4.1.1`)
+## 4. CLI surface (`v4.2.0`)
 
 ```text
 musememory --version
@@ -214,7 +214,7 @@ Automatic capture does not depend on `AGENTS.md` or on an agent choosing to call
 
 ## 8. Upgrade contract
 
-Upgrading a legacy `v3.7.1` store into Blood `v4.1.1`:
+Upgrading a legacy `v3.7.1` store into Blood `v4.2.0`:
 
 1. **Pre-flight (read-only):** inspect ACL masks; abort the affected store with exact `setfacl` guidance if damaged. `--dry-run` performs zero writes.
 2. **Backup snapshot:** copy `.memory/` into `.memory/.backup-pre-blood-<stamp>/` with `MANIFEST.sha256`.

@@ -2,7 +2,7 @@
 
 > **Audience:** developers pairing daily with coding agents such as Claude Code, Cursor, Codex, Windsurf, Gemini CLI, OpenCode, Hermes, and OpenClaw.
 >
-> This guide covers the current **`v4.1.1` Pure Blood** binary, including individual and shared team project stores.
+> This guide covers the current **`v4.2.0` Pure Blood** binary, including individual and shared team project stores.
 
 ---
 
@@ -38,7 +38,7 @@ musememory --version
 The installer places `musememory` and a `memory` symlink in `~/.local/bin` by default; `--dir <bin-dir>` changes the binary install directory (not the project store). `musememory --version` prints:
 
 ```text
-musememory v4.1.1 (blood 0.0.30, schema v1/1001, 12 lean tools, 3 profiles)
+musememory v4.2.0 (blood 0.0.30, schema v1/1001, 12 lean tools, 3 profiles)
 ```
 
 Initialize the project store once (idempotent; never overwrites `CURRENT.md`):

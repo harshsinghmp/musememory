@@ -1,9 +1,9 @@
 # Roadmap
 
-> Active direction for musememory after **`v4.1.1`** (2027-01-02).
+> Active direction for musememory after **`v4.2.0`** (2027-01-02).
 > Release history lives in [`../CHANGELOG.md`](../CHANGELOG.md). Architecture and verified receipts live in [`../blood/README.md`](../blood/README.md).
 
-## Current baseline: `v4.1.1` Pure Blood
+## Current baseline: `v4.2.0` Pure Blood
 
 Shipped and verified:
 
