@@ -30,7 +30,7 @@
  *   bun run scripts/check-landed.ts --pr      # pre-review: is this branch pushed with a green PR?
  *
  * Options:
- *   --integration <branch>   integration branch to check against (default: main)
+ *   --integration <branch>   integration branch to check against (default: dev)
  *   --branch <name>          subject branch to inspect (default: the current branch)
  *   --no-fetch               do not run `git fetch origin` first
  *   --pr                     pre-review mode instead of post-merge mode
@@ -71,7 +71,7 @@ const val = (f: string): string | undefined => {
   return i >= 0 ? argv[i + 1] : undefined;
 };
 
-const INTEGRATION = val("--integration") ?? "main";
+const INTEGRATION = val("--integration") ?? "dev";
 const SUBJECT = val("--branch");
 const PR_MODE = has("--pr");
 const NO_FETCH = has("--no-fetch");
